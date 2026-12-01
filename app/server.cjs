@@ -27,6 +27,7 @@ async function serveMedia(req, res, file) {
     await handle?.close();
     return res.writeHead(404).end();
   }
+  if (res.destroyed || res.writableEnded) return handle.close();
   const selection = range(req.headers.range, stat.size);
   if (selection === false) {
     await handle.close();
@@ -44,30 +45,48 @@ async function serveMedia(req, res, file) {
   }
   pipeline(handle.createReadStream({start, end}), res, () => {});
 }
+async function readConnectionBody(req) {
+  if (req.headers['content-type']?.split(';')[0].toLowerCase() !== 'application/json' ||
+      !/^\d{1,3}$/.test(req.headers['content-length'] || '') || Number(req.headers['content-length']) > 512) {
+    req.resume();
+    return null;
+  }
+  try {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    return null;
+  }
+}
 async function startServer({address, files, shared, state, control, converter, conversion = () => false, shareItem = id => files.get(id)}) {
   const desktopKey = randomBytes(32).toString('hex');
+  const local = address === '127.0.0.1';
   const code = String(randomInt(0, 1000000)).padStart(6, '0');
+  const cookieName = 'onigiri_'+randomBytes(8).toString('hex');
+  const cookiePattern = new RegExp('(?:^|;\\s*)'+cookieName+'=([a-f0-9]{48})(?:;|$)');
+  const browserLaunches = new Map();
   const sessions = new Map();
   const sockets = new Set();
   const streamedBy = new Map();
   let attempts = 0;
   let attemptWindow = Date.now();
-  const server = http.createServer(async (req, res) => {
+  const server = http.createServer({headersTimeout:10000,requestTimeout:30000},async (req, res) => {
     res.setHeader('Cache-Control','no-store');
     res.setHeader('X-Content-Type-Options','nosniff');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; media-src 'self'; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'");
+    res.setHeader('Referrer-Policy','no-referrer');
+    res.setHeader('Content-Security-Policy', "default-src 'self'; media-src 'self'; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'");
     const send = (status, body) => res.writeHead(status, {'Content-Type':'application/json'}).end(JSON.stringify(body));
     if (req.headers.host !== `${address}:${server.address()?.port}`) return send(403, {});
     let url;
     try { url = new URL(req.url, 'http://localhost'); } catch { return send(400,{}); }
-    const session = req.headers.cookie?.match(/(?:^|; )onigiri=([a-f0-9]+)(?:;|$)/)?.[1];
-    const local = address === '127.0.0.1';
-    const approved = () => local || sessions.has(session);
+    const session = req.headers.cookie?.match(cookiePattern)?.[1];
+    const approved = () => sessions.has(session);
     async function media(item, id, desktop = false) {
       if (!item?.path) return send(404,{});
       if (!desktop) {
-        streamedBy.set(req.socket,{session,id});
-        res.once('close', () => streamedBy.delete(req.socket));
+        streamedBy.set(res,{session,id});
+        res.once('close', () => streamedBy.delete(res));
       }
       const useConversion = url.searchParams.get('converted') === '1';
       if (!useConversion) return serveMedia(req,res,item.path);
@@ -86,17 +105,27 @@ async function startServer({address, files, shared, state, control, converter, c
     }
     if (req.method === 'POST') {
       if (req.headers.origin !== `http://${req.headers.host}`) return send(403, {});
-      if (url.pathname === '/pair' && !local) {
-        if (Date.now() - attemptWindow > 60000) { attempts = 0; attemptWindow = Date.now(); }
-        if (++attempts > 20) return send(429, {});
-        if (url.searchParams.get('code') !== code) return send(403, {});
-        if (sessions.size >= 32) return send(429, {});
+      if (url.pathname === (local ? '/connect' : '/pair')) {
+        if (!local) {
+          if (Date.now() - attemptWindow > 60000) { attempts = 0; attemptWindow = Date.now(); }
+          if (++attempts > 20) return send(429,{});
+        }
+        const body = await readConnectionBody(req);
+        if (local) {
+          const expires = browserLaunches.get(body?.token);
+          if (!browserLaunches.delete(body?.token) || expires <= Date.now()) return send(403,{});
+        } else if (body?.code !== code) return send(403,{});
+        if (approved()) return send(200,{});
+        if (sessions.size >= 32) {
+          if (!local) return send(429,{});
+          revoke(sessions.keys().next().value);
+        }
         const token = randomBytes(24).toString('hex');
-        sessions.set(token, {id:token.slice(0,16), control:false});
-        res.setHeader('Set-Cookie', `onigiri=${token}; HttpOnly; SameSite=Strict; Path=/`);
+        sessions.set(token, {id:randomBytes(8).toString('hex'), control:local});
+        res.setHeader('Set-Cookie', `${cookieName}=${token}; HttpOnly; SameSite=Strict; Path=/`);
         return send(200, {});
       }
-      if (url.pathname === '/control' && (local || sessions.get(session)?.control)) {
+      if (url.pathname === '/control' && sessions.get(session)?.control) {
         const action = url.searchParams.get('action');
         const value = Number(url.searchParams.get('value'));
         if (['toggle','previous','next','seek','volume'].includes(action) && Number.isFinite(value)) {
@@ -107,7 +136,7 @@ async function startServer({address, files, shared, state, control, converter, c
       return send(403, {});
     }
     if (!['GET','HEAD'].includes(req.method)) return send(405, {});
-    const page = {'/':'browser.html','/browser.js':'browser.js','/style.css':'style.css','/dsp-core.js':'dsp-core.js','/dsp.js':'dsp.js','/audio-engine.js':'audio-engine.js'};
+    const page = {'/':'browser.html','/browser.js':'browser.js','/style.css':'style.css','/dsp-core.js':'dsp-core.js','/dsp.js':'dsp.js','/audio-engine.js':'audio-engine.js','/locales.js':'locales.js','/sound-settings.js':'sound-settings.js','/sound-controls.js':'sound-controls.js'};
     if (Object.hasOwn(page,url.pathname)) {
       const file = page[url.pathname];
       const mime = file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html';
@@ -134,7 +163,7 @@ async function startServer({address, files, shared, state, control, converter, c
     }));
     if (url.pathname === '/capabilities') return send(200,{conversion:conversion()});
     if (url.pathname === '/state') {
-      const control = local || Boolean(sessions.get(session)?.control);
+      const control = Boolean(sessions.get(session)?.control);
       return send(200,control ? {...state(),control} : {control});
     }
     if (url.pathname.startsWith('/media/')) {
@@ -168,23 +197,36 @@ async function startServer({address, files, shared, state, control, converter, c
     server.once('error',reject);
     server.listen(0,address,resolve);
   });
+  const url = `http://${address}:${server.address().port}`;
+  function revoke(token) {
+    sessions.delete(token);
+    for (const [response,stream] of streamedBy) if (stream.session === token) response.destroy();
+  }
   return {
-    url:`http://${address}:${server.address().port}`, desktopKey, code,
+    url, desktopKey, code,
+    browserUrl() {
+      if (!local) return url;
+      const now = Date.now();
+      for (const [token,expiry] of browserLaunches) if (expiry <= now) browserLaunches.delete(token);
+      if (browserLaunches.size >= 32) browserLaunches.delete(browserLaunches.keys().next().value);
+      const token = randomBytes(24).toString('hex');
+      browserLaunches.set(token,now+120000);
+      return url+'/#connect='+token;
+    },
     devices:() => [...sessions.values()],
     permission(id, allowed) {
       for (const [token, device] of sessions) {
         if (device.id !== id) continue;
-        if (allowed === null) {
-          sessions.delete(token);
-          for (const [socket,stream] of streamedBy) if (stream.session === token) socket.destroy();
-        } else device.control = Boolean(allowed);
+        if (allowed === null) revoke(token);
+        else device.control = Boolean(allowed);
       }
     },
     refreshShares() {
-      for (const [socket,stream] of streamedBy) if (!shared().has(stream.id)) socket.destroy();
+      for (const [response,stream] of streamedBy) if (!shared().has(stream.id)) response.destroy();
     },
     close() {
       sessions.clear();
+      browserLaunches.clear();
       server.close();
       for (const socket of sockets) socket.destroy();
     }

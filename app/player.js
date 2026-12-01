@@ -2,19 +2,27 @@
 const $ = id => document.getElementById(id);
 const api = window.onigiri;
 const media = $('media');
-const defaults = {mode:'standard',tab:'queue',language:'ja',theme:'dark',queue:[],index:-1,history:[],positions:{},lists:[],notes:[],metadata:{},presets:{}};
-const fields = ['volume','fineSpeed','pitch','subtitleOffset','audioOffset','fade','fadeMs','bass','mid','treble','normalize','tuning','repeat','gaplessToggle','ambience','ambienceVolume','tone','sleepMinutes','finishTrack','sessionMinutes','bellMinutes','bell','bellTone','breathing','sessionSound'];
-const ja = new Map(Array.from(document.querySelectorAll('[data-en]'),el => [el,el.textContent]));
+const purposes = ['video','music','relax','meditation'];
+const complexityLevels = ['simple','standard','advanced'];
+const drawerPages = ['queue','ai','audio'];
+const queueViews = ['queue','lists','history'];
+const themes = {light:['ライト','Light'],dark:['ダーク','Dark'],sepia:['セピア','Sepia'],midnight:['ミッドナイト','Midnight']};
+const themeOrder = Object.keys(themes);
+const ambienceModes = ['rain','fire','wind'];
+const mixerFields = [...ambienceModes.map(name => name+'Volume'),'toneVolume'];
+const defaults = {purpose:'video',complexity:'standard',drawerOpen:true,tab:'queue',queueView:'queue',language:OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language),theme:'dark',queue:[],index:-1,history:[],positions:{},lists:[],notes:[],metadata:{},presets:{}};
+const fields = ['volume','fineSpeed','pitch','subtitleOffset','audioOffset','fade','fadeMs','normalize','tuning','repeat','gaplessToggle',...mixerFields,'sleepMinutes','finishTrack','sessionMinutes','bellMinutes','bell','bellTone','breathing','sessionSound'];
+const translatePage = OnigiriLocale.bind(document);
 const items = new Map();
 const subtitleSets = new Map();
 const art = new Map();
 const trackInfo = new Map();
 let gapless, gaplessSeek = 0, gaplessAttempt = 0;
-let sourceConversion, selectedAudio, configVersion = '0.9.0';
-let state, config, current, generation = 0, sourceGeneration = 0, details = false, mini = false;
-let audio, audioPending, fadePromise, timer, session, segment = [], sleepFactor = 1, replayRate, activeLan;
+let sourceConversion, selectedAudio, configVersion = '0.9.1';
+let state, config, current, generation = 0, sourceGeneration = 0, mini = false, fullScreen = false;
+let soundPanel, audio, audioPending, fadePromise, timer, session, segment = [], sleepFactor = 1, replayRate, activeLan;
 let saveTimeout, lastStatus = 0, lastPosition = 0, selectedTextTrack, draggedIndex;
-const tr = (jp,en) => state?.language === 'en' ? en : jp;
+const tr = (jp,en,parameters) => OnigiriLocale.translate(state?.language || defaults.language,en,jp,parameters);
 const clock = seconds => Number.isFinite(seconds) ? Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2,'0') : '0:00';
 const delay = ms => new Promise(resolve => setTimeout(resolve,ms));
 const limit = (value,min,max) => Math.min(max, Math.max(min,Number(value) || 0));
@@ -55,6 +63,8 @@ function labelled(label,input) {
   return out;
 }
 function modal(title, ...children) {
+  $('fileMenu').open = false;
+  for (const popover of document.querySelectorAll(':popover-open')) popover.hidePopover();
   $('dialogTitle').textContent = title;
   $('dialogFields').replaceChildren(...children);
   $('modal').returnValue = '';
@@ -70,30 +80,72 @@ async function named(title,label) {
   return await modal(title,labelled(label,input)) ? input.value.trim() : '';
 }
 function localSource(id) { return config.url + '/desktop/' + id + '?key=' + config.key; }
+function useControls(saved) {
+  const values = {...saved};
+  if (Object.hasOwn(values,'ambience')) {
+    for (const name of ambienceModes) {
+      const id = name+'Volume';
+      values[id] ??= values.ambience === name ? values.ambienceVolume ?? .45 : 0;
+    }
+  }
+  if (Object.hasOwn(values,'tone')) values.toneVolume ??= values.tone ? 1 : 0;
+  for (const id of fields) if (Object.hasOwn(values,id)) write(id,values[id]);
+  syncMixer();
+}
+function renderFullscreen(enabled) {
+  fullScreen = enabled;
+  document.body.classList.toggle('theater-mode',enabled);
+  $('theaterExit').hidden = !enabled || state.purpose === 'video';
+  $('stageFullscreen').setAttribute('aria-pressed',enabled);
+  $('stageFullscreen').title = enabled ? tr('全画面を終了','Exit fullscreen') : tr('全画面','Fullscreen');
+  $('stageFullscreen').setAttribute('aria-label',$('stageFullscreen').title);
+}
+function themeName(theme) { return tr(...themes[theme]); }
+function nextTheme() { return themeOrder[(themeOrder.indexOf(state.theme)+1)%themeOrder.length]; }
+function renderTheme() {
+  const theme = themeName(state.theme);
+  const label = tr('現在のテーマは{theme}です。押すと{next}に切り替わります。','Current theme is {theme}. Switch to {next}.',
+    {theme,next:themeName(nextTheme())});
+  document.documentElement.dataset.theme = state.theme;
+  $('themeName').textContent = theme;
+  $('themeToggle').title = label;
+  $('themeToggle').setAttribute('aria-label',label);
+  for (const icon of $('themeToggle').querySelectorAll('[data-theme-icon]')) icon.toggleAttribute('hidden',icon.dataset.themeIcon !== state.theme);
+}
 function renderMode() {
-  document.body.classList.toggle('simple',state.mode === 'simple' && !details);
+  const simple = state.complexity === 'simple';
+  const drawer = !simple && !mini && state.drawerOpen;
+  document.body.classList.toggle('simple',simple);
+  document.body.classList.toggle('advanced-controls',state.complexity === 'advanced');
   document.body.classList.toggle('mini',mini);
+  $('simpleExit').hidden = !simple || mini;
   $('mini').setAttribute('aria-pressed',mini);
-  $('details').setAttribute('aria-pressed',details);
-  $('details').textContent = mini ? tr('通常表示','Full player') : tr('詳細操作','Details');
-  $('trackTools').hidden = state.mode === 'simple' && !details;
-  $('advanced').hidden = state.mode !== 'advanced' && !details;
-  for (const mode of ['music','relax','meditation']) $(mode).hidden = state.mode !== mode;
-  document.querySelectorAll('[data-mode]').forEach(el => el.setAttribute('aria-current',el.dataset.mode === state.mode));
-  document.querySelectorAll('[data-tab]').forEach(el => {
-    $(el.dataset.tab).hidden = el.dataset.tab !== state.tab;
-    el.setAttribute('aria-current',el.dataset.tab === state.tab);
-  });
+  $('details').setAttribute('aria-pressed',drawer && state.tab === 'audio');
+  $('details').setAttribute('aria-label',mini ? tr('通常表示','Full player') : tr('音響・調律','Sound and tuning'));
+  $('details').title = $('details').getAttribute('aria-label');
+  $('sidebar').hidden = !drawer;
+  $('drawerToggle').setAttribute('aria-expanded',drawer);
+  $('queueView').value = state.queueView;
+  $('quickLanguage').value = state.language;
+  renderFullscreen(fullScreen);
+  for (const purpose of purposes) $(purpose === 'video' ? 'stage' : purpose).hidden = state.purpose !== purpose;
+  for (const name of drawerPages) $(name).hidden = state.tab !== name;
+  for (const name of queueViews) $(name === 'queue' ? 'queuePage' : name).hidden = state.queueView !== name;
+  for (const [key,selected] of [['purpose',state.purpose],['mode',state.complexity],['tab',state.tab]]) {
+    document.querySelectorAll('[data-'+key+']').forEach(el => el.setAttribute('aria-current',el.dataset[key] === selected));
+  }
 }
 function language() {
-  document.documentElement.lang = state.language;
-  document.documentElement.dataset.theme = state.theme;
-  for (const [el,japanese] of ja) el.textContent = tr(japanese,el.dataset.en);
-  for (const el of document.querySelectorAll('[data-placeholder-en]')) el.placeholder = tr('例：静かな曲を25分以内で',el.dataset.placeholderEn);
+  translatePage(state.language);
+  renderTheme();
   renderMode();
+  soundPanel?.relabel();
+  showAIProvider();
+  refreshArt();
   renderDraft();
   renderLists();
   trackControls();
+  pollTimers();
 }
 function itemName(id) { return state.metadata[id]?.title || items.get(id)?.name || tr('利用できない項目','Unavailable item'); }
 function move(from,to) {
@@ -107,6 +159,16 @@ function move(from,to) {
   gapless?.schedule();
   save(); renderLists();
 }
+function shuffleQueue() {
+  const slots = state.queue.map((_,index) => index).filter(index => index !== state.index);
+  for (let i=slots.length-1;i>0;i--) {
+    const a = slots[i], b = slots[Math.floor(Math.random()*(i+1))];
+    [state.queue[a],state.queue[b]] = [state.queue[b],state.queue[a]];
+  }
+  gapless?.schedule();
+  renderLists();
+  save();
+}
 function remove(index) {
   state.queue.splice(index,1);
   if (state.index === index) state.index = -1;
@@ -116,7 +178,9 @@ function remove(index) {
   renderLists(); save();
 }
 function renderLists() {
-  $('queueCount').value = state.queue.length + tr('項目',' items');
+  $('queueCount').value = tr('{count}項目','{count} items',{count:state.queue.length});
+  $('shuffleQueue').disabled = state.queue.length-(state.index >= 0 ? 1 : 0) < 2;
+  $('clearQueue').disabled = $('listSave').disabled = !state.queue.length;
   for (const id of ['queueItems','listItems','historyItems','library','noteItems']) $(id).replaceChildren();
   state.queue.forEach((id,index) => {
     const li = row($('queueItems'),itemName(id),() => select(index),[
@@ -153,6 +217,7 @@ function renderLists() {
     else enqueue([items.get(note.id)],true,note.time);
   },[button('×',() => { state.notes.splice(index,1); save(); renderLists(); })]));
   const empty = {queueItems:tr('ファイルを開くとキューに追加されます。','Open media to add it to the queue.'),
+    listItems:tr('保存済みのプレイリストはありません。','No saved playlists.'),
     historyItems:tr('再生履歴はまだありません。','No playback history yet.'),library:tr('ライブラリに曲がありません。','Your library is empty.')};
   for (const [id,label] of Object.entries(empty)) if (!$(id).children.length) $(id).append(element('li',label,'empty-list'));
   $('presets').replaceChildren(option(tr('設定プリセット','Presets'),''),...Object.keys(state.presets).map(key => option(key,key)));
@@ -163,6 +228,8 @@ async function initializeAudio() {
     audio = engine;
     gapless = new GaplessAudio(engine.context,engine.input,gaplessSource,gaplessNext,gaplessTransition,gaplessEnded);
     updateAudio();
+    updateAmbience();
+    updateTone();
     return audio;
   }).catch(error => {
     audioPending = null;
@@ -184,14 +251,23 @@ function updateAudio() {
   media.preservesPitch = value('pitch');
   if (!audio) { media.volume = Number(value('volume')); return; }
   media.volume = 1;
-  const {context,eq,volume,offset} = audio;
+  const {context,volume,offset} = audio;
   volume.gain.setTargetAtTime(Number(value('volume')) * sleepFactor,context.currentTime,.025);
-  ['bass','mid','treble'].forEach((id,index) => eq[index].gain.setTargetAtTime(Number(value(id)),context.currentTime,.025));
+  audio.setSound(state.sound);
   audio.setPitch(Number(value('tuning')),value('normalize'));
   offset.delayTime.setTargetAtTime(limit(value('audioOffset'),0,2),context.currentTime,.03);
 }
-function ambience(mode, fading = .08) {
-  audio?.setAmbience(mode,Number(value('ambienceVolume'))*sleepFactor,fading);
+function syncMixer() {
+  write('mixMusic',value('volume'));
+  $('volume').style.setProperty('--fill',(100*Number(value('volume')))+'%');
+  for (const id of ['mixMusic',...mixerFields]) $(id+'Level').value = Math.round(Number(value(id))*100)+'%';
+}
+function updateAmbience(fading = .08) {
+  const levels = Object.fromEntries(ambienceModes.map(name => {
+    const level = Number(value(name+'Volume'));
+    return [name,(session ? (session.sound === name ? Math.max(level,.38) : 0) : level)*sleepFactor];
+  }));
+  audio?.setAmbienceMix(levels,fading);
 }
 function sound(frequency, duration) {
   const {context,mix} = audio;
@@ -199,23 +275,29 @@ function sound(frequency, duration) {
   node.frequency.value = frequency;
   gain.gain.value = 0;
   const now = context.currentTime;
-  gain.gain.linearRampToValueAtTime(.12,now+.04);
   if (duration) {
+    gain.gain.linearRampToValueAtTime(.12,now+.04);
     gain.gain.exponentialRampToValueAtTime(.001,now+duration);
-    node.stop(now+duration+.03);
   }
   node.connect(gain).connect(mix);
   node.start();
+  if (duration) {
+    node.stop(now+duration+.03);
+    node.onended = () => { node.disconnect(); gain.disconnect(); };
+  }
   return {node,gain};
 }
 function updateTone() {
   if (!audio) return;
-  if (value('tone') && !audio.oscillator) audio.oscillator = sound(528);
+  const level = session ? 0 : Number(value('toneVolume'));
+  if (level > 0 && !audio.oscillator) audio.oscillator = sound(528);
   if (audio.oscillator) {
     const now = audio.context.currentTime;
-    audio.oscillator.gain.gain.setTargetAtTime(value('tone') ? .12 * sleepFactor : 0,now,.04);
-    if (!value('tone')) {
-      audio.oscillator.node.stop(now+.25);
+    audio.oscillator.gain.gain.setTargetAtTime(level * .12 * sleepFactor,now,.04);
+    if (!level) {
+      const {node,gain} = audio.oscillator;
+      node.stop(now+.25);
+      node.onended = () => { node.disconnect(); gain.disconnect(); };
       audio.oscillator = null;
     }
   }
@@ -254,6 +336,7 @@ function gaplessTransition(index) {
   state.index = index;
   state.history = [item.id,...state.history.filter(id => id !== item.id)].slice(0,100);
   $('title').textContent = itemName(item.id);
+  cancelSceneSearch();
   $('results').replaceChildren();
   media.onloadedmetadata = media.oncanplay = media.onerror = null;
   media.src = localSource(item.id);
@@ -298,10 +381,12 @@ async function select(index,{reset = false,manual = true,position,autoplay = tru
   if (revision !== generation) return;
   if (manual) await fadeOld();
   if (revision !== generation) return;
+  if (state.queue[index] !== item.id) index = state.queue.indexOf(item.id);
   rememberPosition();
   gaplessAttempt++;
   gapless?.stop();
   media.pause();
+  audio?.clearReverb();
   $('embed').hidden = true;
   $('embed').removeAttribute('src');
   media.onloadedmetadata = media.oncanplay = media.onerror = null;
@@ -316,8 +401,13 @@ async function select(index,{reset = false,manual = true,position,autoplay = tru
   selectedTextTrack = undefined;
   $('title').textContent = itemName(item.id);
   $('convertDesktop').hidden = converted || !state.integrations?.convert || Boolean(item.youtube || item.url);
-  $('retry').onclick = () => select(index,{converted,audioStream,position});
+  const retry = async (options = {}) => {
+    const slot = state.queue[state.index] === item.id ? state.index : state.queue.indexOf(item.id);
+    return slot >= 0 && select(slot,{converted,audioStream,position,autoplay,...options});
+  };
+  $('retry').onclick = () => retry().catch(error => status(error.message));
   $('external').hidden = !item.youtube;
+  cancelSceneSearch();
   $('results').replaceChildren();
   $('caption').textContent = '';
   $('placeholder').hidden = Boolean(item.youtube || !item.videoHint);
@@ -369,7 +459,10 @@ async function select(index,{reset = false,manual = true,position,autoplay = tru
   media.oncanplay = () => { if (revision === generation) status(''); };
   media.onerror = () => {
     if (revision !== generation) return;
-    if (!converted && !item.url && state.integrations?.convert && media.error?.code === 4) { select(index,{manual:false,converted:true,position,autoplay}); return; }
+    if (!converted && !item.url && state.integrations?.convert && media.error?.code === 4 && state.queue.includes(item.id)) {
+      retry({manual:false,converted:true});
+      return;
+    }
     status(tr('読み込めませんでした。','Could not load media.') + ' ' + (media.error?.message || ''));
     $('retry').hidden = false;
   };
@@ -381,10 +474,10 @@ async function select(index,{reset = false,manual = true,position,autoplay = tru
 async function play(revision = generation) {
   if (!current) { if (state.queue.length) return select(Math.max(0,state.index)); return open(); }
   if (current.youtube) return;
-  await awakeAudio();
-  if (revision !== generation) return;
-  updateAudio();
   const attempt = ++gaplessAttempt;
+  await awakeAudio();
+  if (revision !== generation || attempt !== gaplessAttempt) return;
+  updateAudio();
   if (gapless && value('gaplessToggle') && Number(value('fineSpeed')) === 1 && !replayRate && gaplessSource(state.index)) {
     const offset = media.readyState >= 1 ? media.currentTime : gaplessSeek;
     const started = await gapless.start(state.index,offset);
@@ -403,6 +496,7 @@ function stop() {
   generation++;
   sourceConversion?.abort();
   pausePlayback();
+  audio?.clearReverb();
   seek(0);
   if (current?.youtube) $('embed').removeAttribute('src');
   rememberPosition();
@@ -452,14 +546,27 @@ function setSpeed(speed) {
 }
 function refreshArt() {
   const cover = art.get(current?.id);
+  const name = current ? itemName(current.id) : '';
+  const hasVideo = Boolean(media.videoWidth || current?.youtube);
   $('artwork').hidden = !cover || Boolean(media.videoWidth) || Boolean(current?.youtube);
-  if (cover) $('artwork').src = cover;
-  $('stage').classList.toggle('is-playing-video',Boolean(media.videoWidth || current?.youtube));
+  for (const id of ['artwork','musicArtwork','transportArtwork']) {
+    if (cover) $(id).src = cover;
+    else $(id).removeAttribute('src');
+    if (id !== 'artwork') $(id).hidden = !cover;
+  }
+  $('stage').classList.toggle('is-playing-video',hasVideo);
   $('placeholder').hidden = Boolean(current?.youtube || media.videoWidth || cover);
-  $('stageTitle').textContent = current ? itemName(current.id) : tr('再生するメディアを選択','Ready to play');
+  $('stageTitle').textContent = $('musicTitle').textContent = name || tr('再生するメディアを選択','Ready to play');
+  $('title').textContent = name || '—';
+  $('title').title = name;
   $('stageHint').hidden = Boolean(current);
+  $('stageOpen').hidden = Boolean(current);
+  $('stageChip').textContent = current && !hasVideo ? tr('音楽','Music') : tr('動画','Video');
+  $('transportSymbol').textContent = current && !hasVideo ? '♫' : '▣';
+  $('trackSource').hidden = !current;
+  $('trackSource').textContent = current?.youtube ? 'YouTube' : current?.url ? tr('ネットワーク','Network') : tr('ローカル','Local library');
   const metadata = state.metadata[current?.id];
-  $('trackMeta').textContent = [metadata?.artist,metadata?.album].filter(Boolean).join(' · ');
+  $('trackMeta').textContent = $('musicMeta').textContent = [metadata?.artist,metadata?.album].filter(Boolean).join(' · ');
 }
 function timestamp(raw) {
   return raw.trim().replace(',','.').split(':').reduce((total,part) => total * 60 + Number(part),0);
@@ -511,6 +618,7 @@ async function inspectCatalog(entries) {
   }
 }
 function trackControls() {
+  $('chapterMarks').replaceChildren();
   if (!current) {
     for (const id of ['subtitleTrack','audioTrack','chapters']) $(id).replaceChildren(option('—',''));
     return;
@@ -521,7 +629,15 @@ function trackControls() {
   $('subtitleTrack').value = Array.from($('subtitleTrack').options).some(entry => entry.value === previous) ? previous : (external.length ? 'e0' : '');
   for (const track of tracks) if (track.kind === 'chapters') track.mode = 'hidden';
   const chapterCues = tracks.filter(track => track.kind === 'chapters').flatMap(track => Array.from(track.cues || []));
-  $('chapters').replaceChildren(option('—',''),...(chapterCues.length ? chapterCues.map(cue => option(cue.text,cue.startTime)) : (info?.chapters || []).map(cue => option(cue.name,cue.time))));
+  const chapters = chapterCues.length ? chapterCues.map(cue => ({name:cue.text,time:cue.startTime})) : info?.chapters || [];
+  $('chapters').replaceChildren(option('—',''),...chapters.map(cue => option(cue.name,cue.time)));
+  const duration = playbackLength();
+  for (const chapter of chapters) {
+    if (!(chapter.time > 0 && chapter.time < duration)) continue;
+    const mark = document.createElement('span');
+    mark.style.left = (100*chapter.time/duration)+'%';
+    $('chapterMarks').append(mark);
+  }
   const audioTracks = Array.from(media.audioTracks || []);
   const alternatives = (info?.audio || []).map(track => option(track.name,'f'+track.index));
   $('audioTrack').replaceChildren(...(audioTracks.length > 1 ? audioTracks.map((track,i) => option(track.label || track.language || String(i+1),'n'+i)) :
@@ -545,7 +661,19 @@ function cues() {
 }
 function showCaption() {
   const time = playbackTime() - Number(value('subtitleOffset'));
-  $('caption').textContent = cues().filter(cue => cue.startTime <= time && cue.endTime > time).map(cue => cue.text).join('\n');
+  const entries = cues();
+  const active = entries.filter(cue => cue.startTime <= time && cue.endTime > time);
+  const caption = active.map(cue => cue.text).join('\n');
+  if ($('caption').textContent !== caption) $('caption').textContent = caption;
+  if (state.purpose !== 'music') return;
+  const next = entries.find(cue => cue.startTime > time);
+  const upcoming = next?.text || (entries.length ? '' : tr('字幕やLRCを読み込むと、ここに歌詞が表示されます。','Load a subtitle or LRC file to see lyrics here.'));
+  const activeLine = $('musicLyrics').firstElementChild;
+  if (activeLine?.textContent !== caption || activeLine?.nextElementSibling?.textContent !== upcoming) {
+    const highlight = element('div',caption,'lyric-active');
+    highlight.hidden = !caption;
+    $('musicLyrics').replaceChildren(highlight,element('div',upcoming));
+  }
 }
 function replay() {
   const time = playbackTime() - Number(value('subtitleOffset'));
@@ -562,11 +690,14 @@ function updateTime() {
   const available = Boolean(current && !current.youtube);
   for (const id of ['seek','volume','speed','stop']) $(id).disabled = Boolean(current?.youtube);
   $('play').disabled = Boolean(current?.youtube);
-  $('play').textContent = playbackPaused() ? '▶' : '⏸';
+  const icon = playbackPaused() ? '▶' : '⏸';
+  if ($('play').textContent !== icon) $('play').textContent = icon;
+  $('play').setAttribute('aria-pressed',!playbackPaused());
   $('position').value = clock(playbackTime());
   $('duration').value = clock(playbackLength());
   $('seek').max = Number.isFinite(playbackLength()) ? playbackLength() : 1;
   $('seek').value = playbackTime();
+  $('seek').style.setProperty('--fill',(100*limit(playbackTime()/Number($('seek').max),0,1))+'%');
   if (segment.length === 2 && playbackTime() >= segment[1]) seek(segment[0]);
   if (replayRate && playbackTime() >= replayRate.end) { replayRate = undefined; setSourceRate(); }
   showCaption();
@@ -582,24 +713,24 @@ function finishSleep() {
   timer = null;
   $('sleepStatus').value = '';
   stop();
-  write('ambience','off');
-  write('tone',false);
-  ambience('off',.4);
-  updateTone();
+  for (const id of mixerFields) write(id,0);
   sleepFactor = 1;
+  syncMixer();
+  updateAmbience(.4);
+  updateTone();
   updateAudio();
+  if (!session) api.awake(false);
+  save();
 }
 function endSession() {
   const ending = session;
   if (!ending) return;
   session = null;
-  $('breath').hidden = true;
-  $('sessionStatus').value = '';
   const ring = value('bell');
   if (ring) sound(value('bellTone') ? 528 : 660,1.6);
-  if (ending.sound === 'rain' || ending.sound === 'wind') {
-    setTimeout(() => { if (!session) ambience(value('ambience'),.5); },ring ? 1650 : 0);
-  }
+  updateAmbience(.35);
+  updateTone();
+  pollTimers();
   if (!timer) api.awake(false);
 }
 function pollTimers() {
@@ -608,27 +739,29 @@ function pollTimers() {
     const remaining = Math.max(0,(timer.end-now)/1000);
     $('sleepStatus').value = timer.waiting ? tr('曲の終了待ち','Waiting for track to finish') : clock(remaining);
     if (remaining === 0 && value('finishTrack') && !playbackPaused() && !current?.youtube) { timer.waiting = true; gapless?.schedule(); }
-    else if (remaining === 0) {
-      finishSleep();
-      if (!session) api.awake(false);
-    } else if (!value('finishTrack')) {
+    else if (remaining === 0) finishSleep();
+    else if (!value('finishTrack')) {
       sleepFactor = Math.min(1,remaining/8);
       updateAudio();
-      ambience(session?.sound === 'rain' || session?.sound === 'wind' ? session.sound : value('ambience'));
+      updateAmbience();
       updateTone();
     }
   }
-  $('stage').classList.toggle('is-breathing',Boolean(session && value('breathing') && state.mode === 'meditation'));
   if (session) {
     if (now >= session.end) return endSession();
     if (session.interval && now >= session.next) {
       session.next += (Math.floor((now-session.next)/session.interval)+1)*session.interval;
       sound(value('bellTone') ? 528 : 660,1.2);
     }
-    $('sessionStatus').value = clock((session.end-now)/1000);
-    $('breath').hidden = !value('breathing') || state.mode !== 'meditation';
-    $('breath').textContent = (now-session.start)%8000 < 4000 ? tr('吸う','Breathe in') : tr('吐く','Breathe out');
   }
+  const guided = session && value('breathing');
+  const inhale = guided && (now-session.start)%8000 < 4000;
+  $('breathCircle').dataset.phase = guided ? (inhale ? 'inhale' : 'exhale') : '';
+  $('breath').hidden = Boolean(session && !guided);
+  const instruction = guided ? (inhale ? tr('吸う','Breathe in') : tr('吐く','Breathe out')) : tr('準備完了','Ready');
+  if ($('breath').textContent !== instruction) $('breath').textContent = instruction;
+  const countdown = clock(session ? (session.end-now)/1000 : limit(value('sessionMinutes'),.1,720)*60);
+  if ($('sessionStatus').value !== countdown) $('sessionStatus').value = countdown;
 }
 async function openUrl() {
   const input = textInput('url');
@@ -759,25 +892,52 @@ function exportCues(asLrc) {
   setTimeout(() => URL.revokeObjectURL(url),2000);
 }
 function wire() {
+  const chooseLevel = level => {
+    state.complexity = level;
+    if (level === 'advanced') document.querySelector('.audio-extra').open = true;
+    renderMode();
+    save();
+  };
+  const showAudio = () => {
+    state.drawerOpen = true;
+    state.tab = 'audio';
+    renderMode();
+    save();
+  };
+  const fullscreen = () => document.fullscreenElement ? document.exitFullscreen() : api.fullscreen(!fullScreen);
   const actions = {
-    open,openFolder:async () => {
+    open,stageOpen:open,openFolder:async () => {
+      $('fileMenu').open = false;
       const entries = await api.openFolder();
       if (!entries.length) return;
       enqueue(entries,false);
     },url:openUrl,play:toggle,stop,previous:() => jump(-1),next:() => jump(1),retry:() => select(state.index),
     convertDesktop:() => select(state.index,{converted:true,position:playbackTime()}),
-    external:() => api.youtube(current.youtube),browser:() => api.browser(),sharing,
-    fullscreen:() => document.fullscreenElement ? document.exitFullscreen() : $('stage').requestFullscreen(),
-    details:() => { if (mini) { mini = false; api.mini(false); } else details = !details; renderMode(); },
+    external:() => api.youtube(current.youtube),browser:() => { $('lanPopover').hidePopover(); return api.browser(); },sharing,
+    fullscreen,stageFullscreen:fullscreen,theaterExit:fullscreen,
+    drawerToggle:() => { state.drawerOpen = !state.drawerOpen; renderMode(); save(); },
+    exitSimple:() => { chooseLevel('standard'); $('complexity').querySelector('[data-mode=standard]').focus(); },
+    expandSimple:() => { chooseLevel('advanced'); $('complexity').querySelector('[data-mode=advanced]').focus(); },
+    details:() => {
+      if (mini) { mini = false; api.mini(false); renderMode(); }
+      else if (state.drawerOpen && state.tab === 'audio') { state.drawerOpen = false; renderMode(); save(); }
+      else showAudio();
+    },
+    musicEffects:() => { if (state.complexity === 'simple') chooseLevel('standard'); showAudio(); },
     mini:() => { mini = !mini; api.mini(mini); renderMode(); },
     darken:() => { $('dimOverlay').hidden = false; $('dimOverlay').focus(); },
     dimOverlay:() => { $('dimOverlay').hidden = true; },
     clearQueue:() => { state.queue = []; state.index = -1; if (gapless?.active) gapless.active.index = -1; gapless?.schedule(); renderLists(); save(); },
-    pointA:() => { segment = [playbackTime()]; status('A · '+clock(segment[0])); },
+    shuffleQueue,
+    pointA:() => { if (current && !current.youtube) { segment = [playbackTime()]; status('A · '+clock(segment[0])); } },
     pointB:() => { if (segment.length && playbackTime() > segment[0]) { segment[1] = playbackTime(); gapless?.schedule(); status('A–B · '+clock(segment[0])+' / '+clock(segment[1])); } },
-    clearAB:() => { segment = []; status(''); },
+    clearAB:() => { segment = []; gapless?.schedule(); status(''); },
+    abShortcut:() => $(['pointA','pointB','clearAB'][segment.length]).click(),
     replay,subtitleText:() => exportCues(false),subtitleLrc:() => exportCues(true),
     settings:openSettings,
+    showLyrics:() => $('trackTools').showPopover({source:$('showLyrics')}),
+    chooseSubtitle:() => { if (current) $('subtitle').click(); },
+    chooseArtwork:() => { if (current) $('art').click(); },
     listSave:async () => {
       if (!state.queue.length) return;
       const name = await named(tr('プレイリストを保存','Save playlist'),tr('名前','Name'));
@@ -786,7 +946,7 @@ function wire() {
     presetSave:async () => {
       const name = await named(tr('再生設定プリセット','Playback preset'),tr('名前','Name'));
       if (name) {
-        state.presets[name] = Object.fromEntries(fields.map(id => [id,value(id)]));
+        state.presets[name] = {...Object.fromEntries(fields.map(id => [id,value(id)])),sound:state.sound};
         renderLists(); save();
       }
     },
@@ -796,33 +956,61 @@ function wire() {
       const artist = textInput('text',previous.artist), album = textInput('text',previous.album);
       if (await modal(tr('メディア情報','Media details'),labelled(tr('アーティスト','Artist'),artist),labelled(tr('アルバム','Album'),album))) {
         state.metadata[id] = {...previous,artist:artist.value,album:album.value};
-        save(); renderLists();
+        save(); renderLists(); refreshArt();
       }
     },
     sleepStart:() => {
-      if (timer) { timer = null; $('sleepStatus').value = ''; sleepFactor = 1; updateAudio(); updateTone(); if (!session) api.awake(false); return; }
+      if (timer) {
+        timer = null; $('sleepStatus').value = ''; sleepFactor = 1;
+        updateAudio(); updateAmbience(); updateTone(); gapless?.schedule();
+        if (!session) api.awake(false);
+        return;
+      }
       timer = {end:Date.now()+limit(value('sleepMinutes'),.1,720)*60000};
       api.awake(true); pollTimers();
     },
     sessionStart:async () => {
       if (session) return endSession();
       if (!await awakeAudio()) return;
+      if (session) return;
       const start = Date.now(), interval = limit(value('bellMinutes'),0,720)*60000;
       const soundscape = value('sessionSound');
       session = {start,interval,next:start+interval,end:start+limit(value('sessionMinutes'),.1,720)*60000,sound:soundscape};
       if (soundscape === 'music') play(); else pausePlayback();
-      ambience(['rain','wind'].includes(soundscape) ? soundscape : 'off');
+      updateAmbience();
+      updateTone();
       if (value('bell')) sound(value('bellTone') ? 528 : 660,1.4);
       api.awake(true); pollTimers();
     }
   };
-  for (const [id,action] of Object.entries(actions)) $(id).onclick = () => Promise.resolve().then(action).catch(error => status(error.message));
-  $('modes').onclick = event => {
-    if (!event.target.dataset.mode) return;
-    state.mode = event.target.dataset.mode;
-    details = false; renderMode(); refreshArt(); save();
+  for (const [id,action] of Object.entries(actions)) $(id).onclick = async () => {
+    try { await action(); }
+    catch (error) { status(error.message); }
   };
-  $('tabs').onclick = event => { if (event.target.dataset.tab) { state.tab = event.target.dataset.tab; renderMode(); save(); } };
+  api.onMenu(id => { if (!$('modal').open && Object.hasOwn(actions,id)) $(id).click(); });
+  api.onFullscreen(renderFullscreen);
+  $('modes').onclick = event => {
+    const purpose = event.target.closest('[data-purpose]')?.dataset.purpose;
+    if (!purpose) return;
+    state.purpose = purpose;
+    if (window.innerWidth <= 860) state.drawerOpen = false;
+    renderMode(); refreshArt(); showCaption(); save();
+  };
+  $('complexity').onclick = event => {
+    const level = event.target.closest('[data-mode]')?.dataset.mode;
+    if (!level) return;
+    chooseLevel(level);
+    if (level === 'simple') $('exitSimple').focus();
+  };
+  $('tabs').onclick = event => {
+    const tab = event.target.closest('[data-tab]')?.dataset.tab;
+    if (tab) { state.tab = tab; renderMode(); save(); }
+  };
+  $('queueView').onchange = () => { state.queueView = value('queueView'); renderMode(); save(); };
+  $('themeToggle').onclick = () => { state.theme = nextTheme(); renderTheme(); save(true); };
+  $('quickLanguage').onchange = () => { state.language = value('quickLanguage'); language(); save(); };
+  $('mixMusic').oninput = () => { write('volume',value('mixMusic')); syncMixer(); updateAudio(); save(); };
+  document.addEventListener('click',event => { if (!$('fileMenu').contains(event.target)) $('fileMenu').open = false; });
   for (const id of fields) $(id).addEventListener('input',async () => {
     if (id === 'gaplessToggle' && gapless?.active && !value(id)) { pausePlayback(); play(); }
     if (id === 'repeat') gapless?.schedule();
@@ -830,8 +1018,9 @@ function wire() {
       if (!$('fineSpeed').validity.valid || !$('fineSpeed').value) return;
       setSpeed(value(id));
     }
-    if (['ambience','ambienceVolume','tone'].includes(id) && await awakeAudio()) {
-      ambience(value('ambience')); updateTone();
+    if (id === 'volume' || mixerFields.includes(id)) syncMixer();
+    if (mixerFields.includes(id) && (audio || (Number(value(id)) > 0 && await awakeAudio()))) {
+      updateAmbience(); updateTone();
     }
     updateAudio(); showCaption(); save();
   });
@@ -841,9 +1030,11 @@ function wire() {
   $('presets').onchange = async () => {
     const preset = state.presets[value('presets')];
     if (!preset) return;
-    for (const [id,val] of Object.entries(preset)) if ($(id)) write(id,val);
+    useControls(preset);
+    state.sound = OnigiriSound.migrate(preset.sound,preset.bass,preset.mid,preset.treble);
+    soundPanel.replace(state.sound);
     setSpeed(value('fineSpeed'));
-    if (await awakeAudio()) { updateAudio(); ambience(value('ambience')); updateTone(); }
+    if (await awakeAudio()) { updateAudio(); updateAmbience(); updateTone(); }
     save();
   };
   $('subtitle').onchange = async event => {
@@ -855,8 +1046,7 @@ function wire() {
     state.subtitles = Object.fromEntries(subtitleSets);
     save(true);
     trackControls();
-    $('subtitleTrack').value = 'e' + (tracks.length-1);
-    updateTextTrack();
+    if (tracks.length && current?.id === id) { $('subtitleTrack').value = 'e' + (tracks.length-1); updateTextTrack(); }
     event.target.value = '';
   };
   $('subtitleTrack').onchange = async () => {
@@ -885,6 +1075,7 @@ function wire() {
     if (art.has(current.id)) URL.revokeObjectURL(art.get(current.id));
     art.set(current.id,URL.createObjectURL(file));
     refreshArt();
+    event.target.value = '';
   };
   $('notesForm').onsubmit = event => {
     event.preventDefault();
@@ -904,7 +1095,13 @@ function wire() {
     } catch (error) { status(error.message); }
   });
   document.addEventListener('keydown',event => {
-    if ($('modal').open || /INPUT|BUTTON|SELECT|TEXTAREA/.test(event.target.tagName)) return;
+    if ($('modal').open) return;
+    if (event.code === 'Escape' && fullScreen && !document.fullscreenElement && !document.querySelector(':popover-open') && $('dimOverlay').hidden) {
+      event.preventDefault();
+      api.fullscreen(false).catch(error => status(error.message));
+      return;
+    }
+    if (/INPUT|BUTTON|SELECT|TEXTAREA/.test(event.target.tagName)) return;
     if (event.code === 'Space') { event.preventDefault(); toggle(); }
     if (event.code === 'KeyR') replay();
     if (event.code === 'Escape') $('dimOverlay').hidden = true;
@@ -914,7 +1111,7 @@ function wire() {
   media.addEventListener('pause',() => { rememberPosition(); save(); });
   setInterval(() => { updateTime(); pollTimers(); },250);
   api.onControl(({action,value:argument}) => {
-    if (action === 'volume') { write('volume',limit(argument,0,1)); updateAudio(); save(); }
+    if (action === 'volume') { write('volume',limit(argument,0,1)); syncMixer(); updateAudio(); save(); }
     else if (action === 'seek') seek(argument);
     else if (action === 'toggle') { if (current || state.queue.length) toggle(); }
     else if (action === 'previous') jump(-1);
@@ -925,6 +1122,17 @@ function wire() {
   config = await api.initial();
   configVersion = config.version || configVersion;
   state = {...defaults,...config.options};
+  const formerMode = state.mode;
+  delete state.mode;
+  state.purpose = purposes.includes(config.options?.purpose) ? state.purpose : purposes.includes(formerMode) ? formerMode : defaults.purpose;
+  state.complexity = complexityLevels.includes(config.options?.complexity) ? state.complexity : complexityLevels.includes(formerMode) ? formerMode : defaults.complexity;
+  if (!queueViews.includes(state.queueView)) state.queueView = defaults.queueView;
+  if (state.tab === 'lists' || state.tab === 'history') state.queueView = state.tab;
+  if (!drawerPages.includes(state.tab)) state.tab = state.tab === 'notes' ? 'ai' : defaults.tab;
+  if (typeof config.options?.drawerOpen !== 'boolean') state.drawerOpen = window.innerWidth > 860;
+  if (!OnigiriLocale.supported(state.language)) state.language = defaults.language;
+  if (!themeOrder.includes(state.theme)) state.theme = defaults.theme;
+  OnigiriLocale.languageOptions($('quickLanguage'));
   if (state.draft?.entries) {
     draft = state.draft.entries;
     draftToken = state.draft.token || crypto.randomUUID();
@@ -934,9 +1142,15 @@ function wire() {
   }
   for (const [id,tracks] of Object.entries(state.subtitles || {})) subtitleSets.set(id,tracks);
   for (const item of [...config.files,...Object.values(state.external || {})]) items.set(item.id,item);
-  for (const [id,val] of Object.entries(state.controls || {})) if ($(id)) write(id,val);
+  useControls(state.controls);
+  state.sound = OnigiriSound.migrate(state.sound,state.controls?.bass,state.controls?.mid,state.controls?.treble);
+  soundPanel = mountSoundControls($('desktopSound'),state.sound,{
+    translate:tr,onChange:profile => { state.sound = profile; updateAudio(); save(); }
+  });
   setSpeed(value('fineSpeed'));
+  if (state.complexity === 'advanced') document.querySelector('.audio-extra').open = true;
   wire();
   language();
+  updateAudio();
   if (state.index >= 0 && state.queue[state.index]) select(state.index,{autoplay:false,manual:false});
 })().catch(error => status(error.message));

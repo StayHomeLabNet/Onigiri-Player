@@ -1,5 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
 const { networkInterfaces } = require('node:os');
 const { startServer, range } = require('../app/server.cjs');
 
@@ -8,6 +9,68 @@ test('byte ranges clamp to file size and reject unsatisfiable ranges', () => {
   assert.deepEqual(range('bytes=-4',10),[6,9]);
   assert.equal(range('bytes=10-',10),false);
   assert.equal(range('bytes=3-1',10),false);
+});
+
+test('same-computer browser uses a single-use launch ticket and an authenticated session', async t => {
+  const files = new Map([['file',{name:'fixture',path:__filename}]]);
+  const received = [];
+  const server = await startServer({address:'127.0.0.1',files,shared:() => new Set(['file']),
+    state:() => ({title:'host'}),control:command => received.push(command)});
+  t.after(() => server.close());
+  const get = (route,headers) => fetch(server.url+route,{headers});
+  const post = (route,body,headers) => fetch(server.url+route,{method:'POST',headers:{Origin:server.url,
+    ...(body && {'Content-Type':'application/json'}),...headers},body:body && JSON.stringify(body)});
+  const launch = new URL(server.browserUrl());
+  const token = new URLSearchParams(launch.hash.slice(1)).get('connect');
+  assert.equal(launch.search,'');
+  assert.equal((await get('/')).status,200);
+  for (const route of ['/library','/media/file','/state','/capabilities']) assert.equal((await get(route)).status,401);
+  assert.equal((await post('/control?action=toggle')).status,403);
+  assert.equal((await post('/connect',{token},{Origin:'http://example.invalid'})).status,403);
+  assert.equal((await post('/connect',{token:'invalid'})).status,403);
+  const response = await post('/connect',{token});
+  assert.equal(response.status,200);
+  const setCookie = response.headers.get('set-cookie');
+  assert.match(setCookie,/HttpOnly; SameSite=Strict; Path=\//);
+  assert.equal((await post('/connect',{token})).status,403);
+  const headers = {Cookie:setCookie.split(';')[0]};
+  assert.deepEqual(await (await get('/state',headers)).json(),{title:'host',control:true});
+  assert.deepEqual(await (await get('/library',headers)).json(),[{id:'file',name:'fixture'}]);
+  assert.equal((await get('/media/file',{...headers,Range:'bytes=0-7'})).status,206);
+  assert.equal((await post('/control?action=toggle',null,headers)).status,200);
+  assert.deepEqual(received,[{action:'toggle',value:0}]);
+  assert.equal((await get('/desktop/file?key='+server.desktopKey,{Range:'bytes=0-7'})).status,206);
+});
+
+test('revoking a media request during file open closes the file before streaming', {timeout:5000}, async t => {
+  const server = await startServer({address:'127.0.0.1',files:new Map([['file',{name:'fixture',path:__filename}]]),
+    shared:() => new Set(['file']),state:() => ({}),control:() => {}});
+  const opening = Promise.withResolvers(), release = Promise.withResolvers(), closed = Promise.withResolvers();
+  t.after(() => { release.resolve(); server.close(); });
+  const token = new URLSearchParams(new URL(server.browserUrl()).hash.slice(1)).get('connect');
+  const response = await fetch(server.url+'/connect',{method:'POST',headers:{Origin:server.url,'Content-Type':'application/json'},
+    body:JSON.stringify({token})});
+  assert.equal(response.status,200);
+
+  const open = fs.open;
+  let streaming = false;
+  t.mock.method(fs,'open',async (...args) => {
+    const handle = await open(...args);
+    opening.resolve();
+    await release.promise;
+    return {
+      stat:() => handle.stat(),
+      createReadStream:options => { streaming = true; return handle.createReadStream(options); },
+      close:async () => { await handle.close(); closed.resolve(); }
+    };
+  });
+  const cookie = response.headers.get('set-cookie').split(';')[0];
+  const request = assert.rejects(() => fetch(server.url+'/media/file',{headers:{Cookie:cookie}}));
+  await opening.promise;
+  server.permission(server.devices()[0].id,null);
+  release.resolve();
+  await Promise.all([request,closed.promise]);
+  assert.equal(streaming,false);
 });
 
 const ip = Object.values(networkInterfaces()).flat().find(entry => !entry.internal && entry.family === 'IPv4')?.address;
@@ -21,10 +84,11 @@ test('LAN pairing, sharing, host permissions, and revocation', {skip:!ip}, async
   const server = await startServer({address:ip,files,shared:() => shared,state:() => ({title:'host'}),control:command => received.push(command)});
   t.after(() => server.close());
   const get = (route,headers) => fetch(server.url+route,{headers});
-  const post = (route,headers) => fetch(server.url+route,{headers:{Origin:server.url,...headers},method:'POST'});
+  const post = (route,headers,body) => fetch(server.url+route,{headers:{Origin:server.url,
+    ...(body && {'Content-Type':'application/json'}),...headers},method:'POST',body:body && JSON.stringify(body)});
   assert.equal((await get('/library')).status,401);
-  assert.equal((await post('/pair?code=invalid')).status,403);
-  const pairing = await post('/pair?code='+server.code);
+  assert.equal((await post('/pair',null,{code:'invalid'})).status,403);
+  const pairing = await post('/pair',null,{code:server.code});
   assert.equal(pairing.status,200);
   const cookie = pairing.headers.get('set-cookie').split(';')[0];
   const headers = {Cookie:cookie};

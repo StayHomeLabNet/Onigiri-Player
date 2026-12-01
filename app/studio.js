@@ -28,7 +28,7 @@ async function checkUpdate(check, result) {
     const install = button(tr('更新して再起動','Update and restart'),async () => {
       install.disabled = true;
       const unsubscribe = api.onUpdateProgress(percent => {
-        result.textContent = tr('ダウンロード中 ','Downloading ')+percent+'%';
+        result.textContent = tr('ダウンロード中 {percent}%','Downloading {percent}%',{percent});
       });
       try {
         await save(true);
@@ -44,28 +44,181 @@ async function checkUpdate(check, result) {
   } catch (error) { reportError(result,error); }
   finally { check.disabled = false; }
 }
+let playlistAIJob, sceneAIJob;
+function aiError(code) {
+  const errors = {
+    provider:tr('設定で利用するAIを選んでください。','Choose an AI provider in Settings.'),
+    key:tr('設定でAPIキーを保存してください。','Save an API key in Settings.'),
+    invalidKey:tr('APIキーの形式を確認してください。','Check the format of the API key.'),
+    storage:tr('OSの資格情報ストアを利用できません。','The OS credential store is unavailable.'),
+    localModel:tr('設定でローカルのOllamaモデルを指定してください。','Set an installed local Ollama model in Settings.'),
+    binaryPath:tr('公式CLIの実行ファイルをフルパスで指定してください。','Enter the full path to the official CLI executable.'),
+    binaryMissing:tr('公式CLIが見つかりません。インストール先を設定してください。','The official CLI was not found. Set its installation path.'),
+    cliVersion:tr('公式CLIを最新版に更新してください。','Update the official CLI to a current version.'),
+    auth:tr('ログインまたはAPIキーを確認してください。','Check your sign-in or API key.'),
+    quota:tr('利用上限に達しました。プランまたはAPIの利用状況を確認してください。','Usage limit reached. Check your plan or API usage.'),
+    model:tr('設定のモデル名と利用権限を確認してください。','Check the model name and access in Settings.'),
+    timeout:tr('AIの応答がタイムアウトしました。','The AI request timed out.'),
+    connection:tr('AIに接続できませんでした。','Could not connect to the AI provider.'),
+    format:tr('AIから有効な結果を取得できませんでした。','The AI did not return a valid result.'),
+    incomplete:tr('AIの応答が完了しませんでした。','The AI response did not complete.'),
+    busy:tr('AIは処理中です。','An AI request is in progress.'),
+    cli:tr('公式CLIを実行できませんでした。設定とログインを確認してください。','Could not run the official CLI. Check its setup and sign-in.'),
+    cancelled:tr('AIの処理を中止しました。','AI request stopped.')
+  };
+  return errors[code] || tr('AIサービスを利用できませんでした。','The AI service is unavailable.');
+}
+function currentProvider() { return state.integrations?.ai?.provider || 'ollama'; }
+function showAIProvider() {
+  const name = config.aiProviders[currentProvider()]?.label || 'Ollama';
+  for (const [prefix,check] of [['playlist','playlistAI'],['scene','sceneAI']]) {
+    const label = $(prefix+'Provider');
+    label.hidden = !value(check);
+    label.textContent = name;
+  }
+}
+function newAIJob(buttonId) {
+  if (buttonId) $(buttonId).hidden = false;
+  return {id:crypto.randomUUID(),provider:currentProvider(),cancelled:false};
+}
+async function requestAI(job,task,input,override) {
+  if (job.cancelled || (task !== 'test' && job.provider !== currentProvider())) throw Error(aiError('cancelled'));
+  const result = await api.aiGenerate(job.id,task,input,override);
+  if (job.cancelled || (task !== 'test' && job.provider !== currentProvider())) throw Error(aiError('cancelled'));
+  if (!result.ok) throw Error(aiError(result.code));
+  return result.value;
+}
+function cancelAIJob(job) {
+  if (!job) return;
+  job.cancelled = true;
+  api.aiCancel(job.id).catch(() => {});
+}
+function cancelSceneSearch() {
+  sceneRevision++;
+  cancelAIJob(sceneAIJob);
+}
+
+function aiSettings(saved) {
+  const available = config.aiProviders;
+  const provider = element('select'), model = textInput(), executable = textInput(), secret = textInput('password');
+  const profiles = Object.fromEntries(Object.keys(available).map(id => {
+    const profile = saved.ai?.profiles?.[id] || {};
+    return [id,{model:profile.model ?? (id === 'ollama' ? saved.ollama || '' : ''),executable:profile.executable || ''}];
+  }));
+  provider.replaceChildren(...Object.entries(available).map(([id,item]) => option(item.label,id)));
+  provider.value = Object.hasOwn(available,saved.ai?.provider || '') ? saved.ai.provider : 'ollama';
+  let shown = provider.value, flags = {}, storageUnavailable = false, testJob;
+  model.maxLength = 180;
+  executable.maxLength = 4096;
+  secret.maxLength = 2048;
+  secret.autocomplete = 'new-password';
+  const scope = element('p',null,'ai-scope');
+  const keyStatus = element('p'), feedback = element('p');
+  keyStatus.setAttribute('aria-live','polite');
+  feedback.setAttribute('role','status');
+  const keyRow = labelled(tr('APIキー','API key'),secret);
+  const pathRow = labelled(tr('CLIのパス','CLI path'),executable);
+  const actions = element('div',null,'row');
+  const stash = () => { profiles[shown] = {model:model.value.trim(),executable:executable.value.trim()}; };
+  const showKeyStatus = () => {
+    keyStatus.textContent = storageUnavailable ? aiError('storage') : flags[shown] ? tr('APIキー保存済み','API key saved') : tr('APIキー未設定','API key missing');
+  };
+  const updateKey = async value => {
+    const target = shown;
+    secret.value = '';
+    feedback.textContent = '';
+    saveKey.disabled = forgetKey.disabled = true;
+    try {
+      const result = await api.aiKey(target,value);
+      if (!result.ok) {
+        if (result.code === 'storage') { storageUnavailable = true; showKeyStatus(); }
+        throw Error(aiError(result.code));
+      }
+      storageUnavailable = false;
+      flags[target] = Boolean(value.trim());
+      showKeyStatus();
+    } catch (error) { if (shown === target) reportError(feedback,error); }
+    finally { saveKey.disabled = forgetKey.disabled = false; }
+  };
+  const saveKey = button(tr('キーを保存','Save key'),() => { if (secret.value.trim()) updateKey(secret.value); });
+  const forgetKey = button(tr('キーを削除','Remove key'),() => updateKey(''));
+  const docs = button(tr('公式セットアップ','Official setup'),() => api.aiDocs(shown));
+  const stop = button(tr('中止','Stop'),() => cancelAIJob(testJob));
+  stop.hidden = true;
+  const test = button(tr('接続テスト','Test connection'),async () => {
+    stash();
+    const target = shown, job = newAIJob();
+    testJob = job;
+    test.disabled = true;
+    provider.disabled = true;
+    stop.hidden = false;
+    feedback.textContent = tr('テスト用の短いリクエストを送信中…','Sending a short test request…');
+    try {
+      await requestAI(job,'test',{}, {provider:target,...profiles[target]});
+      feedback.textContent = tr('接続を確認しました。','Connection verified.');
+    } catch (error) { reportError(feedback,error); }
+    finally { testJob = undefined; test.disabled = false; provider.disabled = false; stop.hidden = true; }
+  });
+  actions.append(saveKey,forgetKey,docs,test,stop);
+  const render = () => {
+    const {kind,defaultModel,binary} = available[shown];
+    model.value = profiles[shown].model;
+    model.placeholder = defaultModel || (kind === 'local' ? 'qwen3:4b' : tr('CLIの既定モデル','CLI default model'));
+    executable.value = profiles[shown].executable;
+    executable.placeholder = binary || '';
+    secret.value = '';
+    keyRow.hidden = keyStatus.hidden = saveKey.hidden = forgetKey.hidden = kind !== 'api';
+    pathRow.hidden = kind !== 'cli';
+    if (kind === 'local') scope.textContent = tr('選曲の曲情報と場面検索の字幕テキストをこのPCのOllamaに渡します。','Track metadata and subtitle text go to Ollama on this computer.');
+    else if (kind === 'cli') scope.textContent = tr('公式CLIで先に自分のアカウントにログインしてください。AI実行時に検索語、曲情報または字幕テキストが提供元に送信されます。','Sign in to your own account in the official CLI first. AI requests send your query and track metadata or subtitle text to the provider.');
+    else scope.textContent = tr('検索語、曲情報または字幕テキストを選択したAPIに送信します。APIの利用枠・料金が適用されます。','Your query and track metadata or subtitle text go to this API. API quotas and billing apply.');
+    feedback.textContent = '';
+    showKeyStatus();
+  };
+  provider.onchange = () => { stash(); shown = provider.value; render(); };
+  render();
+  const box = optionGroup(tr('AIプロバイダー','AI provider'),labelled(tr('接続方式','Connection'),provider),
+    labelled(tr('モデル','Model'),model),pathRow,keyRow,scope,keyStatus,actions,feedback);
+  box.addEventListener('toggle',async () => {
+    if (!box.open) return;
+    try {
+      const status = await api.integrationStatus();
+      flags = status.aiKeys || {};
+      storageUnavailable = Boolean(status.storageUnavailable);
+      showKeyStatus();
+    }
+    catch (error) { reportError(feedback,error); }
+  });
+  return {
+    box,
+    close:() => { secret.value = ''; cancelAIJob(testJob); },
+    value() { stash(); return {provider:shown,profiles}; }
+  };
+}
+
 async function openSettings() {
   const languagePicker = element('select'), theme = element('select');
-  languagePicker.replaceChildren(option('日本語','ja'),option('English','en'));
-  theme.replaceChildren(option(tr('ダーク','Dark'),'dark'),option(tr('ライト','Light'),'light'));
+  OnigiriLocale.languageOptions(languagePicker);
+  theme.replaceChildren(...themeOrder.map(id => option(themeName(id),id)));
   languagePicker.value = state.language; theme.value = state.theme;
   const config = state.integrations || {};
-  const paths = Object.fromEntries(['ffmpeg','ffprobe','whisper','whisperModel','ollama','region'].map(key => [key,textInput('text',config[key] || '')]));
+  const paths = Object.fromEntries(['ffmpeg','ffprobe','whisper','whisperModel','region'].map(key => [key,textInput('text',config[key] || '')]));
   paths.ffmpeg.placeholder = '/path/to/ffmpeg';
   paths.ffprobe.placeholder = '/path/to/ffprobe';
   paths.whisper.placeholder = '/path/to/whisper-cli';
   paths.whisperModel.placeholder = '/path/to/ggml-base.bin';
-  paths.ollama.placeholder = 'qwen3:4b';
   paths.region.placeholder = 'JP / NZ / US';
   paths.region.maxLength = 2;
   const convert = textInput('checkbox');
   convert.checked = Boolean(config.convert);
   const key = textInput('password');
-  key.autocomplete = 'off';
+  key.autocomplete = 'new-password';
+  key.maxLength = 200;
   const accounts = element('p');
   const accountButtons = element('div',null,'row');
   const refresh = async () => {
     const flags = await api.integrationStatus();
+    if (flags.storageUnavailable) { accounts.textContent = aiError('storage'); return; }
     accounts.textContent = [
       flags.key ? tr('検索キー設定済み','Search key stored') : tr('検索キー未設定','Search key missing'),
       flags.client ? tr('OAuth設定済み','OAuth client imported') : tr('OAuth未設定','OAuth client missing'),
@@ -80,8 +233,13 @@ async function openSettings() {
     });
     accountButtons.append(control);
   };
-  accountAction(tr('検索キーを保存','Save search key'),async () => { if (key.value.trim()) { await api.youtubeKey(key.value); key.value = ''; } });
-  accountAction(tr('検索キーを削除','Remove search key'),() => api.youtubeKey(''));
+  const updateSearchKey = async value => {
+    key.value = '';
+    const result = await api.youtubeKey(value);
+    if (!result.ok) throw Error(aiError(result.code));
+  };
+  accountAction(tr('検索キーを保存','Save search key'),() => { if (key.value.trim()) return updateSearchKey(key.value); });
+  accountAction(tr('検索キーを削除','Remove search key'),() => updateSearchKey(''));
   accountAction(tr('OAuth設定を読み込む','Import OAuth client'),() => api.googleClient());
   accountAction(tr('Googleに接続','Connect Google'),async () => {
     accounts.textContent = tr('システムブラウザでGoogle認証を完了してください。','Finish Google authorization in your system browser.');
@@ -93,17 +251,19 @@ async function openSettings() {
     labelled(tr('ホストでの変換を許可','Allow host conversion'),convert),
     labelled('FFmpeg',paths.ffmpeg),labelled('ffprobe',paths.ffprobe),
     labelled('whisper-cli',paths.whisper),labelled(tr('Whisperモデル','Whisper model'),paths.whisperModel));
-  const ai = optionGroup(tr('ローカルAI','Local AI'),labelled(tr('Ollamaモデル','Ollama model'),paths.ollama),
-    element('p',tr('選曲時は曲名など、場面検索時は字幕を同じPCのOllamaに渡します。','Track metadata or subtitles are sent to the Ollama service on this computer.')));
+  const ai = aiSettings(config);
   const google = optionGroup('YouTube',labelled('Data API key',key),labelled(tr('視聴地域','Viewing region'),paths.region),
     accounts,accountButtons,element('p',tr('検索語はYouTubeに送信されます。非公開リストを作成するときだけ曲の動画IDを送信します。','Search terms go to YouTube. Video IDs are sent when creating a private playlist.')));
   const check = button(tr('更新を確認','Check for updates'),() => checkUpdate(check,updateResult));
   const updateResult = element('p');
   const update = optionGroup(tr('バージョン更新','App updates'),element('p','Onigiri Player '+configVersion),check,updateResult);
-  if (await modal(tr('設定','Settings'),labelled(tr('言語','Language'),languagePicker),labelled(tr('テーマ','Theme'),theme),utilities,ai,google,update)) {
+  const accepted = await modal(tr('設定','Settings'),labelled(tr('言語','Language'),languagePicker),labelled(tr('テーマ','Theme'),theme),utilities,ai.box,google,update);
+  key.value = '';
+  ai.close();
+  if (accepted) {
     state.language = languagePicker.value;
     state.theme = theme.value;
-    state.integrations = {...Object.fromEntries(Object.entries(paths).map(([key,input]) => [key,input.value.trim().slice(0,4096)])),convert:convert.checked};
+    state.integrations = {...config,ai:ai.value(),...Object.fromEntries(Object.entries(paths).map(([key,input]) => [key,input.value.trim().slice(0,4096)])),convert:convert.checked};
     state.integrations.region = state.integrations.region.toUpperCase();
     await save(true);
     language();
@@ -207,6 +367,8 @@ async function buildDraft(event) {
   if (!prompt) return;
   draftSearch = true;
   const source = value('playlistSource'), ai = value('playlistAI'), original = draft;
+  const job = ai ? newAIJob('cancelPlaylistAI') : null;
+  playlistAIJob = job;
   const explicitLimit = Number(prompt.match(/(\d+)\s*(?:分(?:以内)?|minutes?\b|min\b)/i)?.[1] || 0)*60;
   const category = /\bED\b|エンディング/i.test(prompt) && !/\bOP\b|オープニング/i.test(prompt) ? 'ED' :
     /\bOP\b|オープニング/i.test(prompt) && !/\bED\b|エンディング/i.test(prompt) ? 'OP' : '';
@@ -216,7 +378,7 @@ async function buildDraft(event) {
     if (source === 'youtube') {
       let query = prompt.replace(/\d+\s*(?:分(?:以内)?|minutes?\b|min\b)/gi,'').trim();
       if (ai) {
-        interpreted = await api.aiPlan({request:prompt,source,candidates:[],previous:original.map(entry => entry.item.name)});
+        interpreted = await requestAI(job,'playlist',{request:prompt,source,candidates:[],previous:original.map(entry => entry.item.name)});
         query = interpreted.query?.trim() || query;
       }
       candidates = await api.youtubeSearch(query,state.integrations?.region || '');
@@ -232,9 +394,10 @@ async function buildDraft(event) {
         candidates = candidates.filter(item => words.every(word => [item.name,item.title,item.artist,item.album].join(' ').toLowerCase().includes(word)));
       }
     }
+    if (job?.cancelled) throw Error(aiError('cancelled'));
     const locked = draftSource === source ? original.filter(entry => entry.locked) : [];
     const pool = new Map(candidates.map(item => [item.id,item]));
-    if (ai && candidates.length) interpreted = await api.aiPlan({request:prompt,source,candidates:candidates.slice(0,150).map(item => ({
+    if (ai && candidates.length) interpreted = await requestAI(job,'playlist',{request:prompt,source,candidates:candidates.slice(0,150).map(item => ({
       id:item.id,name:item.title || item.name,artist:item.artist,channel:item.channel,album:item.album,duration:item.duration,category:item.category
     })),previous:original.map(entry => ({id:entry.item.id,name:entry.item.name,locked:entry.locked}))});
     draftLimit = explicitLimit || (Number(interpreted?.maxMinutes) > 0 ? Number(interpreted.maxMinutes)*60 : /前回|previous|replace|入れ替/i.test(prompt) ? draftLimit : 0);
@@ -258,9 +421,9 @@ async function buildDraft(event) {
     draftToken = crypto.randomUUID();
     renderDraft(); save();
     const shortage = draftLimit && elapsed > draftLimit ? tr('固定曲だけで指定時間を超えています。','Locked tracks alone exceed the time limit.') : '';
-    $('selectionStatus').value = [shortage,interpreted?.message, result.length+tr('曲',' tracks')].filter(Boolean).join(' · ');
+    $('selectionStatus').value = [shortage,interpreted?.message, tr('{count}曲','{count} tracks',{count:result.length})].filter(Boolean).join(' · ');
   } catch (error) { reportError($('selectionStatus'),error); }
-  finally { draftSearch = false; }
+  finally { draftSearch = false; playlistAIJob = undefined; $('cancelPlaylistAI').hidden = true; }
 }
 function downloadText(filename, content, type = 'text/plain') {
   const url = URL.createObjectURL(new Blob([content],{type:type+';charset=utf-8'}));
@@ -298,7 +461,7 @@ async function transcribeTrack() {
     if (ticket !== transcriptRevision) return;
     const generated = parseSubtitles(srt,'transcript.srt');
     storeSubtitle(selected.id,'Whisper · '+tr('自動文字起こし','Automatic transcription'),generated,true);
-    $('transcriptStatus').value = generated.length+tr('行を生成しました。',' lines transcribed.');
+    $('transcriptStatus').value = tr('{count}行を生成しました。','{count} lines transcribed.',{count:generated.length});
   } catch (error) { if (ticket === transcriptRevision) reportError($('transcriptStatus'),error); }
   finally { $('cancelTranscript').hidden = true; $('transcribe').disabled = false; }
 }
@@ -329,6 +492,7 @@ async function searchScenes(event) {
   event.preventDefault();
   const query = value('scene').trim();
   if (!query || !current) return;
+  cancelAIJob(sceneAIJob);
   const id = current.id, ticket = ++sceneRevision;
   const all = cues();
   $('results').replaceChildren();
@@ -342,16 +506,23 @@ async function searchScenes(event) {
   if (!value('sceneAI')) all.filter(cue => cue.text.toLowerCase().includes(query.toLowerCase())).forEach(cue => insert(cue));
   else {
     status(tr('字幕と文字起こしから場面を検索中…','Searching subtitles or transcript…'));
+    const job = newAIJob('cancelSceneAI');
+    sceneAIJob = job;
     try {
       const matches = [];
       for (let index = 0; index < all.length; index += 200) {
         if (ticket !== sceneRevision || id !== current?.id) return;
         const block = all.slice(index,index+200);
-        const result = await api.aiScenes(query,block.map((cue,i) => ({index:i,text:cue.text.slice(0,300)})));
-        result.forEach(match => matches.push({cue:block[match.index],reason:match.reason}));
+        const result = await requestAI(job,'scenes',{query,cues:block.map((cue,i) => ({index:i,text:cue.text.slice(0,300)}))});
+        result.matches.forEach(match => matches.push({cue:block[match.index],reason:match.reason}));
       }
       matches.slice(0,20).forEach(match => insert(match.cue,match.reason));
-    } catch (error) { if (ticket === sceneRevision) status(error.message); return; }
+    } catch (error) {
+      if (ticket === sceneRevision) status(error.message);
+      return;
+    } finally {
+      if (sceneAIJob === job) { sceneAIJob = undefined; $('cancelSceneAI').hidden = true; }
+    }
   }
   if (ticket === sceneRevision && id === current?.id) status($('results').children.length ? '' : tr('一致する場面がありません。','No matching scenes.'));
 }
@@ -363,6 +534,9 @@ function notesMarkdown() {
 function wireStudio() {
   $('selectTracks').onsubmit = buildDraft;
   $('sceneForm').onsubmit = searchScenes;
+  $('cancelPlaylistAI').onclick = () => cancelAIJob(playlistAIJob);
+  $('cancelSceneAI').onclick = () => cancelAIJob(sceneAIJob);
+  $('sceneAI').onchange = $('playlistAI').onchange = showAIProvider;
   const tasks = {
     draftClear:() => { draft = []; draftLimit = 0; renderDraft(); save(); },
     draftLoad:() => {

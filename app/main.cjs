@@ -1,55 +1,36 @@
 const { app, BrowserWindow, dialog, ipcMain, shell, Menu, powerSaveBlocker, safeStorage, clipboard } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const {pathToFileURL} = require('node:url');
 const os = require('node:os');
 const { randomUUID, createHash } = require('node:crypto');
 const { startServer, types } = require('./server.cjs');
 const tools = require('./media-tools.cjs');
 const services = require('./services.cjs');
+const aiSupport = require('./ai.cjs');
+const locale = require('./locales.js');
+const {appMenu} = require('./app-menu.cjs');
 const { createUpdater } = require('./updater.cjs');
+const { createCredentialStore } = require('./credential-store.cjs');
+const mainPage = path.join(__dirname,'index.html');
+const mainPageUrl = pathToFileURL(mainPage).href;
 
 let window, loopback, lan, saveFile, blocker, lanAddress;
 let options = {};
-let conversionDir, converter, transcript, youtube, credentialsFile;
-let credentialWrites = Promise.resolve();
+let conversionDir, converter, transcript, youtube, ai;
 const exportsById = new Map();
 const inspections = new Map();
 const config = () => options.integrations || {};
+const translated = (ja,en) => locale.translate(options.language,en,ja);
+function setMenu() {
+  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenu(process.platform,options.language,id => window?.webContents.send('menu',id))));
+}
 const shareItem = id => files.get(id) || (services.youtubeId.test(options.external?.[id]?.youtube) ? options.external[id] : null);
 const localFile = id => {
   const file = files.get(id)?.path;
   if (!file) throw Error('Select a local media file.');
   return file;
 };
-async function credentialStorage() {
-  if (!await safeStorage.isAsyncEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')) {
-    throw Error('OS credential encryption is unavailable.');
-  }
-}
-async function readCredentials() {
-  const bytes = await fs.readFile(credentialsFile).catch(error => {
-    if (error.code === 'ENOENT') return null;
-    throw error;
-  });
-  if (!bytes) return {};
-  await credentialStorage();
-  const {result} = await safeStorage.decryptStringAsync(bytes);
-  return JSON.parse(result);
-}
-function writeCredentials(patch) {
-  credentialWrites = credentialWrites.catch(() => {}).then(async () => {
-    const saved = {...await readCredentials(),...patch};
-    await credentialStorage();
-    const encrypted = await safeStorage.encryptStringAsync(JSON.stringify(saved));
-    await fs.writeFile(credentialsFile+'.tmp',encrypted,{mode:0o600});
-    await fs.rename(credentialsFile+'.tmp',credentialsFile);
-  });
-  return credentialWrites;
-}
-async function integrationStatus() {
-  const result = await readCredentials().catch(() => ({}));
-  return {key:Boolean(result.key),client:Boolean(result.client),connected:Boolean(result.refresh)};
-}
 let oldBounds;
 let shared = new Set();
 let playback = {};
@@ -81,7 +62,7 @@ async function registerFolder(root) {
   return register(paths,root);
 }
 const interfaces = () => Object.values(os.networkInterfaces()).flat().filter(item => item.family === 'IPv4' && !item.internal).map(item => item.address);
-const settings = () => ({version:app.getVersion(),files:[...files.values()].map(publicItem),options,shared:[...shared], conversion: Boolean(config().convert),subtitleShares:[...files.values()].filter(item => item.subtitles?.length).map(item => item.id),url:loopback.url,key:loopback.desktopKey});
+const settings = () => ({version:app.getVersion(),aiProviders:aiSupport.providers,files:[...files.values()].map(publicItem),options,shared:[...shared], conversion: Boolean(config().convert),subtitleShares:[...files.values()].filter(item => item.subtitles?.length).map(item => item.id),url:loopback.url,key:loopback.desktopKey});
 function persist() {
   const snapshot = JSON.stringify({options:{...options,youtubeExports:Object.fromEntries(exportsById)},files:[...files.values()],shared:[...shared]});
   writes = writes.catch(() => {}).then(async () => {
@@ -109,18 +90,31 @@ async function register(paths,importRoot) {
 }
 function handle(name, callback) {
   ipcMain.handle(name, (event,...args) => {
-    if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame) throw Error('Invalid sender');
+    if (!window || window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||
+        event.senderFrame?.url !== mainPageUrl) throw Error('Invalid sender');
     return callback(...args);
   });
 }
 const start = address => startServer({address,files,shared:() => shared,shareItem,state:() => playback,converter,conversion:() => Boolean(config().convert),
   control:command => window?.webContents.send('control', command)});
 async function createWindow() {
-  window = new BrowserWindow({width:1220,height:820,minWidth:620,minHeight:580,backgroundColor:'#101614',icon:path.join(__dirname,'icon.png'),
-    webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,backgroundThrottling:false}});
+  window = new BrowserWindow({width:1220,height:820,minWidth:620,minHeight:580,backgroundColor:'#0f1219',icon:path.join(__dirname,'icon.png'),
+    webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,backgroundThrottling:false}});
+  const session = window.webContents.session;
+  const permit = (contents,permission,{isMainFrame,requestingUrl} = {}) => {
+    if (contents !== window?.webContents || contents.getURL() !== mainPageUrl) return false;
+    if (isMainFrame) return ['fullscreen','loopback-network','local-network-access'].includes(permission);
+    const url = URL.parse(requestingUrl || '');
+    if (url?.origin === 'https://www.youtube-nocookie.com') return ['fullscreen','mediaKeySystem'].includes(permission);
+    return permission === 'fullscreen' && url?.origin === loopback.url && /^\/youtube\/[\w-]{11}$/.test(url.pathname);
+  };
+  session.setPermissionCheckHandler((contents,permission,_origin,details) => permit(contents,permission,details));
+  session.setPermissionRequestHandler((contents,permission,callback,details) => callback(permit(contents,permission,details)));
   window.webContents.setWindowOpenHandler(() => ({action:'deny'}));
   window.webContents.on('will-navigate', e => e.preventDefault());
-  await window.loadFile('index.html');
+  window.on('enter-full-screen',() => window.webContents.send('fullscreen',true));
+  window.on('leave-full-screen',() => window.webContents.send('fullscreen',false));
+  await window.loadFile(mainPage);
 }
 let smokeDirectory;
 if (process.env.ONIGIRI_SMOKE === '1') {
@@ -131,7 +125,12 @@ app.whenReady().then(async () => {
   const dir = app.getPath('userData');
   await fs.mkdir(dir,{recursive:true});
   saveFile = path.join(dir,'library.json');
-  credentialsFile = path.join(dir,'credentials.enc');
+  const {read:readCredentials,write:writeCredentials} = createCredentialStore(path.join(dir,'credentials.enc'),safeStorage);
+  async function integrationStatus() {
+    const result = await readCredentials().catch(() => null);
+    if (!result) return {storageUnavailable:true};
+    return {key:Boolean(result.key),client:Boolean(result.client),connected:Boolean(result.refresh),aiKeys:aiSupport.keyFlags(result)};
+  }
   conversionDir = await fs.mkdtemp(path.join(os.tmpdir(),'onigiri-convert-'));
   converter = tools.createConverter(conversionDir,config);
   youtube = services.createYouTube({read:readCredentials,write:writeCredentials,openExternal:url => shell.openExternal(url)});
@@ -144,6 +143,7 @@ app.whenReady().then(async () => {
   } catch (error) {
     if (error.code !== 'ENOENT') console.error(error);
   }
+  if (!locale.supported(options.language)) options.language = locale.detect([...app.getPreferredSystemLanguages(),app.getLocale()]);
   loopback = await start('127.0.0.1');
   const updater = createUpdater({app,progress:value => window?.webContents.send('updateProgress',value)});
   handle('updateCheck',() => updater.check());
@@ -151,7 +151,10 @@ app.whenReady().then(async () => {
   handle('initial', settings);
   handle('persist', value => {
     const previous = options.integrations?.convert;
+    const language = options.language;
     options = value;
+    if (!locale.supported(options.language)) options.language = language;
+    if (options.language !== language) setMenu();
     if (previous && !config().convert) converter.abort();
     return persist();
   });
@@ -175,7 +178,11 @@ app.whenReady().then(async () => {
   });
   handle('cancelTranscript', () => transcript?.abort());
   handle('integrationStatus',integrationStatus);
-  handle('youtubeKey',key => writeCredentials({key:String(key).trim().slice(0,200) || undefined}));
+  handle('youtubeKey',async value => {
+    if (typeof value !== 'string' || !/^[\w-]{0,200}$/.test(value.trim())) return {ok:false,code:'invalidKey'};
+    try { await writeCredentials({key:value.trim() || undefined}); return {ok:true}; }
+    catch { return {ok:false,code:'storage'}; }
+  });
   handle('googleClient',async () => {
     const answer = await dialog.showOpenDialog(window,{properties:['openFile'],filters:[{name:'Google Desktop OAuth JSON',extensions:['json']}]});
     if (answer.canceled) return integrationStatus();
@@ -202,10 +209,21 @@ app.whenReady().then(async () => {
       return persist();
     });
   });
-  handle('aiPlan',input => services.planTracks(config().ollama,input));
-  handle('aiScenes',(query,cues) => services.sceneMatches(config().ollama,query,cues));
+  ai = aiSupport.createAI({configuration:config,readCredentials});
+  handle('aiKey',async (provider,key) => {
+    let changes;
+    try { changes = aiSupport.keyChanges(provider,key); }
+    catch (error) { return {ok:false,code:error.code || 'provider'}; }
+    try { await writeCredentials(changes); return {ok:true}; }
+    catch { return {ok:false,code:'storage'}; }
+  });
+  handle('aiGenerate',(id,task,input,override) => ai.generate(id,task,input,task === 'test' ? override : undefined));
+  handle('aiCancel',id => ai.cancel(id));
+  handle('aiDocs',provider => {
+    if (Object.hasOwn(aiSupport.providers,provider)) return shell.openExternal(aiSupport.providers[provider].docs);
+  });
   handle('open', async () => {
-    const selected = await dialog.showOpenDialog(window,{properties:['openFile','multiSelections'],filters:[{name:'Media',extensions:mediaExtensions}]});
+    const selected = await dialog.showOpenDialog(window,{properties:['openFile','multiSelections'],filters:[{name:translated('メディア','Media'),extensions:mediaExtensions}]});
     return register(selected.filePaths);
   });
   handle('drop', paths => register(paths));
@@ -215,7 +233,7 @@ app.whenReady().then(async () => {
   });
   handle('copyNotes', text => clipboard.writeText(String(text).slice(0,500000)));
 
-  handle('browser', () => shell.openExternal(loopback.url));
+  handle('browser', () => shell.openExternal(loopback.browserUrl()));
   handle('share', (ids, subtitleIds) => {
     shared = new Set(ids.filter(id => shareItem(id)));
     const included = new Set(subtitleIds.filter(id => shared.has(id)));
@@ -238,6 +256,7 @@ app.whenReady().then(async () => {
   handle('devices', () => lan?.devices() || []);
   handle('permission',(id,allowed) => lan?.permission(id,allowed));
   handle('state', value => { playback = value; });
+  handle('fullscreen', enabled => { if (typeof enabled === 'boolean') window.setFullScreen(enabled); });
   handle('mini', flag => {
     if (flag && !oldBounds) {
       oldBounds = window.getBounds();
@@ -260,14 +279,11 @@ app.whenReady().then(async () => {
   handle('youtube', id => {
     if (/^[\w-]{11}$/.test(id)) return shell.openExternal('https://www.youtube.com/watch?v=' + id);
   });
-  Menu.setApplicationMenu(Menu.buildFromTemplate([
-    ...(process.platform === 'darwin' ? [{role:'appMenu'}] : []),
-    {role:'editMenu'}, {role:'viewMenu'}, {role:'windowMenu'}
-  ]));
+  setMenu();
   let smokeInfo;
   if (smokeDirectory) {
     const [item,video] = await register([process.env.ONIGIRI_SMOKE_FILE,process.env.ONIGIRI_SMOKE_VIDEO].filter(Boolean));
-    options = {queue:[item.id,item.id],index:0};
+    options = {queue:[item.id,item.id],index:0,language:options.language};
     shared.add(item.id);
     if (video) {
       options.integrations = {convert:true};
@@ -282,7 +298,7 @@ app.whenReady().then(async () => {
   }
   await createWindow();
   if (smokeDirectory) {
-    await require('./smoke.cjs')({window,settings,smokeInfo});
+    await require('./smoke.cjs')({window,settings,smokeInfo,browserUrl:loopback.browserUrl,sleepBlocked:() => blocker !== undefined});
     await writes;
     app.quit();
   }
@@ -292,6 +308,7 @@ app.on('window-all-closed', () => app.quit());
 app.on('before-quit', () => {
   loopback?.close(); lan?.close();
   transcript?.abort();
+  ai?.close();
   converter?.abort();
   if (conversionDir) { try { require('node:fs').rmSync(conversionDir,{recursive:true,force:true}); } catch (error) { console.error(error.message); } }
 });

@@ -1,17 +1,18 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const media = $('media');
-const labels = new Map(Array.from(document.querySelectorAll('[data-en]'),el => [el,el.textContent]));
-let language = navigator.language.startsWith('ja') ? 'ja' : 'en';
+const sameComputer = location.hostname === '127.0.0.1';
+const translatePage = OnigiriLocale.bind(document);
+let language = OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language);
 let queue = [], index = -1, revision = 0, fade, polling = false, hostState;
 let effects, graphPromise, conversion = false, prepare, remoteMode = false, paired = false;
 let preference = {};
 let lastSave = 0;
-const soundFields = ['speed','browserTuning','browserBass','browserMid','browserTreble','browserAmbience','browserAmbienceVolume'];
-try { preference = JSON.parse(localStorage.getItem('onigiri.browser.player') || '{}'); } catch {}
+const soundFields = ['speed','browserTuning','browserAmbience','browserAmbienceVolume'];
+try { preference = JSON.parse(localStorage.getItem('onigiri.browser.player') || '{}') || {}; } catch {}
 for (const field of soundFields) if (preference[field] !== undefined) $(field).value = preference[field];
 if (Number.isFinite(preference.volume)) media.volume = Math.min(1,Math.max(0,preference.volume));
-if (preference.language === 'ja' || preference.language === 'en') language = preference.language;
+if (OnigiriLocale.supported(preference.language)) language = preference.language;
 function savePreferences(position = false) {
   for (const field of soundFields) preference[field] = $(field).value;
   preference.language = language;
@@ -26,22 +27,39 @@ function savePreferences(position = false) {
   }
   try { localStorage.setItem('onigiri.browser.player',JSON.stringify(preference)); } catch {}
 }
-const tr = (ja,en) => language === 'ja' ? ja : en;
-const status = (ja = '',en = '') => { $('message').textContent = tr(ja,en); };
+const tr = (ja,en) => OnigiriLocale.translate(language,en,ja);
+preference.sound = OnigiriSound.migrate(preference.sound,preference.browserBass,preference.browserMid,preference.browserTreble);
+const soundPanel = mountSoundControls($('browserSound'),preference.sound,{
+  translate:tr,
+  onChange:profile => { preference.sound = profile; savePreferences(); enableEffects().then(applyEffects); }
+});
+let lastMessage = ['', ''];
+const status = (ja = '',en = '') => {
+  lastMessage = [ja,en];
+  $('message').textContent = tr(ja,en);
+};
 const time = seconds => Math.floor((seconds || 0)/60)+':'+String(Math.floor((seconds || 0)%60)).padStart(2,'0');
 function connected(flag) {
   $('connection').textContent = flag ? tr('接続済み','Connected') : tr('未接続','Disconnected');
   $('connection').classList.toggle('connected',flag);
 }
 function renderLanguage() {
-  document.documentElement.lang = language;
-  $('language').textContent = tr('English','日本語');
-  for (const [el,ja] of labels) el.textContent = tr(ja,el.dataset.en);
+  translatePage(language);
+  $('language').value = language;
+  if ($('local').classList.contains('audio-only') && queue[index]) $('emptyTitle').textContent = queue[index].name;
   connected(paired);
+  soundPanel.relabel();
+  status(...lastMessage);
 }
-$('language').onclick = () => { language = tr('en','ja'); renderLanguage(); savePreferences(); };
-async function request(endpoint, parameters, method, signal) {
-  try { return await fetch(endpoint + (parameters ? '?' + new URLSearchParams(parameters) : ''),{method,cache:'no-store',signal}); }
+OnigiriLocale.languageOptions($('language'));
+$('language').onchange = () => { language = $('language').value; renderLanguage(); savePreferences(); };
+async function request(endpoint, parameters, method, signal, body) {
+  try {
+    return await fetch(endpoint+(parameters ? '?'+new URLSearchParams(parameters) : ''),{
+      method,cache:'no-store',signal,
+      ...(body && {headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    });
+  }
   catch (error) {
     if (error.name !== 'AbortError') status('接続が切れました。','Connection lost.');
     return null;
@@ -49,6 +67,7 @@ async function request(endpoint, parameters, method, signal) {
 }
 function clearMedia() {
   media.pause();
+  effects?.clearReverb();
   media.removeAttribute('src');
   media.querySelectorAll('track').forEach(track => track.remove());
   media.load();
@@ -62,10 +81,12 @@ function clearMedia() {
 }
 function disconnect(pairAgain = false) {
   paired = false;
+  hostState = undefined;
   connected(false);
   if (pairAgain) {
-    $('pair').hidden = false;
+    $('pair').hidden = sameComputer;
     $('content').hidden = true;
+    if (sameComputer) status('デスクトップアプリの「LAN」から「ブラウザで開く」を選んで接続してください。','Choose LAN → Open in browser in the desktop app to connect.');
   }
   revision++;
   prepare?.abort();
@@ -76,17 +97,13 @@ function disconnect(pairAgain = false) {
 function applyEffects() {
   if (!effects) return;
   effects.setPitch(Number($('browserTuning').value),false);
-  ['browserBass','browserMid','browserTreble'].forEach((id,i) => {
-    effects.eq[i].gain.setTargetAtTime(Number($(id).value),effects.context.currentTime,.03);
-  });
+  effects.setSound(preference.sound);
   effects.setAmbience(remoteMode ? 'off' : $('browserAmbience').value,Number($('browserAmbienceVolume').value));
 }
 async function enableEffects() {
   if (!graphPromise) {
-    const volume = media.volume;
     graphPromise = createAudioEffects(media,{allowLegacy:true}).then(engine => {
       effects = engine;
-      effects.volume.gain.value = volume;
       applyEffects();
       return engine;
     }).catch(() => {
@@ -142,6 +159,9 @@ async function select(next, {manual = true,converted = false,position} = {}) {
   prepare?.abort();
   if (manual) await fadeTrack();
   if (token !== revision) return;
+  next = queue.findIndex(entry => entry.id === item.id);
+  if (next < 0) return;
+  const retry = options => select(queue.findIndex(entry => entry.id === item.id),options);
   savePreferences(true);
   clearMedia();
   index = next;
@@ -165,7 +185,7 @@ async function select(next, {manual = true,converted = false,position} = {}) {
   }
   applyEffects();
   if (!effects && ($('browserAmbience').value !== 'off' || Number($('browserTuning').value) !== 0 ||
-      ['browserBass','browserMid','browserTreble'].some(id => Number($(id).value) !== 0))) enableEffects().then(applyEffects);
+      OnigiriSound.active(preference.sound))) enableEffects().then(applyEffects);
   const src = '/media/'+item.id+(converted ? '?converted=1' : '');
   if (converted) {
     prepare = new AbortController();
@@ -174,7 +194,7 @@ async function select(next, {manual = true,converted = false,position} = {}) {
     if (token !== revision) return;
     if (!response?.ok) {
       $('retryLocal').hidden = false;
-      $('retryLocal').onclick = () => select(next,{converted,position});
+      $('retryLocal').onclick = () => retry({converted,position});
       status(response?.status === 429 ? 'ホストの変換が混み合っています。' : '変換できませんでした。ホストのFFmpeg設定を確認してください。',
         response?.status === 429 ? 'The host is busy converting media.' : 'Conversion failed. Check FFmpeg settings on the host.');
       return;
@@ -196,9 +216,9 @@ async function select(next, {manual = true,converted = false,position} = {}) {
   };
   media.onerror = () => {
     if (token !== revision) return;
-    if (!converted && conversion) { select(next,{converted:true,position:media.currentTime}); return; }
+    if (!converted && conversion) { retry({converted:true,position:media.currentTime}); return; }
     $('retryLocal').hidden = false;
-    $('retryLocal').onclick = () => select(next,{converted,position});
+    $('retryLocal').onclick = () => retry({converted,position});
     status('この形式を再生できませんでした。','This format could not be played.');
   };
   status('読み込み中…','Loading…');
@@ -247,7 +267,7 @@ async function refresh() {
 }
 $('pairForm').onsubmit = async event => {
   event.preventDefault();
-  const response = await request('/pair',{code:$('code').value},'POST');
+  const response = await request('/pair',null,'POST',undefined,{code:$('code').value});
   if (response?.ok) { $('code').value = ''; refresh(); }
   else if (response?.status === 429) status('試行回数の上限です。1分後に再試行してください。','Too many attempts. Try again in one minute.');
   else if (response) status('ペアリングコードが一致しません。','Pairing code did not match.');
@@ -264,10 +284,7 @@ media.ontimeupdate = () => {
   if (now-lastSave > 2500) { lastSave = now; savePreferences(true); }
 };
 window.addEventListener('pagehide',() => savePreferences(true));
-media.onvolumechange = () => {
-  if (effects) effects.volume.gain.setTargetAtTime(media.muted ? 0 : media.volume,effects.context.currentTime,.04);
-  if (!fade) savePreferences();
-};
+media.onvolumechange = () => { if (!fade) savePreferences(); };
 for (const id of soundFields.filter(field => field !== 'speed')) {
   $(id).oninput = () => { savePreferences(); enableEffects().then(applyEffects); };
 }
@@ -322,5 +339,13 @@ document.querySelectorAll('[data-action]').forEach(el => { el.onclick = () => co
 $('seek').onchange = () => control('seek',$('seek').value);
 $('volume').onchange = () => control('volume',$('volume').value);
 renderLanguage();
-refresh();
+async function connect() {
+  if (sameComputer && location.hash.startsWith('#connect=')) {
+    const token = new URLSearchParams(location.hash.slice(1)).get('connect');
+    history.replaceState(null,'',location.pathname+location.search);
+    await request('/connect',null,'POST',undefined,{token});
+  }
+  await refresh();
+}
+connect();
 setInterval(poll,1500);

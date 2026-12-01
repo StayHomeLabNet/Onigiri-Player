@@ -1,3 +1,102 @@
+function createSoundProcessor(context) {
+  const EQ = OnigiriSound;
+  const input = context.createGain(), output = context.createGain(), trim = context.createGain();
+  let chain = input.connect(trim);
+  const filters = EQ.frequencies.map(freq => {
+    const filter = context.createBiquadFilter();
+    filter.type = 'peaking';
+    filter.Q.value = EQ.q;
+    filter.frequency.value = EQ.bandFrequency(freq,context.sampleRate);
+    chain = chain.connect(filter);
+    return filter;
+  });
+  function switchable(stage) {
+    const dry = context.createGain(), wet = context.createGain(), sum = context.createGain();
+    wet.gain.value = 0;
+    chain.connect(dry).connect(sum);
+    chain.connect(stage).connect(wet).connect(sum);
+    chain = sum;
+    return (enabled,time) => {
+      dry.gain.setTargetAtTime(enabled ? 0 : 1,time,.015);
+      wet.gain.setTargetAtTime(enabled ? 1 : 0,time,.015);
+    };
+  }
+  const low = context.createBiquadFilter(), high = context.createBiquadFilter();
+  low.type = 'highpass'; high.type = 'lowpass';
+  low.Q.value = high.Q.value = -3.01;
+  low.frequency.value = 60;
+  high.frequency.value = Math.min(12000,context.sampleRate*.48);
+  const useLow = switchable(low), useHigh = switchable(high);
+  const comp = context.createDynamicsCompressor();
+  comp.attack.value = .012;
+  comp.release.value = .16;
+  comp.knee.value = 14;
+  const useComp = switchable(comp);
+  const split = context.createChannelSplitter(2), merge = context.createChannelMerger(2);
+  chain.connect(split);
+  const matrix = [];
+  for (let source=0; source<2; source++) for (let target=0; target<2; target++) {
+    const gain = context.createGain();
+    gain.gain.value = Number(source === target);
+    split.connect(gain,source,0);
+    gain.connect(merge,0,target);
+    matrix.push(gain);
+  }
+  const dryRoom = context.createGain(), wetRoom = context.createGain();
+  wetRoom.gain.value = 0;
+  merge.connect(dryRoom).connect(output);
+  wetRoom.connect(output);
+  let room, impulse, last;
+  function buildRoom() {
+    if (!impulse) {
+      const length = Math.floor(context.sampleRate*.72);
+      impulse = context.createBuffer(2,length,context.sampleRate);
+      for (let channel=0;channel<2;channel++) {
+        const samples = impulse.getChannelData(channel);
+        const initial = Math.floor(context.sampleRate*(.015+channel*.006));
+        for (let i=initial;i<length;i++) samples[i] = (Math.random()*2-1)*(1-i/length)**3;
+        samples[initial] = .8;
+      }
+    }
+    room = context.createConvolver();
+    room.buffer = impulse;
+    merge.connect(room).connect(wetRoom);
+  }
+  return {
+    input,output,
+    set(settings) {
+      if (last === settings) return;
+      last = settings;
+      const current = settings.enabled ? settings : EQ.settings();
+      const gains = EQ.bandValues(current), time = context.currentTime;
+      const damp = (param,value) => param.setTargetAtTime(value,time,.022);
+      filters.forEach((filter,index) => damp(filter.gain,gains[index]));
+      damp(trim.gain,EQ.headroom(gains,current.width,context.sampleRate));
+      if (current.lowCut) damp(low.frequency,current.lowCut);
+      if (current.highCut) damp(high.frequency,Math.min(current.highCut,context.sampleRate*.48));
+      useLow(Boolean(current.lowCut),time);
+      useHigh(Boolean(current.highCut),time);
+      const density = current.compressor/100;
+      damp(comp.threshold,-14-16*density);
+      damp(comp.ratio,1+5*density);
+      useComp(density > 0,time);
+      const width = current.width/100;
+      matrix.forEach((gain,index) => damp(gain.gain,(1+(index === 0 || index === 3 ? width : -width))/2));
+      const reverb = current.reverb/100;
+      if (reverb && !room) buildRoom();
+      damp(dryRoom.gain,1-reverb*.6);
+      damp(wetRoom.gain,reverb);
+    },
+    clearReverb() {
+      if (!room) return;
+      merge.disconnect(room);
+      room.disconnect();
+      room = undefined;
+      if (last?.enabled && last.reverb) buildRoom();
+    }
+  };
+}
+
 // The same DSP core runs in a worklet on secure origins and in the browser
 // audio callback on LAN HTTP, where AudioWorklet is unavailable.
 async function createAudioEffects(media, {allowLegacy = false} = {}) {
@@ -20,50 +119,62 @@ async function createAudioEffects(media, {allowLegacy = false} = {}) {
       };
     } else throw Error('Audio worklet unavailable');
     const source = context.createMediaElementSource(media), input = context.createGain();
-    const eq = ['lowshelf','peaking','highshelf'].map((type,index) => {
-      const node = context.createBiquadFilter();
-      node.type = type;
-      node.frequency.value = [120,1000,6500][index];
-      return node;
-    });
+    const tone = createSoundProcessor(context);
     const fade = context.createGain(), volume = context.createGain(), mix = context.createGain();
     const offset = context.createDelay(3), limiter = context.createDynamicsCompressor();
     limiter.threshold.value = -3;
     limiter.knee.value = 0;
     limiter.ratio.value = 20;
     limiter.attack.value = .003;
-    source.connect(input).connect(processor).connect(eq[0]).connect(eq[1]).connect(eq[2]).connect(offset)
-      .connect(fade).connect(volume).connect(mix).connect(limiter).connect(context.destination);
-    media.volume = 1;
-    let ambient;
-    function setAmbience(mode, level, transition = .07) {
-      const now = context.currentTime;
-      if (ambient?.mode === mode) {
-        ambient.gain.gain.setTargetAtTime(level*.55,now,.05);
-        return;
-      }
-      if (ambient) {
-        ambient.gain.gain.setTargetAtTime(0,now,transition);
-        ambient.node.stop(now + transition*6);
-        ambient = null;
-      }
-      if (mode === 'off') return;
-      const buffer = context.createBuffer(1,context.sampleRate*4,context.sampleRate);
+    source.connect(input).connect(processor).connect(tone.input);
+    tone.output.connect(offset).connect(fade).connect(volume).connect(mix).connect(limiter).connect(context.destination);
+    const ambience = new Map();
+    function startAmbience(mode) {
+      const buffer = context.createBuffer(1,context.sampleRate*(mode === 'fire' ? 9 : 4),context.sampleRate);
       const samples = buffer.getChannelData(0);
-      for (let i=0;i<samples.length;i++) samples[i] = Math.random()*2-1;
+      let crackle = 0, drift = 0;
+      for (let i=0;i<samples.length;i++) {
+        const noise = Math.random()*2-1;
+        if (mode === 'fire') {
+          if (Math.random() < 16/context.sampleRate) crackle = Math.random()*.85;
+          crackle *= .991;
+          drift = .984*drift + .016*noise;
+          samples[i] = noise*(.08+crackle) + drift*.48;
+        } else samples[i] = noise;
+      }
       const node = context.createBufferSource(), filter = context.createBiquadFilter(), gain = context.createGain();
       node.buffer = buffer;
       node.loop = true;
       filter.type = mode === 'rain' ? 'highpass' : 'lowpass';
-      filter.frequency.value = mode === 'rain' ? 410 : 170;
+      filter.frequency.value = {rain:410,fire:1450,wind:170}[mode];
       gain.gain.value = 0;
       node.connect(filter).connect(gain).connect(mix);
-      gain.gain.setTargetAtTime(level*.55,now,.06);
+      node.onended = () => { node.disconnect(); filter.disconnect(); gain.disconnect(); };
       node.start();
-      ambient = {node,gain,mode};
+      const entry = {node,gain};
+      ambience.set(mode,entry);
+      return entry;
+    }
+    function setAmbienceMix(levels, transition = .07) {
+      const now = context.currentTime;
+      for (const mode of ['rain','fire','wind']) {
+        const level = Math.min(1,Math.max(0,Number(levels[mode]) || 0));
+        let entry = ambience.get(mode);
+        if (level && !entry) entry = startAmbience(mode);
+        if (!entry || entry.level === level) continue;
+        entry.level = level;
+        entry.gain.gain.setTargetAtTime(level*.55,now,transition);
+        if (!level) {
+          ambience.delete(mode);
+          entry.node.stop(now+transition*6);
+        }
+      }
+    }
+    function setAmbience(mode, level, transition) {
+      setAmbienceMix({[mode]:level},transition);
     }
     return {
-      context,input,eq,fade,volume,mix,offset,setAmbience,
+      context,input,fade,volume,mix,offset,setAmbience,setAmbienceMix,setSound:tone.set,clearReverb:tone.clearReverb,
       setPitch(cents, adjustment) {
         ratio = 2**(cents/1200);
         normalize = adjustment;
