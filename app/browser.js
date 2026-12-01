@@ -1,0 +1,326 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const media = $('media');
+const labels = new Map(Array.from(document.querySelectorAll('[data-en]'),el => [el,el.textContent]));
+let language = navigator.language.startsWith('ja') ? 'ja' : 'en';
+let queue = [], index = -1, revision = 0, fade, polling = false, hostState;
+let effects, graphPromise, conversion = false, prepare, remoteMode = false, paired = false;
+let preference = {};
+let lastSave = 0;
+const soundFields = ['speed','browserTuning','browserBass','browserMid','browserTreble','browserAmbience','browserAmbienceVolume'];
+try { preference = JSON.parse(localStorage.getItem('onigiri.browser.player') || '{}'); } catch {}
+for (const field of soundFields) if (preference[field] !== undefined) $(field).value = preference[field];
+if (Number.isFinite(preference.volume)) media.volume = Math.min(1,Math.max(0,preference.volume));
+if (preference.language === 'ja' || preference.language === 'en') language = preference.language;
+function savePreferences(position = false) {
+  for (const field of soundFields) preference[field] = $(field).value;
+  preference.language = language;
+  preference.volume = media.volume;
+  const item = queue[index];
+  if (position && item && !item.youtube && media.readyState >= 1) {
+    preference.positions ||= {};
+    delete preference.positions[item.id];
+    preference.positions[item.id] = media.ended ? 0 : media.currentTime;
+    const keys = Object.keys(preference.positions);
+    if (keys.length > 100) delete preference.positions[keys[0]];
+  }
+  try { localStorage.setItem('onigiri.browser.player',JSON.stringify(preference)); } catch {}
+}
+const tr = (ja,en) => language === 'ja' ? ja : en;
+const status = (ja = '',en = '') => { $('message').textContent = tr(ja,en); };
+const time = seconds => Math.floor((seconds || 0)/60)+':'+String(Math.floor((seconds || 0)%60)).padStart(2,'0');
+function connected(flag) {
+  $('connection').textContent = flag ? tr('接続済み','Connected') : tr('未接続','Disconnected');
+  $('connection').classList.toggle('connected',flag);
+}
+function renderLanguage() {
+  document.documentElement.lang = language;
+  $('language').textContent = tr('English','日本語');
+  for (const [el,ja] of labels) el.textContent = tr(ja,el.dataset.en);
+  connected(paired);
+}
+$('language').onclick = () => { language = tr('en','ja'); renderLanguage(); savePreferences(); };
+async function request(endpoint, parameters, method, signal) {
+  try { return await fetch(endpoint + (parameters ? '?' + new URLSearchParams(parameters) : ''),{method,cache:'no-store',signal}); }
+  catch (error) {
+    if (error.name !== 'AbortError') status('接続が切れました。','Connection lost.');
+    return null;
+  }
+}
+function clearMedia() {
+  media.pause();
+  media.removeAttribute('src');
+  media.querySelectorAll('track').forEach(track => track.remove());
+  media.load();
+  media.hidden = true;
+  $('browserEmbed').hidden = true;
+  $('browserEmbed').removeAttribute('src');
+  $('externalLink').hidden = true;
+  $('empty').hidden = false;
+  $('emptyTitle').textContent = tr('再生する項目を選んでください','Choose an item to play');
+  $('local').classList.remove('audio-only');
+}
+function disconnect(pairAgain = false) {
+  paired = false;
+  connected(false);
+  if (pairAgain) {
+    $('pair').hidden = false;
+    $('content').hidden = true;
+  }
+  revision++;
+  prepare?.abort();
+  clearMedia();
+  effects?.setAmbience('off',0);
+  index = -1;
+}
+function applyEffects() {
+  if (!effects) return;
+  effects.setPitch(Number($('browserTuning').value),false);
+  ['browserBass','browserMid','browserTreble'].forEach((id,i) => {
+    effects.eq[i].gain.setTargetAtTime(Number($(id).value),effects.context.currentTime,.03);
+  });
+  effects.setAmbience(remoteMode ? 'off' : $('browserAmbience').value,Number($('browserAmbienceVolume').value));
+}
+async function enableEffects() {
+  if (!graphPromise) {
+    const volume = media.volume;
+    graphPromise = createAudioEffects(media,{allowLegacy:true}).then(engine => {
+      effects = engine;
+      effects.volume.gain.value = volume;
+      applyEffects();
+      return engine;
+    }).catch(() => {
+      graphPromise = undefined;
+      status('このブラウザでは音質調整を使用できません。','Sound processing is unavailable in this browser.');
+      return null;
+    });
+  }
+  const engine = await graphPromise;
+  await engine?.context.resume();
+}
+async function fadeTrack() {
+  if (fade) return fade;
+  if (media.paused) return;
+  if (effects) {
+    const now = effects.context.currentTime, gain = effects.fade.gain;
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(gain.value,now);
+    gain.linearRampToValueAtTime(0,now+.12);
+    fade = new Promise(resolve => setTimeout(resolve,120)).finally(() => { fade = null; });
+    return fade;
+  }
+  const volume = media.volume, start = performance.now();
+  fade = new Promise(resolve => {
+    const step = now => {
+      const portion = Math.min(1,(now-start)/120);
+      media.volume = volume*(1-portion);
+      if (portion < 1) requestAnimationFrame(step);
+      else { media.pause(); media.volume = volume; resolve(); }
+    };
+    requestAnimationFrame(step);
+  }).finally(() => { fade = null; });
+  return fade;
+}
+function attachSubtitles(id,token) {
+  request('/subtitles/' + id).then(async response => {
+    if (!response?.ok || token !== revision) return;
+    const tracks = await response.json();
+    if (token !== revision) return;
+    tracks.forEach((name,i) => {
+      const track = document.createElement('track');
+      track.kind = 'subtitles';
+      track.label = name;
+      track.src = '/subtitles/' + id + '?track=' + i;
+      media.append(track);
+    });
+  });
+}
+async function select(next, {manual = true,converted = false,position} = {}) {
+  const item = queue[next];
+  if (!item || !paired) return;
+  const token = ++revision;
+  prepare?.abort();
+  if (manual) await fadeTrack();
+  if (token !== revision) return;
+  savePreferences(true);
+  clearMedia();
+  index = next;
+  position ??= manual ? (preference.positions?.[item.id] || 0) : 0;
+  $('retryLocal').hidden = true;
+  $('convertLocal').hidden = Boolean(!conversion || item.youtube || converted);
+  $('localTitle').textContent = item.name;
+  $('soundPanel').hidden = Boolean(item.youtube);
+  Array.from($('library').children).forEach((li,i) => li.firstElementChild.setAttribute('aria-current',i === index));
+  if (item.youtube) {
+    effects?.setAmbience('off',0);
+    $('externalLink').href = 'https://www.youtube.com/watch?v='+item.youtube;
+    $('externalLink').hidden = false;
+    if (item.embeddable !== false) {
+      $('empty').hidden = true;
+      $('browserEmbed').hidden = false;
+      $('browserEmbed').src = 'https://www.youtube-nocookie.com/embed/'+item.youtube+'?autoplay=1';
+    }
+    status('YouTubeプレイヤーで操作できます。','Use the controls in the YouTube player.');
+    return;
+  }
+  applyEffects();
+  if (!effects && ($('browserAmbience').value !== 'off' || Number($('browserTuning').value) !== 0 ||
+      ['browserBass','browserMid','browserTreble'].some(id => Number($(id).value) !== 0))) enableEffects().then(applyEffects);
+  const src = '/media/'+item.id+(converted ? '?converted=1' : '');
+  if (converted) {
+    prepare = new AbortController();
+    status('ホストで変換を準備しています…','The host is preparing a converted copy…');
+    const response = await request(src,null,'HEAD',prepare.signal);
+    if (token !== revision) return;
+    if (!response?.ok) {
+      $('retryLocal').hidden = false;
+      $('retryLocal').onclick = () => select(next,{converted,position});
+      status(response?.status === 429 ? 'ホストの変換が混み合っています。' : '変換できませんでした。ホストのFFmpeg設定を確認してください。',
+        response?.status === 429 ? 'The host is busy converting media.' : 'Conversion failed. Check FFmpeg settings on the host.');
+      return;
+    }
+  }
+  if (effects) {
+    effects.fade.gain.cancelScheduledValues(effects.context.currentTime);
+    effects.fade.gain.value = 1;
+  }
+  $('empty').hidden = true;
+  media.hidden = false;
+  media.onloadedmetadata = () => {
+    if (token !== revision) return;
+    const audioOnly = media.videoWidth === 0;
+    $('local').classList.toggle('audio-only',audioOnly);
+    $('empty').hidden = !audioOnly;
+    if (audioOnly) $('emptyTitle').textContent = item.name;
+    if (position > 0) media.currentTime = Math.min(position,media.duration || position);
+  };
+  media.onerror = () => {
+    if (token !== revision) return;
+    if (!converted && conversion) { select(next,{converted:true,position:media.currentTime}); return; }
+    $('retryLocal').hidden = false;
+    $('retryLocal').onclick = () => select(next,{converted,position});
+    status('この形式を再生できませんでした。','This format could not be played.');
+  };
+  status('読み込み中…','Loading…');
+  media.oncanplay = () => { if (token === revision) status(); };
+  media.src = src;
+  media.preservesPitch = true;
+  media.playbackRate = Number($('speed').value);
+  attachSubtitles(item.id,token);
+  if (effects) effects.context.resume();
+  try { await media.play(); }
+  catch (error) {
+    if (token !== revision || error.name === 'AbortError' || error.name === 'NotSupportedError') return;
+    status('プレイヤーの再生ボタンを押してください。','Press Play on the media player.');
+  }
+}
+async function refresh() {
+  const [response,capabilities] = await Promise.all([request('/library'),request('/capabilities')]);
+  if (!response) return;
+  if (response.status === 401) return disconnect(true);
+  if (!response.ok) return;
+  if (capabilities?.ok) conversion = (await capabilities.json()).conversion;
+  paired = true;
+  connected(true);
+  $('pair').hidden = true;
+  $('content').hidden = false;
+  const id = queue[index]?.id;
+  queue = await response.json();
+  index = queue.findIndex(entry => entry.id === id);
+  if (id && index < 0) {
+    prepare?.abort();
+    revision++;
+    clearMedia();
+    $('localTitle').textContent = '—';
+  }
+  $('library').replaceChildren(...queue.map((item,i) => {
+    const li = document.createElement('li'), button = document.createElement('button');
+    button.className = 'item-name';
+    button.textContent = item.name;
+    button.setAttribute('aria-current',i === index);
+    button.onclick = () => select(i);
+    li.append(button);
+    return li;
+  }));
+  if (!queue.length) status('ホストのLAN共有で再生する項目を選択してください。','Choose the items to share on the host.');
+  else status();
+}
+$('pairForm').onsubmit = async event => {
+  event.preventDefault();
+  const response = await request('/pair',{code:$('code').value},'POST');
+  if (response?.ok) { $('code').value = ''; refresh(); }
+  else if (response?.status === 429) status('試行回数の上限です。1分後に再試行してください。','Too many attempts. Try again in one minute.');
+  else if (response) status('ペアリングコードが一致しません。','Pairing code did not match.');
+};
+$('refresh').onclick = refresh;
+$('previous').onclick = () => select(index-1);
+$('next').onclick = () => select(index+1);
+$('convertLocal').onclick = () => select(index,{converted:true,position:media.currentTime});
+$('speed').onchange = () => { media.playbackRate = Number($('speed').value); savePreferences(); };
+media.onended = () => { savePreferences(true); select(index+1,{manual:false}); };
+media.onpause = () => savePreferences(true);
+media.ontimeupdate = () => {
+  const now = Date.now();
+  if (now-lastSave > 2500) { lastSave = now; savePreferences(true); }
+};
+window.addEventListener('pagehide',() => savePreferences(true));
+media.onvolumechange = () => {
+  if (effects) effects.volume.gain.setTargetAtTime(media.muted ? 0 : media.volume,effects.context.currentTime,.04);
+  if (!fade) savePreferences();
+};
+for (const id of soundFields.filter(field => field !== 'speed')) {
+  $(id).oninput = () => { savePreferences(); enableEffects().then(applyEffects); };
+}
+async function poll() {
+  if (polling || $('content').hidden) return;
+  polling = true;
+  try {
+    const response = await request('/state');
+    if (!response) { if (paired) disconnect(); return; }
+    if (response.status === 401) return disconnect(true);
+    if (!response.ok) return;
+    if (!paired) { await refresh(); return; }
+    hostState = await response.json();
+    if (!remoteMode) return;
+    $('title').textContent = hostState.title || '—';
+    $('hostTime').value = time(hostState.time);
+    $('hostDuration').value = time(hostState.duration);
+    $('host').querySelector('[data-action=toggle]').textContent = hostState.playing ? '⏸' : '▶';
+    $('seek').max = hostState.duration || 1;
+    if (document.activeElement !== $('seek')) $('seek').value = hostState.time || 0;
+    if (document.activeElement !== $('volume')) $('volume').value = hostState.volume || 0;
+    for (const el of $('host').querySelectorAll('input,button')) el.disabled = !hostState.control || hostState.external;
+    if (!hostState.control) status('ホスト操作をデスクトップ側で許可してください。','Allow host control on the desktop.');
+    else if (hostState.external) status('YouTubeプレイヤーで操作してください。','Use the YouTube player to control playback.');
+    else status();
+  } finally { polling = false; }
+}
+function changeMode(host) {
+  remoteMode = host;
+  $('local').hidden = host;
+  $('host').hidden = !host;
+  $('remote').setAttribute('aria-current',String(host));
+  $('independent').setAttribute('aria-current',String(!host));
+  if (host) {
+    media.pause();
+    $('browserEmbed').removeAttribute('src');
+    $('browserEmbed').hidden = true;
+    applyEffects();
+    poll();
+  } else {
+    if (queue[index]?.youtube) select(index,{manual:false});
+    applyEffects();
+    status();
+  }
+}
+$('remote').onclick = () => changeMode(true);
+$('independent').onclick = () => changeMode(false);
+function control(action,value = 0) {
+  if (hostState?.control && !hostState.external) request('/control',{action,value},'POST');
+}
+document.querySelectorAll('[data-action]').forEach(el => { el.onclick = () => control(el.dataset.action); });
+$('seek').onchange = () => control('seek',$('seek').value);
+$('volume').onchange = () => control('volume',$('volume').value);
+renderLanguage();
+refresh();
+setInterval(poll,1500);

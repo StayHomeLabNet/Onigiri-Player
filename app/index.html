@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src 'self' blob: http://127.0.0.1:* https:; img-src 'self' blob: data:; connect-src 'self' http://127.0.0.1:*; frame-src http://127.0.0.1:* https://www.youtube-nocookie.com https://www.youtube.com">
+<title>Onigiri Player</title><link rel="stylesheet" href="style.css"><script defer src="vendor/qrcode.js"></script><script defer src="audio-engine.js"></script><script defer src="gapless.js"></script><script defer src="studio.js"></script><script defer src="player.js"></script>
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><span class="mark" aria-hidden="true"></span> Onigiri Player</div>
+  <div class="actions">
+    <button id="open" class="primary" data-en="Open files">ファイルを開く</button>
+    <button id="openFolder" data-en="Open folder">フォルダを開く</button>
+    <button id="url" data-en="Open URL">URLを開く</button>
+    <button id="browser" data-en="Open in browser">ブラウザで開く</button>
+    <button id="sharing" data-en="LAN sharing">LAN共有</button>
+    <button id="settings" data-en="Settings">設定</button>
+  </div>
+</header>
+<div class="layout">
+<nav id="modes" aria-label="Playback modes">
+  <div class="nav-label" data-en="Playback modes">再生モード</div>
+  <button data-mode="simple" data-en="Simple">シンプル</button>
+  <button data-mode="standard" data-en="Standard">標準</button>
+  <button data-mode="advanced" data-en="Advanced">拡張</button>
+  <div class="nav-label nav-section" data-en="Listening spaces">リスニング</div>
+  <button data-mode="music" data-en="Music">音楽</button>
+  <button data-mode="relax" data-en="Relaxation">リラクゼーション</button>
+  <button data-mode="meditation" data-en="Meditation">瞑想</button>
+</nav>
+<main>
+<section class="stage" id="stage">
+  <video id="media" playsinline crossorigin="anonymous"></video>
+  <div id="placeholder"><span class="disc" aria-hidden="true"><span class="mark hero-mark"></span></span><h1 id="stageTitle" data-en="Ready to play">再生するメディアを選択</h1><p id="stageHint" data-en="Drop audio or video here">動画や音楽をここにドロップ</p></div>
+  <img id="artwork" alt="" hidden>
+  <iframe id="embed" title="YouTube" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" hidden></iframe>
+  <div id="breath" hidden></div>
+  <div id="caption" aria-live="off"></div>
+</section>
+<div class="player-deck">
+<div class="now">
+  <div class="track-label"><strong id="title">—</strong><span id="trackMeta"></span></div><button id="retry" hidden data-en="Retry">再試行</button><button id="external" hidden data-en="Open on YouTube">YouTubeで開く</button><span id="status" role="status"></span>
+</div>
+<div class="seekline"><output id="position">0:00</output><input aria-label="Seek" id="seek" type="range" min="0" max="1" step=".01" value="0"><output id="duration">0:00</output></div>
+<div class="transport">
+  <button id="previous" aria-label="Previous" title="Previous">⏮</button><button class="primary" id="play" aria-label="Play / Pause">▶</button><button id="stop" aria-label="Stop" title="Stop">■</button><button id="next" aria-label="Next" title="Next">⏭</button>
+  <label>🔊 <input id="volume" aria-label="Volume" type="range" min="0" max="1" step=".01" value=".75"></label>
+  <select id="speed" aria-label="Playback speed"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="2.5">2.5×</option><option value="3">3×</option></select>
+  <button id="fullscreen" data-en="Fullscreen">全画面</button>
+  <button id="details" data-en="Details">詳細操作</button>
+</div>
+</div>
+<section id="trackTools" class="panel" hidden>
+  <div class="row">
+    <label class="button"><span data-en="Load subtitle or LRC">字幕・LRCを開く</span><input type="file" id="subtitle" accept=".srt,.vtt,.lrc" multiple hidden></label>
+    <label><span data-en="Subtitles">字幕</span> <select id="subtitleTrack"></select></label>
+    <label><span data-en="Audio">音声</span> <select id="audioTrack"></select></label>
+    <label><span data-en="Chapters">チャプター</span> <select id="chapters"></select></label>
+    <button id="replay" data-en="Replay previous line (R)">直前の字幕を再生 (R)</button>
+    <button id="convertDesktop" hidden data-en="Play converted version">変換して再生</button>
+  </div>
+</section>
+<section id="advanced" class="panel" hidden>
+  <div class="row">
+    <label><span data-en="Speed">細かな速度</span> <input id="fineSpeed" type="number" min=".25" max="3" step=".01" value="1"></label>
+    <label><input id="pitch" type="checkbox" checked> <span data-en="Preserve pitch">ピッチを維持</span></label>
+    <label><span data-en="Subtitle offset (s)">字幕補正 (秒)</span> <input id="subtitleOffset" type="number" step=".1" value="0"></label>
+    <label><span data-en="Audio delay (s)">音声の遅延 (秒)</span> <input id="audioOffset" type="number" min="0" max="2" step=".05" value="0"></label>
+    <label><input id="fade" type="checkbox" checked> <span data-en="Switch fade">切り替えフェード</span> <input id="fadeMs" type="number" min="0" max="1500" value="120"> ms</label>
+    <button id="pointA">A</button><button id="pointB">B</button><button id="clearAB" data-en="Clear A–B">A–B解除</button>
+  </div>
+  <div class="row">
+    <label><span data-en="Bass">低音</span> <input id="bass" type="range" min="-12" max="12" value="0"></label>
+    <label><span data-en="Mid">中音</span> <input id="mid" type="range" min="-12" max="12" value="0"></label>
+    <label><span data-en="Treble">高音</span> <input id="treble" type="range" min="-12" max="12" value="0"></label>
+    <label><input id="normalize" type="checkbox"> <span data-en="Level normalization">音量正規化</span></label>
+    <label><span data-en="Tuning">調律</span> <select id="tuning"><option value="0" data-en="Original">オリジナル</option><option value="-31.77">A4 = 432 Hz</option><option value="21.31">C5 = 528 Hz</option></select></label>
+    <button id="presetSave" data-en="Save preset">設定を保存</button><select id="presets" aria-label="Presets"></select>
+  </div>
+</section>
+<section id="music" class="panel" hidden>
+  <div class="row">
+    <label><input id="gaplessToggle" type="checkbox"> <span data-en="Gapless audio at 1×">1×でギャップレス再生</span></label>
+    <button id="mini" data-en="Mini player">ミニプレイヤー</button>
+    <label class="button"><span data-en="Artwork">アルバムアート</span><input id="art" type="file" accept="image/png,image/jpeg,image/webp" hidden></label>
+    <button id="metadata" data-en="Edit artist / album">アーティスト・アルバムを編集</button>
+    <select id="group" aria-label="Group library"><option value="name" data-en="Tracks">曲</option><option value="artist" data-en="Artists">アーティスト</option><option value="album" data-en="Albums">アルバム</option></select>
+  </div>
+  <ul id="library" class="items"></ul>
+</section>
+<section id="relax" class="panel" hidden>
+  <div class="row">
+    <label><span data-en="Ambience">環境音</span> <select id="ambience"><option value="off" data-en="Off">オフ</option><option value="rain" data-en="Rain">雨</option><option value="wind" data-en="Wind">風</option></select></label>
+    <label><span data-en="Level">音量</span> <input id="ambienceVolume" type="range" min="0" max="1" step=".01" value=".3"></label>
+    <label><input id="tone" type="checkbox"> 528 Hz <span data-en="Tone">トーン</span></label>
+    <button id="darken" data-en="Dim screen">画面を暗くする</button>
+    <label><span data-en="Sleep timer (min)">スリープ (分)</span> <input id="sleepMinutes" type="number" min=".1" max="720" step=".1" value="30"></label>
+    <label><input id="finishTrack" type="checkbox"> <span data-en="Finish track">曲の終了まで待つ</span></label>
+    <button id="sleepStart" data-en="Start / cancel">開始・解除</button><output id="sleepStatus"></output>
+  </div>
+</section>
+<section id="meditation" class="panel" hidden>
+  <div class="row">
+    <label><span data-en="Session (min)">セッション (分)</span> <input id="sessionMinutes" type="number" min=".1" max="720" step=".1" value="10"></label>
+    <label><span data-en="Interval bell (min)">途中ベル (分)</span> <input id="bellMinutes" type="number" min="0" max="720" step=".1" value="0"></label>
+    <label><input id="bell" type="checkbox" checked> <span data-en="Start / end bell">開始・終了ベル</span></label>
+    <label><input id="bellTone" type="checkbox"> 528 Hz</label>
+    <label><input id="breathing" type="checkbox" checked> <span data-en="Breathing guide">呼吸ガイド</span></label>
+    <select id="sessionSound" aria-label="Session sound"><option value="silent" data-en="Silence">無音</option><option value="rain" data-en="Rain">雨</option><option value="wind" data-en="Wind">風</option><option value="music" data-en="Current track">再生中の曲</option></select>
+    <button id="sessionStart" data-en="Start / end">開始・終了</button><output id="sessionStatus"></output>
+  </div>
+</section>
+</main>
+<aside id="sidebar" aria-label="Library and tools">
+  <div class="section-heading"><h2 data-en="Library">ライブラリ</h2><output id="queueCount"></output></div>
+  <div class="tabs" id="tabs"><button data-tab="queue" data-en="Queue">キュー</button><button data-tab="lists" data-en="Playlists">リスト</button><button data-tab="history" data-en="History">履歴</button><button data-tab="notes" data-en="Explore">探索</button></div>
+  <section id="queue">
+    <div class="row"><button id="clearQueue" data-en="Clear queue">消去</button><label><span data-en="Repeat">リピート</span> <select id="repeat"><option value="off" data-en="Off">オフ</option><option value="one" data-en="Track">1曲</option><option value="all" data-en="Queue">全曲</option></select></label></div>
+    <ul id="queueItems" class="items"></ul>
+  </section>
+  <section id="lists" hidden>
+    <button id="listSave" data-en="Save queue as playlist">キューを保存</button>
+    <form id="selectTracks" class="tool-form">
+      <label><strong data-en="Playlist builder">プレイリストを作る</strong><textarea id="request" rows="2" required data-placeholder-en="e.g. Quiet music within 25 minutes" placeholder="例：静かな曲を25分以内で"></textarea></label>
+      <div class="row">
+        <select id="playlistSource" aria-label="Source"><option value="local" data-en="Local library">ローカル</option><option value="youtube">YouTube</option></select>
+        <label class="compact"><input type="checkbox" id="playlistAI"> AI</label>
+        <button class="primary" data-en="Find tracks">選曲</button>
+      </div>
+    </form>
+    <section id="draftPanel" class="panel draft" hidden><div class="section-heading"><strong data-en="Draft">下書き</strong><output id="draftTime"></output></div><ol id="draftItems" class="items"></ol>
+      <div class="row"><button id="draftSave" data-en="Save">保存</button><button id="draftLoad" data-en="Play draft">再生する</button><button id="draftExport" data-en="Export to YouTube">YouTubeへ作成</button><button id="draftClear" data-en="Clear draft">解除</button></div>
+    </section>
+    <output id="selectionStatus"></output><ul id="listItems" class="items"></ul>
+  </section>
+  <section id="history" hidden><ul id="historyItems" class="items"></ul></section>
+  <section id="notes" hidden>
+    <form id="notesForm"><label><span data-en="Timestamped note">時刻付きメモ</span><input id="note" required></label><button data-en="Add">追加</button></form>
+    <form id="sceneForm"><label><span data-en="Search subtitle text">字幕を検索</span><input id="scene" required></label><label class="compact"><input type="checkbox" id="sceneAI"> AI</label><button data-en="Find">検索</button></form>
+    <div class="row"><button id="subtitleText" data-en="Export text">テキスト出力</button><button id="subtitleLrc" data-en="Export LRC">LRC出力</button></div>
+    <div class="row transcript-actions"><button id="transcribe" data-en="Transcribe audio">文字起こし</button><button id="cancelTranscript" hidden data-en="Cancel">中止</button><button id="editCue" data-en="Edit current line">字幕を編集</button><button id="exportNotes" data-en="Export notes">メモを書き出す</button><button id="copyNotes" data-en="Copy for Notes">Notes用にコピー</button></div>
+    <output id="transcriptStatus" role="status"></output>
+    <ul id="results" class="items"></ul><ul id="noteItems" class="items"></ul>
+  </section>
+</aside>
+</div>
+<dialog id="modal"><form id="dialogForm" method="dialog"><h2 id="dialogTitle"></h2><div id="dialogFields"></div><div class="row"><button value="cancel" formnovalidate data-en="Cancel">閉じる</button><button value="ok" class="primary" data-en="OK">決定</button></div></form></dialog>
+<button id="dimOverlay" hidden data-en="Restore screen">画面を戻す</button>
+</body></html>

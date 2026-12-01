@@ -1,0 +1,108 @@
+const {execFile,spawn} = require('node:child_process');
+const {promisify} = require('node:util');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const os = require('node:os');
+const {randomUUID} = require('node:crypto');
+const exec = promisify(execFile);
+const localInput = ['-protocol_whitelist','file,pipe'];
+const quiet = ['-nostdin','-hide_banner','-loglevel','error'];
+function executable(name, override) {
+  if (override) return override;
+  return process.platform === 'darwin' ?
+    ['/opt/homebrew/bin/','/usr/local/bin/','/opt/local/bin/'].map(prefix => prefix+name).concat(name) : [name];
+}
+async function run(name, override, args, options = {}) {
+  for (const file of [].concat(executable(name,override))) {
+    try { return await exec(file,args,{windowsHide:true,maxBuffer:12*1024*1024,...options}); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+  }
+  throw Error(name + ' is unavailable. Set its full path in Settings.');
+}
+async function probe(file, config) {
+  const {stdout} = await run('ffprobe',config.ffprobe,[
+    '-v','error',...localInput,'-show_format','-show_streams','-show_chapters','-of','json',file
+  ],{timeout:20000});
+  const {format,streams,chapters} = JSON.parse(stdout);
+  const tags = Object.fromEntries(Object.entries(format?.tags || {}).map(([key,value]) => [key.toLowerCase(),value]));
+  const track = item => ({index:item.index,name:item.tags?.title || item.tags?.language || String(item.index),codec:item.codec_name});
+  const attached = streams?.find(item => item.disposition?.attached_pic);
+  return {
+    artist:tags.artist,album:tags.album,title:tags.title,duration:Number(format?.duration) || 0,
+    audio:(streams || []).filter(item => item.codec_type === 'audio').map(track),
+    subtitles:(streams || []).filter(item => item.codec_type === 'subtitle' && !['hdmv_pgs_subtitle','dvd_subtitle','dvb_subtitle','xsub'].includes(item.codec_name)).map(track),
+    chapters:(chapters || []).map(item => ({time:Number(item.start_time),name:item.tags?.title || String(item.id+1)})),
+    hasVideo:Boolean(streams?.some(item => item.codec_type === 'video' && !item.disposition?.attached_pic)), artwork:attached?.index
+  };
+}
+async function extract(file, config, stream, artwork = false) {
+  if (!Number.isInteger(stream) || stream < 0) throw Error('Invalid track');
+  const {stdout} = await run('ffmpeg',config.ffmpeg,[
+    ...quiet,...localInput,'-i',file,'-map','0:'+stream,
+    ...(artwork ? ['-frames:v','1','-vf','scale=400:400:force_original_aspect_ratio=decrease','-c:v','mjpeg','-f','image2pipe'] : ['-f','webvtt']), 'pipe:1'
+  ],{timeout:30000,encoding:artwork ? 'buffer' : 'utf8'});
+  return artwork ? 'data:image/jpeg;base64,'+stdout.toString('base64') : stdout;
+}
+async function transcribe(file, config, language, signal) {
+  if (!config.whisperModel) throw Error('Select a whisper.cpp model in Settings.');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(),'onigiri-transcript-'));
+  try {
+    const wav = path.join(dir,'audio.wav'), out = path.join(dir,'transcript');
+    await run('ffmpeg',config.ffmpeg,[...quiet,...localInput,'-i',file,'-vn','-ac','1','-ar','16000','-c:a','pcm_s16le',wav],{signal});
+    await run('whisper-cli',config.whisper,['-m',config.whisperModel,'-f',wav,'-l',language,'-osrt','-of',out],{signal});
+    return await fs.readFile(out+'.srt','utf8');
+  } finally {
+    await fs.rm(dir,{recursive:true,force:true});
+  }
+}
+function createConverter(directory, configuration) {
+  const jobs = new Map(), completed = new Map();
+  const maximum = 2, cacheSize = 6;
+  async function prepare(file, stream, signal) {
+    signal.throwIfAborted();
+    const config = configuration();
+    if (!config.convert) throw Object.assign(Error('Conversion disabled on host'),{status:503});
+    const source = await fs.stat(file);
+    const key = JSON.stringify([file,source.size,source.mtimeMs,stream]);
+    if (completed.has(key)) {
+      const output = completed.get(key);
+      completed.delete(key); completed.set(key,output);
+      return output;
+    }
+    let job = jobs.get(key);
+    if (!job) {
+      if (jobs.size >= maximum) throw Object.assign(Error('Host is busy converting media'),{status:429});
+      const abort = new AbortController(), output = path.join(directory,randomUUID()+'.mp4');
+      job = {abort,clients:0};
+      jobs.set(key,job);
+      job.promise = run('ffmpeg',config.ffmpeg,[
+        ...quiet,...localInput,'-i',file,'-map','0:V:0?','-map',stream === null ? '0:a:0?' : '0:'+stream,
+        '-vf',"scale='min(1280,iw)':-2",'-c:v','libx264','-threads','2','-preset','veryfast','-pix_fmt','yuv420p',
+        '-c:a','aac','-b:a','160k','-movflags','+faststart','-fs','1073741824',output
+      ],{timeout:900000,signal:abort.signal}).then(async () => {
+        completed.set(key,output);
+        if (completed.size > cacheSize) {
+          const [oldKey,oldPath] = completed.entries().next().value;
+          completed.delete(oldKey);
+          await fs.rm(oldPath,{force:true}).catch(() => {});
+        }
+        return output;
+      }).catch(async error => {
+        await fs.rm(output,{force:true}).catch(() => {});
+        throw error;
+      }).finally(() => jobs.delete(key));
+    }
+    job.clients++;
+    return new Promise((resolve,reject) => {
+      const cancel = () => {
+        if (job.clients === 1) job.abort.abort();
+        reject(signal.reason);
+      };
+      signal.addEventListener('abort',cancel,{once:true});
+      if (signal.aborted) cancel();
+      job.promise.then(resolve,reject).finally(() => signal.removeEventListener('abort',cancel));
+    }).finally(() => job.clients--);
+  }
+  return {prepare, abort:() => jobs.forEach(job => job.abort.abort())};
+}
+module.exports = {probe,extract,transcribe,createConverter};

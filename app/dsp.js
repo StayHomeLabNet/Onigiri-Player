@@ -1,0 +1,18 @@
+import './dsp-core.js';
+
+class OnigiriDSP extends AudioWorkletProcessor {
+  static get parameterDescriptors() {
+    return [
+      {name:'ratio',defaultValue:1,minValue:.9,maxValue:1.1,automationRate:'k-rate'},
+      {name:'normalize',defaultValue:0,minValue:0,maxValue:1,automationRate:'k-rate'}
+    ];
+  }
+  constructor() {
+    super();
+    this.engine = new OnigiriDSPCore(sampleRate);
+  }
+  process(inputs, outputs, params) {
+    return this.engine.process(inputs[0],outputs[0],params.ratio[0],params.normalize[0]);
+  }
+}
+registerProcessor('onigiri-dsp',OnigiriDSP);

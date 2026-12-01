@@ -1,0 +1,297 @@
+const { app, BrowserWindow, dialog, ipcMain, shell, Menu, powerSaveBlocker, safeStorage, clipboard } = require('electron');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const os = require('node:os');
+const { randomUUID, createHash } = require('node:crypto');
+const { startServer, types } = require('./server.cjs');
+const tools = require('./media-tools.cjs');
+const services = require('./services.cjs');
+const { createUpdater } = require('./updater.cjs');
+
+let window, loopback, lan, saveFile, blocker, lanAddress;
+let options = {};
+let conversionDir, converter, transcript, youtube, credentialsFile;
+let credentialWrites = Promise.resolve();
+const exportsById = new Map();
+const inspections = new Map();
+const config = () => options.integrations || {};
+const shareItem = id => files.get(id) || (services.youtubeId.test(options.external?.[id]?.youtube) ? options.external[id] : null);
+const localFile = id => {
+  const file = files.get(id)?.path;
+  if (!file) throw Error('Select a local media file.');
+  return file;
+};
+async function credentialStorage() {
+  if (!await safeStorage.isAsyncEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')) {
+    throw Error('OS credential encryption is unavailable.');
+  }
+}
+async function readCredentials() {
+  const bytes = await fs.readFile(credentialsFile).catch(error => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (!bytes) return {};
+  await credentialStorage();
+  const {result} = await safeStorage.decryptStringAsync(bytes);
+  return JSON.parse(result);
+}
+function writeCredentials(patch) {
+  credentialWrites = credentialWrites.catch(() => {}).then(async () => {
+    const saved = {...await readCredentials(),...patch};
+    await credentialStorage();
+    const encrypted = await safeStorage.encryptStringAsync(JSON.stringify(saved));
+    await fs.writeFile(credentialsFile+'.tmp',encrypted,{mode:0o600});
+    await fs.rename(credentialsFile+'.tmp',credentialsFile);
+  });
+  return credentialWrites;
+}
+async function integrationStatus() {
+  const result = await readCredentials().catch(() => ({}));
+  return {key:Boolean(result.key),client:Boolean(result.client),connected:Boolean(result.refresh)};
+}
+let oldBounds;
+let shared = new Set();
+let playback = {};
+let writes = Promise.resolve();
+const files = new Map();
+const mediaExtensions = Object.keys(types).filter(ext => ext !== 'vtt');
+const publicItem = ({id,name,path:file,importRoot}) => {
+  const location = importRoot || path.dirname(file);
+  return {id,name,folder:path.basename(location) || location,folderId:createHash('sha256').update(location).digest('hex').slice(0,20)};
+};
+async function registerFolder(root) {
+  const pending = [root], paths = [];
+  let visited = 0;
+  while (pending.length && paths.length < 2000 && visited++ < 4000) {
+    const dir = pending.shift();
+    const entries = await fs.readdir(dir,{withFileTypes:true}).catch(error => {
+      if (dir === root) throw error;
+      return [];
+    });
+    for (const entry of entries.sort((a,b) => a.name.localeCompare(b.name))) {
+      const full = path.join(dir,entry.name);
+      if (entry.isDirectory() && !entry.name.startsWith('.')) pending.push(full);
+      else if (entry.isFile() && !entry.name.startsWith('.') && mediaExtensions.includes(path.extname(entry.name).slice(1).toLowerCase())) {
+        paths.push(full);
+        if (paths.length >= 2000) break;
+      }
+    }
+  }
+  return register(paths,root);
+}
+const interfaces = () => Object.values(os.networkInterfaces()).flat().filter(item => item.family === 'IPv4' && !item.internal).map(item => item.address);
+const settings = () => ({version:app.getVersion(),files:[...files.values()].map(publicItem),options,shared:[...shared], conversion: Boolean(config().convert),subtitleShares:[...files.values()].filter(item => item.subtitles?.length).map(item => item.id),url:loopback.url,key:loopback.desktopKey});
+function persist() {
+  const snapshot = JSON.stringify({options:{...options,youtubeExports:Object.fromEntries(exportsById)},files:[...files.values()],shared:[...shared]});
+  writes = writes.catch(() => {}).then(async () => {
+    await fs.writeFile(saveFile + '.tmp', snapshot);
+    await fs.rename(saveFile + '.tmp',saveFile);
+  });
+  writes.catch(error => console.error('Could not save player data', error));
+  return writes;
+}
+async function register(paths,importRoot) {
+  const result = [];
+  for (const file of paths) {
+    if (!mediaExtensions.includes(path.extname(file).slice(1).toLowerCase())) continue;
+    if (!(await fs.stat(file).catch(() => null))?.isFile()) continue;
+    let item = [...files.values()].find(candidate => candidate.path === file);
+    if (!item) {
+      item = {id:randomUUID(),name:path.basename(file),path:file};
+      files.set(item.id,item);
+    }
+    if (importRoot) item.importRoot = importRoot;
+    result.push(publicItem(item));
+  }
+  await persist();
+  return result;
+}
+function handle(name, callback) {
+  ipcMain.handle(name, (event,...args) => {
+    if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame) throw Error('Invalid sender');
+    return callback(...args);
+  });
+}
+const start = address => startServer({address,files,shared:() => shared,shareItem,state:() => playback,converter,conversion:() => Boolean(config().convert),
+  control:command => window?.webContents.send('control', command)});
+async function createWindow() {
+  window = new BrowserWindow({width:1220,height:820,minWidth:620,minHeight:580,backgroundColor:'#101614',icon:path.join(__dirname,'icon.png'),
+    webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,backgroundThrottling:false}});
+  window.webContents.setWindowOpenHandler(() => ({action:'deny'}));
+  window.webContents.on('will-navigate', e => e.preventDefault());
+  await window.loadFile('index.html');
+}
+let smokeDirectory;
+if (process.env.ONIGIRI_SMOKE === '1') {
+  smokeDirectory = require('node:fs').mkdtempSync(path.join(os.tmpdir(),'onigiri-smoke-'));
+  app.setPath('userData',smokeDirectory);
+}
+app.whenReady().then(async () => {
+  const dir = app.getPath('userData');
+  await fs.mkdir(dir,{recursive:true});
+  saveFile = path.join(dir,'library.json');
+  credentialsFile = path.join(dir,'credentials.enc');
+  conversionDir = await fs.mkdtemp(path.join(os.tmpdir(),'onigiri-convert-'));
+  converter = tools.createConverter(conversionDir,config);
+  youtube = services.createYouTube({read:readCredentials,write:writeCredentials,openExternal:url => shell.openExternal(url)});
+  try {
+    const saved = JSON.parse(await fs.readFile(saveFile,'utf8'));
+    options = saved.options || {};
+    for (const [id,value] of Object.entries(options.youtubeExports || {})) exportsById.set(id,value);
+    for (const item of saved.files || []) files.set(item.id,item);
+    shared = new Set(saved.shared || []);
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.error(error);
+  }
+  loopback = await start('127.0.0.1');
+  const updater = createUpdater({app,progress:value => window?.webContents.send('updateProgress',value)});
+  handle('updateCheck',() => updater.check());
+  handle('updateInstall',() => updater.install(() => writes));
+  handle('initial', settings);
+  handle('persist', value => {
+    const previous = options.integrations?.convert;
+    options = value;
+    if (previous && !config().convert) converter.abort();
+    return persist();
+  });
+  handle('inspect', async id => {
+    const file = localFile(id);
+    const info = await fs.stat(file);
+    const old = inspections.get(id);
+    if (old?.stamp === info.mtimeMs) return old.promise;
+    const promise = tools.probe(file,config()).catch(error => { inspections.delete(id); throw error; });
+    inspections.set(id,{stamp:info.mtimeMs,promise});
+    return promise;
+  });
+  handle('extract', (id,stream,artwork) => tools.extract(localFile(id),config(),stream,artwork));
+  handle('transcribe', async (id,language) => {
+    if (transcript) throw Error('A transcription is already in progress.');
+    if (!['auto','ja','en'].includes(language)) throw Error('Invalid language.');
+    const abort = new AbortController();
+    transcript = abort;
+    try { return await tools.transcribe(localFile(id),config(),language,abort.signal); }
+    finally { if (transcript === abort) transcript = undefined; }
+  });
+  handle('cancelTranscript', () => transcript?.abort());
+  handle('integrationStatus',integrationStatus);
+  handle('youtubeKey',key => writeCredentials({key:String(key).trim().slice(0,200) || undefined}));
+  handle('googleClient',async () => {
+    const answer = await dialog.showOpenDialog(window,{properties:['openFile'],filters:[{name:'Google Desktop OAuth JSON',extensions:['json']}]});
+    if (answer.canceled) return integrationStatus();
+    const data = JSON.parse(await fs.readFile(answer.filePaths[0],'utf8')).installed;
+    if (!data || !/^[\w.-]+\.apps\.googleusercontent\.com$/.test(data.client_id)) throw Error('Select a Google Desktop OAuth client JSON.');
+    await writeCredentials({client:{client_id:data.client_id,client_secret:data.client_secret},refresh:undefined});
+    return integrationStatus();
+  });
+  handle('googleConnect',() => youtube.authorize());
+  handle('googleDisconnect',() => {
+    exportsById.clear();
+    options.youtubeExports = {};
+    return writeCredentials({refresh:undefined}).then(persist);
+  });
+  handle('youtubeSearch',async (query,region,exclude) => services.searchVideos(String(query), (await readCredentials()).key,
+    /^[A-Z]{2}$/.test(region) ? region : '', exclude));
+  handle('youtubeExport',async ({id,title,ids}) => {
+    if (!/^[\w-]{10,80}$/.test(id) || !Array.isArray(ids) || !ids.length || ids.length > 100 || !ids.every(video => services.youtubeId.test(video))) throw Error('Invalid playlist export.');
+    if (!exportsById.has(id)) exportsById.set(id,options.youtubeExports?.[id]);
+    return youtube.exportList({id,title:String(title).slice(0,150),ids},next => {
+      if (!next) return exportsById.get(id);
+      exportsById.set(id,next);
+      options.youtubeExports = Object.fromEntries(exportsById);
+      return persist();
+    });
+  });
+  handle('aiPlan',input => services.planTracks(config().ollama,input));
+  handle('aiScenes',(query,cues) => services.sceneMatches(config().ollama,query,cues));
+  handle('open', async () => {
+    const selected = await dialog.showOpenDialog(window,{properties:['openFile','multiSelections'],filters:[{name:'Media',extensions:mediaExtensions}]});
+    return register(selected.filePaths);
+  });
+  handle('drop', paths => register(paths));
+  handle('openFolder',async () => {
+    const selected = await dialog.showOpenDialog(window,{properties:['openDirectory']});
+    return selected.canceled ? [] : registerFolder(selected.filePaths[0]);
+  });
+  handle('copyNotes', text => clipboard.writeText(String(text).slice(0,500000)));
+
+  handle('browser', () => shell.openExternal(loopback.url));
+  handle('share', (ids, subtitleIds) => {
+    shared = new Set(ids.filter(id => shareItem(id)));
+    const included = new Set(subtitleIds.filter(id => shared.has(id)));
+    for (const [id,item] of files) item.subtitles = included.has(id) ? options.subtitles?.[id] || [] : [];
+    loopback.refreshShares();
+    lan?.refreshShares();
+    return persist();
+  });
+  handle('interfaces', interfaces);
+  handle('lan', async address => {
+    lan?.close();
+    lan = undefined;
+    lanAddress = undefined;
+    if (!address) return null;
+    if (!interfaces().includes(address)) throw Error('Unknown network interface');
+    lan = await start(address);
+    lanAddress = address;
+    return {url:lan.url,code:lan.code,address:lanAddress};
+  });
+  handle('devices', () => lan?.devices() || []);
+  handle('permission',(id,allowed) => lan?.permission(id,allowed));
+  handle('state', value => { playback = value; });
+  handle('mini', flag => {
+    if (flag && !oldBounds) {
+      oldBounds = window.getBounds();
+      window.setMinimumSize(380,150);
+      window.setSize(560,190);
+    } else if (!flag && oldBounds) {
+      window.setBounds(oldBounds);
+      window.setMinimumSize(620,580);
+      oldBounds = null;
+    }
+    window.setAlwaysOnTop(flag);
+  });
+  handle('awake', flag => {
+    if (flag && blocker === undefined) blocker = powerSaveBlocker.start('prevent-app-suspension');
+    if (!flag && blocker !== undefined) { powerSaveBlocker.stop(blocker); blocker = undefined; }
+  });
+  handle('youtubePlaylist',id => {
+    if (/^[\w-]{10,160}$/.test(id)) return shell.openExternal('https://www.youtube.com/playlist?list='+id);
+  });
+  handle('youtube', id => {
+    if (/^[\w-]{11}$/.test(id)) return shell.openExternal('https://www.youtube.com/watch?v=' + id);
+  });
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    ...(process.platform === 'darwin' ? [{role:'appMenu'}] : []),
+    {role:'editMenu'}, {role:'viewMenu'}, {role:'windowMenu'}
+  ]));
+  let smokeInfo;
+  if (smokeDirectory) {
+    const [item,video] = await register([process.env.ONIGIRI_SMOKE_FILE,process.env.ONIGIRI_SMOKE_VIDEO].filter(Boolean));
+    options = {queue:[item.id,item.id],index:0};
+    shared.add(item.id);
+    if (video) {
+      options.integrations = {convert:true};
+      shared.add(video.id);
+      files.get(video.id).subtitles = [{name:'日本語',cues:[{startTime:0,endTime:8,text:'テスト字幕'}]}];
+      const address = interfaces()[0];
+      if (address) {
+        lan = await start(address);
+        smokeInfo = {url:lan.url,code:lan.code,video:video.id,permission:lan.permission,devices:lan.devices};
+      }
+    }
+  }
+  await createWindow();
+  if (smokeDirectory) {
+    await require('./smoke.cjs')({window,settings,smokeInfo});
+    await writes;
+    app.quit();
+  }
+  app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow().catch(console.error); });
+}).catch(error => { console.error(error); app.exit(1); });
+app.on('window-all-closed', () => app.quit());
+app.on('before-quit', () => {
+  loopback?.close(); lan?.close();
+  transcript?.abort();
+  converter?.abort();
+  if (conversionDir) { try { require('node:fs').rmSync(conversionDir,{recursive:true,force:true}); } catch (error) { console.error(error.message); } }
+});

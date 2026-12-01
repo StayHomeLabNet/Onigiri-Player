@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Onigiri Player</title><link rel="stylesheet" href="/style.css">
+<script defer src="/dsp-core.js"></script><script defer src="/audio-engine.js"></script><script defer src="/browser.js"></script>
+</head>
+<body class="browser-app">
+<header class="bar">
+  <div class="brand"><span class="mark" aria-hidden="true"></span> Onigiri Player</div>
+  <div class="actions"><span id="connection" class="connection"></span><button id="language">English</button></div>
+</header>
+<main class="browser-shell">
+  <section id="pair" class="panel pairing" hidden>
+    <h1 data-en="Pair this device">この端末を接続</h1>
+    <p data-en="Enter the six-digit code shown in LAN sharing on the host.">ホストのLAN共有に表示された6桁のコードを入力してください。</p>
+    <form id="pairForm"><label><span data-en="Pairing code">ペアリングコード</span><input id="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label><button class="primary" data-en="Connect">接続</button></form>
+  </section>
+  <div id="content" hidden>
+    <div class="tabs browser-tabs"><button id="independent" aria-current="true" data-en="Play on this device">この端末で再生</button><button id="remote" data-en="Control host">ホストを操作</button></div>
+    <section id="local" class="browser-grid">
+      <div class="player-card">
+        <div class="stage browser-stage">
+          <video id="media" controls playsinline preload="metadata" hidden></video>
+          <div id="empty"><span class="mark hero-mark" aria-hidden="true"></span><p id="emptyTitle" data-en="Choose an item to play">再生する項目を選んでください</p></div>
+          <iframe id="browserEmbed" title="YouTube" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" hidden></iframe>
+        </div>
+        <div class="browser-transport">
+          <div class="now"><strong id="localTitle">—</strong><a id="externalLink" target="_blank" rel="noopener noreferrer" hidden data-en="Open on YouTube">YouTubeで開く</a></div>
+          <div class="row">
+            <button id="previous" aria-label="Previous">⏮</button><button id="next" aria-label="Next">⏭</button>
+            <label><span data-en="Speed">速度</span> <select id="speed"><option>.25</option><option>.5</option><option>.75</option><option selected>1</option><option>1.25</option><option>1.5</option><option>2</option><option>3</option></select></label>
+            <button id="retryLocal" hidden data-en="Retry">再試行</button>
+            <button id="convertLocal" hidden data-en="Play converted version">変換して再生</button>
+          </div>
+          <details id="soundPanel"><summary data-en="Sound controls">音質・環境音</summary>
+            <div class="browser-sounds">
+              <label><span data-en="Tuning">調律</span><select id="browserTuning"><option value="0" data-en="Original">オリジナル</option><option value="-31.77">A4 = 432 Hz</option><option value="21.31">C5 = 528 Hz</option></select></label>
+              <label><span data-en="Bass">低音</span><input id="browserBass" type="range" min="-12" max="12" value="0"></label>
+              <label><span data-en="Mid">中音</span><input id="browserMid" type="range" min="-12" max="12" value="0"></label>
+              <label><span data-en="Treble">高音</span><input id="browserTreble" type="range" min="-12" max="12" value="0"></label>
+              <label><span data-en="Ambience">環境音</span><select id="browserAmbience"><option value="off" data-en="Off">オフ</option><option value="rain" data-en="Rain">雨</option><option value="wind" data-en="Wind">風</option></select></label>
+              <label><span data-en="Ambience level">環境音の音量</span><input id="browserAmbienceVolume" type="range" min="0" max="1" step=".01" value=".25"></label>
+            </div>
+          </details>
+        </div>
+      </div>
+      <section class="panel browser-library"><div class="section-heading"><h2 data-en="Shared library">共有ライブラリ</h2><button id="refresh" data-en="Refresh">更新</button></div><ul id="library" class="items"></ul></section>
+    </section>
+    <section id="host" class="panel host-card" hidden>
+      <span class="mark hero-mark" aria-hidden="true"></span><h2 id="title">—</h2>
+      <div class="seekline"><output id="hostTime">0:00</output><input id="seek" type="range" aria-label="Host position" min="0" max="1" value="0" step=".1"><output id="hostDuration">0:00</output></div>
+      <div class="row host-controls"><button data-action="previous" aria-label="Previous">⏮</button><button data-action="toggle" class="primary" aria-label="Play / Pause">▶</button><button data-action="next" aria-label="Next">⏭</button>
+      <label><span data-en="Volume">音量</span> <input id="volume" type="range" min="0" max="1" value="0" step=".01"></label></div>
+    </section>
+  </div>
+  <p id="message" role="status"></p>
+</main>
+</body>
+</html>

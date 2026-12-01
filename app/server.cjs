@@ -1,0 +1,193 @@
+const http = require('node:http');
+const fs = require('node:fs');
+const { pipeline } = require('node:stream');
+const { randomBytes, randomInt } = require('node:crypto');
+const path = require('node:path');
+const types = {
+  mp4:'video/mp4', m4v:'video/mp4', mov:'video/quicktime', webm:'video/webm', ogv:'video/ogg',
+  mp3:'audio/mpeg', wav:'audio/wav', ogg:'audio/ogg', opus:'audio/ogg', flac:'audio/flac',
+  avi:'video/x-msvideo', wmv:'video/x-ms-wmv', ts:'video/mp2t', mpg:'video/mpeg', mpeg:'video/mpeg',
+  m4a:'audio/mp4', aac:'audio/aac', mkv:'video/x-matroska', vtt:'text/vtt'
+};
+function range(value, size) {
+  if (!value) return null;
+  const match = /^bytes=(\d*)-(\d*)$/.exec(value);
+  if (!match || !size || (!match[1] && !Number(match[2]))) return false;
+  const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
+  const end = match[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1;
+  return start <= end && start < size ? [start, end] : false;
+}
+async function serveMedia(req, res, file) {
+  let handle, stat;
+  try {
+    handle = await fs.promises.open(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0));
+    stat = await handle.stat();
+    if (!stat.isFile()) throw Error();
+  } catch {
+    await handle?.close();
+    return res.writeHead(404).end();
+  }
+  const selection = range(req.headers.range, stat.size);
+  if (selection === false) {
+    await handle.close();
+    return res.writeHead(416, {'Content-Range':`bytes */${stat.size}`}).end();
+  }
+  const [start, end] = selection || [0, stat.size - 1];
+  res.setHeader('Content-Type', types[path.extname(file).slice(1).toLowerCase()] || 'application/octet-stream');
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Content-Length', end - start + 1);
+  if (selection) res.setHeader('Content-Range', `bytes ${start}-${end}/${stat.size}`);
+  res.writeHead(selection ? 206 : 200);
+  if (req.method === 'HEAD' || !stat.size) {
+    await handle.close();
+    return res.end();
+  }
+  pipeline(handle.createReadStream({start, end}), res, () => {});
+}
+async function startServer({address, files, shared, state, control, converter, conversion = () => false, shareItem = id => files.get(id)}) {
+  const desktopKey = randomBytes(32).toString('hex');
+  const code = String(randomInt(0, 1000000)).padStart(6, '0');
+  const sessions = new Map();
+  const sockets = new Set();
+  const streamedBy = new Map();
+  let attempts = 0;
+  let attemptWindow = Date.now();
+  const server = http.createServer(async (req, res) => {
+    res.setHeader('Cache-Control','no-store');
+    res.setHeader('X-Content-Type-Options','nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'self'; media-src 'self'; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'");
+    const send = (status, body) => res.writeHead(status, {'Content-Type':'application/json'}).end(JSON.stringify(body));
+    if (req.headers.host !== `${address}:${server.address()?.port}`) return send(403, {});
+    let url;
+    try { url = new URL(req.url, 'http://localhost'); } catch { return send(400,{}); }
+    const session = req.headers.cookie?.match(/(?:^|; )onigiri=([a-f0-9]+)(?:;|$)/)?.[1];
+    const local = address === '127.0.0.1';
+    const approved = () => local || sessions.has(session);
+    async function media(item, id, desktop = false) {
+      if (!item?.path) return send(404,{});
+      if (!desktop) {
+        streamedBy.set(req.socket,{session,id});
+        res.once('close', () => streamedBy.delete(req.socket));
+      }
+      const useConversion = url.searchParams.get('converted') === '1';
+      if (!useConversion) return serveMedia(req,res,item.path);
+      if (!converter || !conversion()) return send(503,{});
+      const audio = url.searchParams.get('audio');
+      if (audio !== null && !/^\d{1,4}$/.test(audio)) return send(400,{});
+      const abort = new AbortController();
+      res.once('close', () => abort.abort());
+      let output;
+      try { output = await converter.prepare(item.path,audio === null ? null : Number(audio),abort.signal); }
+      catch (error) {
+        if (!res.destroyed) send(error.status || 422,{conversion:false});
+        return;
+      }
+      if (!res.destroyed && (desktop || (approved() && shared().has(id)))) return serveMedia(req,res,output);
+    }
+    if (req.method === 'POST') {
+      if (req.headers.origin !== `http://${req.headers.host}`) return send(403, {});
+      if (url.pathname === '/pair' && !local) {
+        if (Date.now() - attemptWindow > 60000) { attempts = 0; attemptWindow = Date.now(); }
+        if (++attempts > 20) return send(429, {});
+        if (url.searchParams.get('code') !== code) return send(403, {});
+        if (sessions.size >= 32) return send(429, {});
+        const token = randomBytes(24).toString('hex');
+        sessions.set(token, {id:token.slice(0,16), control:false});
+        res.setHeader('Set-Cookie', `onigiri=${token}; HttpOnly; SameSite=Strict; Path=/`);
+        return send(200, {});
+      }
+      if (url.pathname === '/control' && (local || sessions.get(session)?.control)) {
+        const action = url.searchParams.get('action');
+        const value = Number(url.searchParams.get('value'));
+        if (['toggle','previous','next','seek','volume'].includes(action) && Number.isFinite(value)) {
+          control({action,value});
+          return send(200,{});
+        }
+      }
+      return send(403, {});
+    }
+    if (!['GET','HEAD'].includes(req.method)) return send(405, {});
+    const page = {'/':'browser.html','/browser.js':'browser.js','/style.css':'style.css','/dsp-core.js':'dsp-core.js','/dsp.js':'dsp.js','/audio-engine.js':'audio-engine.js'};
+    if (Object.hasOwn(page,url.pathname)) {
+      const file = page[url.pathname];
+      const mime = file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html';
+      res.writeHead(200, {'Content-Type':`${mime}; charset=utf-8`});
+      return res.end(req.method === 'HEAD' ? undefined : await fs.promises.readFile(path.join(__dirname,file)).catch(() => ''));
+    }
+    if (local && /^\/youtube\/[\w-]{11}$/.test(url.pathname)) {
+      const embed = 'https://www.youtube-nocookie.com/embed/'+url.pathname.slice(9)+'?autoplay='+Number(url.searchParams.get('autoplay') === '1');
+      res.setHeader('Content-Security-Policy',"default-src 'none'; frame-src https://www.youtube-nocookie.com; style-src 'unsafe-inline'");
+      res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
+      return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(
+        '<!doctype html><meta charset="utf-8"><title>YouTube</title><iframe title="YouTube" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture" '+
+        'style="position:fixed;inset:0;width:100%;height:100%;border:0" src="'+embed+'"></iframe>');
+    }
+    if (url.pathname.startsWith('/desktop/') && local && url.searchParams.get('key') === desktopKey) {
+      res.setHeader('Access-Control-Allow-Origin', 'null');
+      const id = url.pathname.slice(9);
+      return media(files.get(id),id,true);
+    }
+    if (!approved()) return send(401,{});
+    if (url.pathname === '/library') return send(200, [...shared()].flatMap(id => {
+      const item = shareItem(id);
+      return item ? [{id,name:item.name,...(item.youtube ? {youtube:item.youtube,embeddable:item.embeddable} : {})}] : [];
+    }));
+    if (url.pathname === '/capabilities') return send(200,{conversion:conversion()});
+    if (url.pathname === '/state') {
+      const control = local || Boolean(sessions.get(session)?.control);
+      return send(200,control ? {...state(),control} : {control});
+    }
+    if (url.pathname.startsWith('/media/')) {
+      const id = url.pathname.slice(7);
+      return shared().has(id) ? media(files.get(id),id) : send(404,{});
+    }
+    if (url.pathname.startsWith('/subtitles/')) {
+      const id = url.pathname.slice(11);
+      if (!shared().has(id) || !files.has(id)) return send(404,{});
+      const tracks = files.get(id).subtitles || [];
+      const index = url.searchParams.get('track');
+      if (index === null) return send(200,tracks.map(track => track.name));
+      const track = tracks[Number(index)];
+      if (!track) return send(404,{});
+      const time = seconds => {
+        const ms = Math.max(0,Math.round(seconds*1000));
+        return [Math.floor(ms/3600000),Math.floor(ms/60000)%60,Math.floor(ms/1000)%60]
+          .map(part => String(part).padStart(2,'0')).join(':') + '.' + String(ms%1000).padStart(3,'0');
+      };
+      const vtt = track.cues.map(cue => time(cue.startTime)+' --> '+time(cue.endTime)+'\n'+
+        cue.text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n{2,}/g,'\n')).join('\n\n');
+      return res.writeHead(200,{'Content-Type':'text/vtt; charset=utf-8'}).end('WEBVTT\n\n'+vtt+'\n');
+    }
+    return send(404,{});
+  });
+  server.on('connection', socket => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
+  });
+  await new Promise((resolve,reject) => {
+    server.once('error',reject);
+    server.listen(0,address,resolve);
+  });
+  return {
+    url:`http://${address}:${server.address().port}`, desktopKey, code,
+    devices:() => [...sessions.values()],
+    permission(id, allowed) {
+      for (const [token, device] of sessions) {
+        if (device.id !== id) continue;
+        if (allowed === null) {
+          sessions.delete(token);
+          for (const [socket,stream] of streamedBy) if (stream.session === token) socket.destroy();
+        } else device.control = Boolean(allowed);
+      }
+    },
+    refreshShares() {
+      for (const [socket,stream] of streamedBy) if (!shared().has(stream.id)) socket.destroy();
+    },
+    close() {
+      sessions.clear();
+      server.close();
+      for (const socket of sockets) socket.destroy();
+    }
+  };
+}
+module.exports = {startServer, range, types};
