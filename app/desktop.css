@@ -194,6 +194,9 @@
 .ai-guide {display:grid; gap:.4rem; margin:.55rem 0 .8rem}
 .ai-guide p {display:flex; align-items:flex-start; gap:.55rem; padding:.48rem .6rem; border:1px solid var(--line); border-radius:9px; background:var(--surface); color:var(--muted); font-size:.82rem; line-height:1.35}
 .ai-guide b {display:grid; place-items:center; flex:none; width:1.25rem; height:1.25rem; border-radius:50%; background:var(--soft); color:var(--accent); font-size:.75rem}
+.youtube-setup-hint {display:grid; gap:.55rem; margin:.6rem 0 .2rem; padding:.7rem; border:1px solid var(--line); border-radius:10px; background:var(--panel); color:var(--muted); font-size:.85rem}
+.youtube-setup-hint .row {gap:.45rem}
+.youtube-setup-hint button {font-size:.8rem}
 .timer-strip {display:flex; align-items:center; gap:.65rem; flex-wrap:wrap}
 .timer-strip output {color:var(--muted); font-variant-numeric:tabular-nums}
 .meditation-view {display:flex; flex-direction:column; align-items:center; justify-content:safe center; gap:1.1rem; padding:.6rem; border-radius:16px; background:radial-gradient(ellipse at center,#178d7f23,transparent 62%)}

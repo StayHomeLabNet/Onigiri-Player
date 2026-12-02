@@ -6,16 +6,20 @@
 
 - The Relaxation mixer now offers 174, 285, 396, 417, 432, 528, 639, 741, 777, 852, 888, and 963 Hz sine tones. You can change the tone while it plays and use the selected frequency for meditation bells. The existing A4 = 432 Hz and C5 = 528 Hz track tuning options remain separate from the tone generator.
 - The AI & Search panel now explains the workflow on screen: connect a provider when using AI, find tracks and review the draft, then search scenes using subtitles or a transcript. The AI checkboxes have explicit labels, the source selector has a visible label, and scene search appears before timestamped notes.
+- YouTube selection now shows whether its Data API key is stored and links directly to the YouTube settings. The settings include official Google setup, API enablement, and credentials links. Key saving displays OS credential-store progress, retains the entered key on failure, and brings the app forward for an OS confirmation prompt. A missing key is reported before an AI selection request is sent.
+- App Updates now offers **Reinstall this version**. It looks up the exact version tag on GitHub Releases, verifies the matching platform archive and SHA-256 digest, then uses the existing replacement and restart flow.
 - The user manual and all supported UI translations were updated for the new controls.
 
 ### Downloads and verification
 
 - Portable ZIPs are provided for macOS Apple Silicon and Intel, and Windows x64 and Arm64. Compare each ZIP with `SHA256SUMS.txt` in this release.
-- All 19 automated tests passed. The macOS Electron smoke test covers playback, audio effects, tone selection, AI controls, LAN browser playback, and settings. macOS bundles passed code-signature and ZIP integrity checks, and Windows archives passed ZIP integrity checks. The current test environment did not enter macOS fullscreen, so fullscreen in the packaged app and Windows runtime behavior remain unverified.
+- All 20 automated tests passed, including the tagged-release lookup for same-version reinstall. The macOS bundles passed code-signature and ZIP checks, and both Windows archives passed ZIP checks. The previous macOS Electron smoke test covered playback, audio effects, tone selection, AI controls, LAN browser playback, and settings. The current test environment did not enter macOS fullscreen; the replaced binaries have not yet been exercised on Windows.
 
 ### Notes
 
+- These archives replace the earlier v0.9.3 uploads. If you downloaded v0.9.3 before this revision, download the new ZIP manually; the earlier build does not have the same-version reinstall option.
 - macOS builds use ad hoc signing. Developer ID notarization and Windows Authenticode signing are not included.
+- The reported freeze after saving a YouTube key could not be reproduced in the test environment; the key-saving flow and confirmation prompt visibility were improved, but behavior on the affected Mac remains to be confirmed.
 
 ## 日本語
 
@@ -23,13 +27,17 @@
 
 - リラクゼーションのミキサーで174、285、396、417、432、528、639、741、777、852、888、963 Hzの正弦波トーンを選べるようにしました。再生中も切り替えられ、選択した周波数を瞑想ベルにも使えます。既存のA4＝432 Hz、C5＝528 Hzの曲全体の調律とは別の機能です。
 - 「AI・検索」タブに、AI接続、選曲と下書き、字幕・文字起こしからの場面検索の手順を表示しました。AIのチェック項目と選曲元を明確にし、場面検索を時刻付きメモより先に配置しました。
+- YouTube選曲でData APIキーの保存状態と設定へのボタンを表示します。設定にはGoogle公式手順、APIの有効化、認証情報画面への導線を追加しました。キー保存中はOSの資格情報ストアの状態を示し、失敗時は入力値を保持します。OSの確認画面が前面に出るようアプリをフォーカスし、キーがない場合はAI選曲リクエストの前に案内します。
+- 「バージョン更新」に**同じバージョンを再インストール**する選択肢を追加しました。GitHub Releasesの該当タグから配布物を取得し、OS・CPUに合うZIPとSHA-256を確認してから既存の置き換え・再起動処理を使います。
 - 新しい操作に合わせてマニュアルと対応言語のUI翻訳を更新しました。
 
 ### 配布と検証
 
 - macOSのApple Silicon・Intel用、Windowsのx64・Arm64用ポータブルZIPを提供します。各ZIPはこのリリースの `SHA256SUMS.txt` と照合できます。
-- 自動テスト19件が通過しました。macOS上のElectron画面試験で再生、音声効果、トーン選択、AI操作、LANブラウザ再生、設定を確認しました。macOS版の署名とZIP、Windows版のZIPの整合性を確認しました。今回の試験環境ではmacOSの全画面に移行できず、配布版の全画面とWindows実機での動作は未検証です。
+- 同じ版の再インストール時に該当タグを参照するテストを含め、自動テスト20件が通過しました。macOS版の署名とZIP、Windows版のZIPの整合性を確認しました。以前のmacOS上のElectron画面試験では再生、音声効果、トーン選択、AI操作、LANブラウザ再生、設定を確認しています。今回の試験環境ではmacOSの全画面に移行できず、差し替えたWindows版の実機動作も未検証です。
 
 ### 補足
 
+- これらのZIPは以前のv0.9.3配布物を差し替えます。差し替え前にv0.9.3を入手した場合は新しいZIPを取得してください。このビルド以降は「同じバージョンを再インストール」も使えます。
 - macOS版はアドホック署名です。Developer ID公証とWindows Authenticode署名は含まれません。
+- YouTubeキー保存後に操作不能になる現象は試験環境で再現できていません。保存中の表示と確認画面への導線を改善しましたが、影響を受けたMacでの解消確認は未了です。

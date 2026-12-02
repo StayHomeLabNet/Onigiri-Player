@@ -17,9 +17,10 @@ function newer(next,current) {
   const i = x.findIndex((part,index) => part !== y[index]);
   return i >= 0 && x[i] > y[i];
 }
-function releaseAsset(release, {platform = process.platform,arch = process.arch,current = version} = {}) {
+function releaseAsset(release, {platform = process.platform,arch = process.arch,current = version,allowCurrent = false} = {}) {
   const target = {darwin:'macOS',win32:'Windows'}[platform];
-  if (!target || !['arm64','x64'].includes(arch) || release.draft || release.prerelease || !newer(release.tag_name,current)) return null;
+  if (!target || !['arm64','x64'].includes(arch) || release.draft || release.prerelease ||
+      !(newer(release.tag_name,current) || (allowCurrent && release.tag_name === 'v'+current))) return null;
   const next = versionTuple(release.tag_name).join('.');
   const filename = `Onigiri-Player-${next}-${target}-${arch}.zip`;
   if (!/^v[\d.]+$/.test(release.tag_name)) return null;
@@ -29,12 +30,15 @@ function releaseAsset(release, {platform = process.platform,arch = process.arch,
   if (!asset) return null;
   return {version:next,filename,url,size:asset.size,digest:asset.digest.slice(7).toLowerCase()};
 }
-async function getRelease() {
-  const response = await fetch(`https://api.github.com/repos/${releaseRepository}/releases/latest`,{
+async function getRelease(mode = 'latest') {
+  const endpoint = mode === 'current' ? `tags/v${version}` : 'latest';
+  const response = await fetch(`https://api.github.com/repos/${releaseRepository}/releases/${endpoint}`,{
     headers:{Accept:'application/vnd.github+json'},redirect:'error',signal:AbortSignal.timeout(15000)
   });
   if (!response.ok) throw Error('GitHub Releases · HTTP '+response.status);
-  return releaseAsset(await response.json());
+  const release = await response.json();
+  if (mode === 'current' && release.tag_name !== 'v'+version) return null;
+  return releaseAsset(release,{allowCurrent:mode === 'current'});
 }
 async function downloadUpdate(asset, file, progress) {
   const response = await fetch(asset.url,{signal:AbortSignal.timeout(1000*60*12)});
@@ -67,10 +71,13 @@ function detached(executable,args,log,directory) {
 function createUpdater({app,progress}) {
   let asset, pending;
   return {
-    async check() {
+    async check(mode = 'latest') {
       if (!app.isPackaged || !['darwin','win32'].includes(process.platform)) return {available:false,supported:false};
-      asset = await getRelease();
-      return asset ? {available:true,supported:true,version:asset.version,size:asset.size} : {available:false,supported:true};
+      if (!['latest','current'].includes(mode)) throw Error('Invalid update mode.');
+      asset = undefined;
+      asset = await getRelease(mode);
+      return asset ? {available:true,supported:true,version:asset.version,size:asset.size,reinstall:mode === 'current'} :
+        {available:false,supported:true,reinstall:mode === 'current'};
     },
     async install(beforeQuit) {
       if (!asset) throw Error('Check for an available update first.');

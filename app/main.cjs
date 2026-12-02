@@ -146,7 +146,7 @@ app.whenReady().then(async () => {
   if (!locale.supported(options.language)) options.language = locale.detect([...app.getPreferredSystemLanguages(),app.getLocale()]);
   loopback = await start('127.0.0.1');
   const updater = createUpdater({app,progress:value => window?.webContents.send('updateProgress',value)});
-  handle('updateCheck',() => updater.check());
+  handle('updateCheck',mode => updater.check(mode === 'current' ? 'current' : 'latest'));
   handle('updateInstall',() => updater.install(() => writes));
   handle('initial', settings);
   handle('persist', value => {
@@ -184,8 +184,21 @@ app.whenReady().then(async () => {
   }));
   handle('youtubeKey',async value => {
     if (typeof value !== 'string' || !/^[\w-]{0,200}$/.test(value.trim())) return {ok:false,code:'invalidKey'};
-    try { await writeCredentials({key:value.trim() || undefined}); return {ok:true}; }
+    try {
+      window.show();
+      app.focus({steal:true});
+      await writeCredentials({key:value.trim() || undefined});
+      return {ok:true};
+    }
     catch { return {ok:false,code:'storage'}; }
+  });
+  handle('youtubeSetup',page => {
+    const urls = {
+      guide:'https://developers.google.com/youtube/data/getting-started',
+      api:'https://console.cloud.google.com/apis/library/youtube.googleapis.com',
+      credentials:'https://console.cloud.google.com/apis/credentials'
+    };
+    if (Object.hasOwn(urls,page)) return shell.openExternal(urls[page]);
   });
   handle('googleClient',async () => {
     const answer = await dialog.showOpenDialog(window,{properties:['openFile'],filters:[{name:'Google Desktop OAuth JSON',extensions:['json']}]});

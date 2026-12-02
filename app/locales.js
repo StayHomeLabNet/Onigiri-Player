@@ -9,6 +9,23 @@ const OnigiriLocale = (() => {
   // Each entry follows the language order above. English doubles as a readable
   // key, with the Japanese text kept alongside its UI call site.
   const messages = Object.freeze({
+    "Reinstall this version": ["重新安装此版本", "重新安裝此版本", "이 버전 다시 설치", "Reinstalar esta versión", "Réinstaller cette version", "Diese Version neu installieren"],
+    "Reinstall and restart": ["重新安装并重启", "重新安裝並重新啟動", "다시 설치하고 재시작", "Reinstalar y reiniciar", "Réinstaller et redémarrer", "Neu installieren und neu starten"],
+    "No reinstall archive was found for this version.": ["未找到此版本的重新安装文件。", "找不到此版本的重新安裝檔案。", "이 버전의 재설치 파일을 찾을 수 없습니다.", "No se encontró el archivo de reinstalación de esta versión.", "Aucune archive de réinstallation trouvée pour cette version.", "Für diese Version wurde kein Archiv zur Neuinstallation gefunden."],
+    "Set up YouTube API key": ["设置 YouTube API 密钥", "設定 YouTube API 金鑰", "YouTube API 키 설정", "Configurar clave API de YouTube", "Configurer la clé API YouTube", "YouTube-API-Schlüssel einrichten"],
+    "Official guide": ["官方指南", "官方指南", "공식 안내", "Guía oficial", "Guide officiel", "Offizielle Anleitung"],
+    "Select or create a Google Cloud project.": ["选择或创建 Google Cloud 项目。", "選取或建立 Google Cloud 專案。", "Google Cloud 프로젝트를 선택하거나 만드세요.", "Selecciona o crea un proyecto de Google Cloud.", "Sélectionnez ou créez un projet Google Cloud.", "Google-Cloud-Projekt auswählen oder erstellen."],
+    "Enable YouTube Data API v3.": ["启用 YouTube Data API v3。", "啟用 YouTube Data API v3。", "YouTube Data API v3를 사용 설정하세요.", "Habilita YouTube Data API v3.", "Activez YouTube Data API v3.", "YouTube Data API v3 aktivieren."],
+    "Create an API key under Credentials, then paste it here.": ["在凭据中创建 API 密钥，然后粘贴到这里。", "在憑證中建立 API 金鑰，然後貼在這裡。", "사용자 인증 정보에서 API 키를 만들고 여기에 붙여넣으세요.", "Crea una clave API en Credenciales y pégala aquí.", "Créez une clé API dans Identifiants, puis collez-la ici.", "Unter Anmeldedaten einen API-Schlüssel erstellen und hier einfügen."],
+    "Enable API": ["启用 API", "啟用 API", "API 사용 설정", "Habilitar API", "Activer l’API", "API aktivieren"],
+    "Create API key": ["创建 API 密钥", "建立 API 金鑰", "API 키 만들기", "Crear clave API", "Créer une clé API", "API-Schlüssel erstellen"],
+    "Saving to the OS credential store. Approve the prompt if one appears.": ["正在保存到系统凭据库。如出现确认提示，请允许。", "正在儲存至系統憑證庫。如出現確認提示，請允許。", "OS 자격 증명 저장소에 저장 중입니다. 확인 창이 뜨면 허용하세요.", "Guardando en el almacén de credenciales del sistema. Aprueba el aviso si aparece.", "Enregistrement dans le trousseau du système. Validez l’invite si elle apparaît.", "Speichern im Zugangsdaten-Speicher des Systems. Eine eventuelle Abfrage bestätigen."],
+    "Search key saved.": ["搜索密钥已保存。", "搜尋金鑰已儲存。", "검색 키가 저장되었습니다.", "Clave de búsqueda guardada.", "Clé de recherche enregistrée.", "Suchschlüssel gespeichert."],
+    "Search key removed.": ["搜索密钥已删除。", "搜尋金鑰已刪除。", "검색 키가 삭제되었습니다.", "Clave de búsqueda eliminada.", "Clé de recherche supprimée.", "Suchschlüssel entfernt."],
+    "Checking search key…": ["正在检查搜索密钥…", "正在檢查搜尋金鑰…", "검색 키 확인 중…", "Comprobando la clave de búsqueda…", "Vérification de la clé de recherche…", "Suchschlüssel wird geprüft…"],
+    "YouTube search API key is ready.": ["YouTube 搜索 API 密钥已设置。", "YouTube 搜尋 API 金鑰已設定。", "YouTube 검색 API 키가 준비되었습니다.", "La clave API de búsqueda de YouTube está lista.", "La clé API de recherche YouTube est prête.", "YouTube-Such-API-Schlüssel ist eingerichtet."],
+    "YouTube selection needs a Google Cloud API key.": ["YouTube 选曲需要 Google Cloud API 密钥。", "YouTube 選曲需要 Google Cloud API 金鑰。", "YouTube 선곡에는 Google Cloud API 키가 필요합니다.", "La selección de YouTube necesita una clave API de Google Cloud.", "La sélection YouTube nécessite une clé API Google Cloud.", "Für die YouTube-Auswahl ist ein Google-Cloud-API-Schlüssel erforderlich."],
+    "YouTube search needs an API key. Use Set up YouTube API key below.": ["YouTube 搜索需要 API 密钥。请使用下方的“YouTube API 密钥设置”。", "YouTube 搜尋需要 API 金鑰。請使用下方的「設定 YouTube API 金鑰」。", "YouTube 검색에는 API 키가 필요합니다. 아래의 YouTube API 키 설정을 사용하세요.", "La búsqueda en YouTube necesita una clave API. Usa Configurar clave API de YouTube abajo.", "La recherche YouTube nécessite une clé API. Utilisez Configurer la clé API YouTube ci-dessous.", "Für die YouTube-Suche ist ein API-Schlüssel nötig. Unten YouTube-API-Schlüssel einrichten wählen."],
     "Tone frequency": ["音调频率", "音調頻率", "톤 주파수", "Frecuencia del tono", "Fréquence de la tonalité", "Tonfrequenz"],
     "Use selected tone for bells": ["铃声使用所选音调", "鈴聲使用所選音調", "벨에 선택한 톤 사용", "Usar el tono elegido para las campanas", "Utiliser la tonalité choisie pour les cloches", "Gewählten Ton für Glocken verwenden"],
     "How to use": ["使用方法", "使用方式", "사용 방법", "Cómo usarlo", "Mode d’emploi", "So funktioniert es"],

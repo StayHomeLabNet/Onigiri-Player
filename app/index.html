@@ -193,6 +193,10 @@
         <button class="primary" data-en="Find tracks">選曲</button>
         <button id="cancelPlaylistAI" type="button" hidden data-en="Stop AI">AIを中止</button>
       </div>
+      <div id="youtubeSetupHint" class="youtube-setup-hint" hidden>
+        <span id="youtubeKeyStatus" role="status"></span>
+        <div class="row"><button id="youtubeKeySettings" type="button" data-en="Set up YouTube API key">YouTube APIキーを設定</button><button id="youtubeOfficialGuide" type="button" data-en="Official guide">公式手順</button></div>
+      </div>
       <small id="playlistProvider" class="ai-provider-label" hidden></small>
     </form>
     <section id="draftPanel" class="panel draft" hidden><div class="section-heading"><strong data-en="Draft">下書き</strong><output id="draftTime"></output></div><ol id="draftItems" class="items"></ol>

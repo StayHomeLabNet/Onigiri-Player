@@ -4,7 +4,7 @@ Onigiri Playerは、動画と音楽の再生、字幕・文字起こしを使っ
 
 [最新版のダウンロード](https://github.com/StayHomeLabNet/Onigiri-Player/releases/latest) · [ユーザーマニュアル](docs/MANUAL.md) · [リリースノート](docs/RELEASE-NOTES-v0.9.3.md)
 
-v0.9.3ではリラクゼーションのトーンを12種類の周波数から選べるようにし、AI・検索タブの使い方を画面内に示しました。配布物の検証状況はリリースノートを参照してください。
+v0.9.3ではリラクゼーションのトーンを12種類の周波数から選べるようにし、AI・検索タブの案内とYouTube APIキー設定の導線を改善しました。同じバージョンをGitHubから再インストールする機能も追加しています。配布物の検証状況はリリースノートを参照してください。
 
 ## 対応する配布物
 
@@ -21,7 +21,7 @@ Windowsでは実行ファイルと同じフォルダに展開されたランタ�
 - 選曲と場面検索ではOllama、Codex CLI、Claude Code CLI、Google Antigravity CLI、OpenAI API、Claude API、Gemini APIを選べます。YouTubeの曲検索には別途YouTube Data APIを設定します。下書きに曲を固定して並べ替え、保存できます。Google Desktop OAuthを設定するとYouTubeに非公開プレイリストを作成できます。
 - 字幕と文字起こしから場面を探し、該当時刻に移動できます。字幕の編集、テキスト・LRC出力、時刻付きメモのMarkdown出力に対応します。
 - ホストで共有する項目を選び、同じPCまたはLAN上のブラウザで再生できます。同じPCではアプリからブラウザを開き、LANでは6桁のコードで接続します。ホスト操作権限は端末ごとに付与します。
-- 配布版の「設定」→「バージョン更新」から、GitHub Releasesの新しい安定版を確認できます。適用時にアーキテクチャとSHA-256を照合して再起動します。
+- 配布版の「設定」→「バージョン更新」から、GitHub Releasesの新しい安定版を確認し、同じ版を再インストールできます。適用時にアーキテクチャとSHA-256を照合して再起動します。
 
 FFmpeg、ffprobe、whisper.cpp、Whisperモデル、AIのCLIやOllamaモデルは任意の外部ツールです。必要な機能だけ設定できます。検証状況と制約はマニュアルとリリースノートを参照してください。
 

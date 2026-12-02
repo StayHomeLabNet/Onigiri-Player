@@ -13,19 +13,37 @@ function optionGroup(title,...nodes) {
   return details;
 }
 function reportError(target, error) {
-  target.textContent = error.message.replace(/^Error invoking remote method '[^']+': Error: /,'');
+  target.textContent = error.message.includes('Add a YouTube Data API key in Settings.') ?
+    tr('YouTube検索にはAPIキーが必要です。下の「YouTube APIキーを設定」から登録してください。','YouTube search needs an API key. Use Set up YouTube API key below.') :
+    error.message.replace(/^Error invoking remote method '[^']+': Error: /,'');
 }
-async function checkUpdate(check, result) {
-  check.disabled = true;
+async function refreshYoutubeGuide() {
+  const hint = $('youtubeSetupHint');
+  if (!hint) return;
+  hint.hidden = value('playlistSource') !== 'youtube';
+  if (hint.hidden) return;
+  const status = $('youtubeKeyStatus');
+  status.textContent = tr('検索キーを確認中…','Checking search key…');
+  try {
+    const flags = await api.integrationStatus();
+    status.textContent = flags.storageUnavailable ? aiError('storage') : flags.key ?
+      tr('YouTube検索のAPIキーは設定済みです。','YouTube search API key is ready.') :
+      tr('YouTube選曲にはGoogle CloudのAPIキーが必要です。','YouTube selection needs a Google Cloud API key.');
+  } catch (error) { reportError(status,error); }
+}
+async function checkUpdate(controls, result, mode = 'latest') {
+  for (const control of controls) control.disabled = true;
   result.textContent = tr('GitHub Releasesを確認中…','Checking GitHub Releases…');
   try {
-    const update = await api.updateCheck();
+    const update = await api.updateCheck(mode);
     if (!update.available) {
       result.textContent = update.supported ? tr('利用可能な新しいバージョンはありません。','No newer version is available.') :
         tr('アプリ内更新はmacOS・Windowsの配布版で利用できます。','In-app updates require the packaged macOS or Windows build.');
+      if (update.supported && update.reinstall) result.textContent =
+        tr('このバージョンの再インストール用ファイルが見つかりませんでした。','No reinstall archive was found for this version.');
       return;
     }
-    const install = button(tr('更新して再起動','Update and restart'),async () => {
+    const install = button(update.reinstall ? tr('再インストールして再起動','Reinstall and restart') : tr('更新して再起動','Update and restart'),async () => {
       install.disabled = true;
       const unsubscribe = api.onUpdateProgress(percent => {
         result.textContent = tr('ダウンロード中 {percent}%','Downloading {percent}%',{percent});
@@ -42,7 +60,7 @@ async function checkUpdate(check, result) {
     },'primary');
     result.replaceChildren('v'+update.version+' · '+Math.round(update.size/1024/1024)+' MB ',install);
   } catch (error) { reportError(result,error); }
-  finally { check.disabled = false; }
+  finally { for (const control of controls) control.disabled = false; }
 }
 let playlistAIJob, sceneAIJob;
 function aiError(code) {
@@ -319,6 +337,8 @@ async function openSettings(section = '') {
   key.autocomplete = 'new-password';
   key.maxLength = 200;
   const accounts = element('p');
+  const keyFeedback = element('p',null,'key-feedback');
+  keyFeedback.setAttribute('role','status');
   const accountButtons = element('div',null,'row');
   const refresh = async () => {
     const flags = await api.integrationStatus();
@@ -331,16 +351,19 @@ async function openSettings(section = '') {
   };
   const accountAction = (label,callback) => {
     const control = button(label,async () => {
-      control.disabled = true;
-      try { await callback(); await refresh(); } catch (error) { reportError(accounts,error); }
-      finally { control.disabled = false; }
+      for (const item of accountButtons.querySelectorAll('button')) item.disabled = true;
+      try { await callback(); await refresh(); } catch (error) { reportError(keyFeedback,error); }
+      finally { for (const item of accountButtons.querySelectorAll('button')) item.disabled = false; }
     });
     accountButtons.append(control);
   };
   const updateSearchKey = async value => {
-    key.value = '';
+    keyFeedback.textContent = tr('OSの資格情報ストアに保存中です。確認画面が開いた場合は許可してください。','Saving to the OS credential store. Approve the prompt if one appears.');
+    await new Promise(resolve => setTimeout(resolve,30));
     const result = await api.youtubeKey(value);
     if (!result.ok) throw Error(aiError(result.code));
+    key.value = '';
+    keyFeedback.textContent = value ? tr('検索キーを保存しました。','Search key saved.') : tr('検索キーを削除しました。','Search key removed.');
   };
   accountAction(tr('検索キーを保存','Save search key'),() => { if (key.value.trim()) return updateSearchKey(key.value); });
   accountAction(tr('検索キーを削除','Remove search key'),() => updateSearchKey(''));
@@ -360,13 +383,29 @@ async function openSettings(section = '') {
     await save(true);
     showAIProvider();
   });
+  const setupSteps = element('ol',null,'youtube-setup-steps');
+  for (const step of [
+    tr('Google Cloudでプロジェクトを選択・作成します。','Select or create a Google Cloud project.'),
+    tr('YouTube Data API v3を有効にします。','Enable YouTube Data API v3.'),
+    tr('認証情報でAPIキーを作成し、ここに貼り付けます。','Create an API key under Credentials, then paste it here.')
+  ]) setupSteps.append(element('li',step));
+  const setupLinks = element('div',null,'row youtube-setup-links');
+  for (const [label,page] of [
+    [tr('公式手順','Official guide'),'guide'],
+    [tr('APIを有効化','Enable API'),'api'],
+    [tr('APIキーを作成','Create API key'),'credentials']
+  ]) setupLinks.append(button(label,() => api.youtubeSetup(page).catch(error => reportError(keyFeedback,error))));
   const google = optionGroup('YouTube',labelled('Data API key',key),labelled(tr('視聴地域','Viewing region'),paths.region),
-    accounts,accountButtons,element('p',tr('検索語はYouTubeに送信されます。非公開リストを作成するときだけ曲の動画IDを送信します。','Search terms go to YouTube. Video IDs are sent when creating a private playlist.')));
-  const check = button(tr('更新を確認','Check for updates'),() => checkUpdate(check,updateResult));
+    accounts,accountButtons,keyFeedback,setupSteps,setupLinks,element('p',tr('検索語はYouTubeに送信されます。非公開リストを作成するときだけ曲の動画IDを送信します。','Search terms go to YouTube. Video IDs are sent when creating a private playlist.')));
+  const check = button(tr('更新を確認','Check for updates'),() => checkUpdate([check,reinstall],updateResult));
+  const reinstall = button(tr('同じバージョンを再インストール','Reinstall this version'),() => checkUpdate([check,reinstall],updateResult,'current'));
+  const updateActions = element('div',null,'row');
+  updateActions.append(check,reinstall);
   const updateResult = element('p');
-  const update = optionGroup(tr('バージョン更新','App updates'),element('p','Onigiri Player '+configVersion),check,updateResult);
+  const update = optionGroup(tr('バージョン更新','App updates'),element('p','Onigiri Player '+configVersion),updateActions,updateResult);
   const pending = modal(tr('設定','Settings'),labelled(tr('言語','Language'),languagePicker),labelled(tr('テーマ','Theme'),theme),utilities,ai.box,google,update);
   if (section === 'ai') ai.box.open = true;
+  if (section === 'youtube') { google.open = true; key.focus(); }
   const accepted = await pending;
   key.value = '';
   ai.close();
@@ -379,6 +418,7 @@ async function openSettings(section = '') {
     language();
     trackControls();
   }
+  refreshYoutubeGuide();
 }
 function combineDuration(entries) { return entries.reduce((seconds,entry) => seconds+(entry.item.duration || 0),0); }
 function loadDraft(ids) {
@@ -390,6 +430,7 @@ function loadDraft(ids) {
   draftLimit = 0;
   draftSource = draft.every(entry => entry.item.youtube) ? 'youtube' : 'local';
   $('playlistSource').value = draftSource;
+  refreshYoutubeGuide();
   renderDraft();
 }
 function renderDraft() {
@@ -486,6 +527,12 @@ async function buildDraft(event) {
     $('selectionStatus').value = tr('候補を準備中…','Preparing candidates…');
     let candidates, interpreted;
     if (source === 'youtube') {
+      const credentials = await api.integrationStatus();
+      if (credentials.storageUnavailable) throw Error(aiError('storage'));
+      if (!credentials.key) {
+        refreshYoutubeGuide();
+        throw Error(tr('YouTube検索にはAPIキーが必要です。下の「YouTube APIキーを設定」から登録してください。','YouTube search needs an API key. Use Set up YouTube API key below.'));
+      }
       let query = prompt.replace(/\d+\s*(?:分(?:以内)?|minutes?\b|min\b)/gi,'').trim();
       if (ai) {
         interpreted = await requestAI(job,'playlist',{request:prompt,source,candidates:[],previous:original.map(entry => entry.item.name)});
@@ -643,6 +690,10 @@ function notesMarkdown() {
 }
 function wireStudio() {
   $('selectTracks').onsubmit = buildDraft;
+  $('playlistSource').onchange = refreshYoutubeGuide;
+  $('youtubeKeySettings').onclick = () => openSettings('youtube');
+  $('youtubeOfficialGuide').onclick = () => api.youtubeSetup('guide').catch(error => reportError($('youtubeKeyStatus'),error));
+  refreshYoutubeGuide();
   $('sceneForm').onsubmit = searchScenes;
   $('cancelPlaylistAI').onclick = () => cancelAIJob(playlistAIJob);
   $('cancelSceneAI').onclick = () => cancelAIJob(sceneAIJob);

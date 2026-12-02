@@ -116,6 +116,10 @@ dialog h2 {font-size:1.35rem;margin-bottom:1rem}
 #dialogFields details[open] summary {margin-bottom:.7rem}
 #dialogFields details label+label {margin-top:.56rem}
 #dialogFields details p {color:var(--muted);margin:.55rem 0;font-size:.9rem}
+#dialogFields .key-feedback {color:var(--accent);min-height:1.2em}
+#dialogFields .youtube-setup-steps {margin:.65rem 0;padding-left:1.5rem;color:var(--muted);font-size:.85rem;line-height:1.5}
+#dialogFields .youtube-setup-links {justify-content:flex-start;gap:.4rem;flex-wrap:wrap}
+#dialogFields .youtube-setup-links button {font-size:.8rem}
 .lan-card {display:grid;grid-template-columns:auto 1fr;align-items:center;gap:1rem;padding:.8rem;background:var(--surface);border:1px solid var(--line);border-radius:12px}
 .lan-card canvas {width:116px;height:116px;border-radius:7px}
 .lan-code {display:block;font-size:1.9rem;letter-spacing:.13em;font-variant-numeric:tabular-nums}
