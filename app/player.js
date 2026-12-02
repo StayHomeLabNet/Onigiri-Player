@@ -896,6 +896,25 @@ function exportCues(asLrc) {
   setTimeout(() => URL.revokeObjectURL(url),2000);
 }
 function wire() {
+  const positionLanMenu = () => {
+    const menu = $('lanPopover');
+    if (!menu.matches(':popover-open')) return;
+    const button = $('lanButton').getBoundingClientRect();
+    const bounds = menu.getBoundingClientRect();
+    const left = Math.max(8,Math.min(button.right-bounds.width,window.innerWidth-bounds.width-8));
+    const below = button.bottom+6;
+    const top = below+bounds.height <= window.innerHeight-8 ? below : Math.max(8,button.top-bounds.height-6);
+    menu.style.left = left+'px';
+    menu.style.top = top+'px';
+  };
+  $('lanPopover').addEventListener('beforetoggle',event => {
+    if (event.newState === 'open') $('lanPopover').style.visibility = 'hidden';
+  });
+  $('lanPopover').addEventListener('toggle',event => {
+    if (event.newState === 'open') positionLanMenu();
+    $('lanPopover').style.visibility = '';
+  });
+  window.addEventListener('resize',positionLanMenu);
   const chooseLevel = level => {
     state.complexity = level;
     if (level === 'advanced') document.querySelector('.audio-extra').open = true;

@@ -23,7 +23,10 @@ test('same-computer browser uses a single-use launch ticket and an authenticated
   const launch = new URL(server.browserUrl());
   const token = new URLSearchParams(launch.hash.slice(1)).get('connect');
   assert.equal(launch.search,'');
-  assert.equal((await get('/')).status,200);
+  const browserPage = await get('/');
+  assert.equal(browserPage.status,200);
+  assert.equal(browserPage.headers.get('referrer-policy'),'strict-origin-when-cross-origin');
+  assert.match(await browserPage.text(),/<meta name="referrer" content="strict-origin-when-cross-origin">/);
   for (const route of ['/library','/media/file','/state','/capabilities']) assert.equal((await get(route)).status,401);
   assert.equal((await post('/control?action=toggle')).status,403);
   assert.equal((await post('/connect',{token},{Origin:'http://example.invalid'})).status,403);
@@ -35,7 +38,9 @@ test('same-computer browser uses a single-use launch ticket and an authenticated
   assert.equal((await post('/connect',{token})).status,403);
   const headers = {Cookie:setCookie.split(';')[0]};
   assert.deepEqual(await (await get('/state',headers)).json(),{title:'host',control:true});
-  assert.deepEqual(await (await get('/library',headers)).json(),[{id:'file',name:'fixture'}]);
+  const library = await get('/library',headers);
+  assert.equal(library.headers.get('referrer-policy'),'no-referrer');
+  assert.deepEqual(await library.json(),[{id:'file',name:'fixture'}]);
   assert.equal((await get('/media/file',{...headers,Range:'bytes=0-7'})).status,206);
   assert.equal((await post('/control?action=toggle',null,headers)).status,200);
   assert.deepEqual(received,[{action:'toggle',value:0}]);

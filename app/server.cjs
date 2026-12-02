@@ -139,6 +139,8 @@ async function startServer({address, files, shared, state, control, converter, c
     const page = {'/':'browser.html','/browser.js':'browser.js','/style.css':'style.css','/dsp-core.js':'dsp-core.js','/dsp.js':'dsp.js','/audio-engine.js':'audio-engine.js','/locales.js':'locales.js','/sound-settings.js':'sound-settings.js','/sound-controls.js':'sound-controls.js'};
     if (Object.hasOwn(page,url.pathname)) {
       const file = page[url.pathname];
+      // YouTube embeds need an origin Referer; other routes keep the no-referrer policy.
+      if (file === 'browser.html') res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
       const mime = file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html';
       res.writeHead(200, {'Content-Type':`${mime}; charset=utf-8`});
       return res.end(req.method === 'HEAD' ? undefined : await fs.promises.readFile(path.join(__dirname,file)).catch(() => ''));

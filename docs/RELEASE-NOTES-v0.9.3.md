@@ -8,6 +8,7 @@
 - The AI & Search panel now explains the workflow on screen: connect a provider when using AI, find tracks and review the draft, then search scenes using subtitles or a transcript. The AI checkboxes have explicit labels, the source selector has a visible label, and scene search appears before timestamped notes.
 - YouTube selection now shows whether its Data API key is stored and links directly to the YouTube settings. The settings include official Google setup, API enablement, and credentials links. Key saving displays OS credential-store progress, retains the entered key on failure, and brings the app forward for an OS confirmation prompt. A missing key is reported before an AI selection request is sent.
 - App Updates now offers **Reinstall this version**. It looks up the exact version tag on GitHub Releases, verifies the matching platform archive and SHA-256 digest, then uses the existing replacement and restart flow.
+- LAN browser pages now send only their origin as the referrer required by YouTube embeds; API and media responses retain the no-referrer policy. The LAN popover follows its header button, the Open split button has one focus outline, and the Settings gear is sized to match nearby controls.
 - The user manual and all supported UI translations were updated for the new controls.
 
 ### Downloads and verification
@@ -17,9 +18,10 @@
 
 ### Notes
 
-- These archives replace the earlier v0.9.3 uploads. If you downloaded v0.9.3 before this revision, download the new ZIP manually; the earlier build does not have the same-version reinstall option.
+- These archives replace the earlier v0.9.3 uploads. Use **Reinstall this version** if your installed build offers it; otherwise download the new ZIP manually.
 - macOS builds use ad hoc signing. Developer ID notarization and Windows Authenticode signing are not included.
 - The reported freeze after saving a YouTube key could not be reproduced in the test environment; the key-saving flow and confirmation prompt visibility were improved, but behavior on the affected Mac remains to be confirmed.
+- YouTube playback and the menu positions still need confirmation on the affected iPhone and Mac.
 
 ## 日本語
 
@@ -29,6 +31,7 @@
 - 「AI・検索」タブに、AI接続、選曲と下書き、字幕・文字起こしからの場面検索の手順を表示しました。AIのチェック項目と選曲元を明確にし、場面検索を時刻付きメモより先に配置しました。
 - YouTube選曲でData APIキーの保存状態と設定へのボタンを表示します。設定にはGoogle公式手順、APIの有効化、認証情報画面への導線を追加しました。キー保存中はOSの資格情報ストアの状態を示し、失敗時は入力値を保持します。OSの確認画面が前面に出るようアプリをフォーカスし、キーがない場合はAI選曲リクエストの前に案内します。
 - 「バージョン更新」に**同じバージョンを再インストール**する選択肢を追加しました。GitHub Releasesの該当タグから配布物を取得し、OS・CPUに合うZIPとSHA-256を確認してから既存の置き換え・再起動処理を使います。
+- LANブラウザのYouTube埋め込みに必要な参照元として、ページのオリジンだけを送るよう修正しました。APIとメディアの応答は参照元を送らない設定を維持します。LANメニューをボタンの近くに配置し、「開く」のフォーカス枠を一つにまとめ、設定の歯車を周囲のボタンに合わせて拡大しました。
 - 新しい操作に合わせてマニュアルと対応言語のUI翻訳を更新しました。
 
 ### 配布と検証
@@ -38,6 +41,7 @@
 
 ### 補足
 
-- これらのZIPは以前のv0.9.3配布物を差し替えます。差し替え前にv0.9.3を入手した場合は新しいZIPを取得してください。このビルド以降は「同じバージョンを再インストール」も使えます。
+- これらのZIPは以前のv0.9.3配布物を差し替えます。インストール済みのアプリに「同じバージョンを再インストール」があれば利用できます。ない場合は新しいZIPを手動で取得してください。
 - macOS版はアドホック署名です。Developer ID公証とWindows Authenticode署名は含まれません。
 - YouTubeキー保存後に操作不能になる現象は試験環境で再現できていません。保存中の表示と確認画面への導線を改善しましたが、影響を受けたMacでの解消確認は未了です。
+- YouTube再生とメニュー位置は、影響を受けたiPhoneとMacでの確認がまだ必要です。
