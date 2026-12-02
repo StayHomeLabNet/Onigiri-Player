@@ -426,6 +426,23 @@ async function openSettings(section = '') {
   refreshYoutubeGuide();
 }
 function combineDuration(entries) { return entries.reduce((seconds,entry) => seconds+(entry.item.duration || 0),0); }
+function setSearchBusy(form,statusOutput,busy,message = '') {
+  form.setAttribute('aria-busy',String(busy));
+  const submit = form.querySelector('button:not([type]),button[type=submit]');
+  if (submit) submit.disabled = busy;
+  statusOutput.classList.toggle('busy-status',busy);
+  if (message) statusOutput.value = message;
+}
+function dateLabel(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  return Number.isNaN(date.valueOf()) ? '' : new Intl.DateTimeFormat(state.language,{year:'numeric',month:'short',day:'numeric'}).format(date);
+}
+function countLabel(value) {
+  const count = Number(value);
+  return Number.isFinite(count) ? new Intl.NumberFormat(state.language,{notation:'compact',maximumFractionDigits:1}).format(count) : '';
+}
+function metaChip(label,value) { return value ? element('span',label+' '+value,'meta-chip') : null; }
 function loadDraft(ids) {
   draft = ids.flatMap(id => {
     const item = items.get(id);
@@ -439,6 +456,7 @@ function loadDraft(ids) {
   renderDraft();
 }
 function renderDraft() {
+  if (tooltipTarget?.closest('#draftItems')) hideTooltip();
   state.draft = {entries:draft,token:draftToken,limit:draftLimit,source:draftSource};
   $('draftPanel').hidden = !draft.length;
   const duration = combineDuration(draft);
@@ -449,29 +467,41 @@ function renderDraft() {
   draft.forEach((entry,index) => {
     const item = entry.item;
     const controls = [
-      button(entry.locked ? '●' : '○',() => { entry.locked = !entry.locked; renderDraft(); save(); }),
-      button('↑',() => moveDraft(index,-1)),button('↓',() => moveDraft(index,1)),
-      button('×',() => { draft.splice(index,1); draftToken = crypto.randomUUID(); renderDraft(); save(); })
+      controlHint(button(entry.locked ? '●' : '○',() => { entry.locked = !entry.locked; renderDraft(); save(); },'draft-control'),
+        entry.locked ? '固定を解除' : 'この結果を固定',entry.locked ? 'Unlock this result' : 'Lock this result'),
+      controlHint(button('↑',() => moveDraft(index,-1),'draft-control'),'上へ移動','Move up'),
+      controlHint(button('↓',() => moveDraft(index,1),'draft-control'),'下へ移動','Move down'),
+      controlHint(button('×',() => { draft.splice(index,1); draftToken = crypto.randomUUID(); renderDraft(); save(); },'draft-control'),'結果から削除','Remove from results')
     ];
-    controls[0].title = tr('固定・解除','Lock / unlock');
     controls[0].setAttribute('aria-pressed',String(entry.locked));
     controls[1].disabled = index === 0;
     controls[2].disabled = index === draft.length-1;
     controls[3].disabled = Boolean(entry.locked);
     if (item.youtube) {
-      const replace = button('⇄',() => replaceVideo(index).catch(error => reportError($('selectionStatus'),error)));
-      replace.title = tr('別の動画を探す','Find an alternate video');
+      const replace = controlHint(button('⇄',() => replaceVideo(index).catch(error => reportError($('selectionStatus'),error)),'draft-control'),
+        '別の動画を探す','Find an alternate video');
       replace.disabled = Boolean(entry.locked);
       controls.push(replace);
     }
+    const controlBar = element('div',null,'item-controls');
+    controlBar.append(...controls);
     const li = row($('draftItems'),item.name,() => {
       registerExternal([item]);
       enqueue([item],true);
-    },controls);
-    const detail = [item.duration ? clock(item.duration) : '—',item.channel,item.category,
+    },[controlBar]);
+    const metadata = element('span',null,'item-meta');
+    metadata.append(...[
+      metaChip(tr('時間','Duration'),item.duration ? clock(item.duration) : tr('不明','Unknown')),
+      metaChip(tr('チャンネル','Channel'),item.channel),
+      metaChip(tr('公開日','Published'),dateLabel(item.publishedAt)),
+      metaChip(tr('視聴回数','Views'),countLabel(item.views)),
+      metaChip(tr('分類','Category'),item.category)
+    ].filter(Boolean));
+    li.firstElementChild.append(metadata);
+    const detail = [
       item.officialHint ? tr('公式表記あり','Official wording') : '',item.available === false ? tr('地域制限','Restricted in region') : '',
       item.embeddable === false ? tr('外部再生のみ','External playback only') : '',entry.reason].filter(Boolean).join(' · ');
-    li.firstElementChild.append(element('small',detail,'item-detail'));
+    if (detail) li.firstElementChild.append(element('small',detail,'item-detail'));
   });
 }
 function moveDraft(index,delta) {
@@ -495,10 +525,13 @@ function picker(items, label, format) {
 async function replaceVideo(index) {
   const old = draft[index];
   if (!old || old.locked) return;
-  $('selectionStatus').value = tr('代替候補を検索中…','Searching for alternate videos…');
+  setSearchBusy($('selectTracks'),$('selectionStatus'),true,tr('代替候補を検索中…','Searching for alternate videos…'));
   const query = old.item.name.replace(/\s*[|｜]\s*.*$/,'').slice(0,95);
-  const candidates = (await api.youtubeSearch(query,state.integrations?.region || '',old.item.youtube))
-    .filter(item => !draft.some(entry => entry.item.id === item.id));
+  let candidates;
+  try {
+    candidates = (await api.youtubeSearch(query,state.integrations?.region || '',old.item.youtube))
+      .filter(item => !draft.some(entry => entry.item.id === item.id));
+  } finally { setSearchBusy($('selectTracks'),$('selectionStatus'),false); }
   $('selectionStatus').value = '';
   if (!candidates.length) {
     $('selectionStatus').value = tr('差し替え候補が見つかりませんでした。','No alternate videos found.');
@@ -529,7 +562,7 @@ async function buildDraft(event) {
   const category = /\bED\b|エンディング/i.test(prompt) && !/\bOP\b|オープニング/i.test(prompt) ? 'ED' :
     /\bOP\b|オープニング/i.test(prompt) && !/\bED\b|エンディング/i.test(prompt) ? 'OP' : '';
   try {
-    $('selectionStatus').value = tr('候補を準備中…','Preparing candidates…');
+    setSearchBusy($('selectTracks'),$('selectionStatus'),true,tr('候補を準備中…','Preparing candidates…'));
     let candidates, interpreted;
     if (source === 'youtube') {
       const credentials = await api.integrationStatus();
@@ -585,7 +618,7 @@ async function buildDraft(event) {
     const shortage = draftLimit && elapsed > draftLimit ? tr('固定曲だけで指定時間を超えています。','Locked tracks alone exceed the time limit.') : '';
     $('selectionStatus').value = [shortage,interpreted?.message, tr('{count}曲','{count} tracks',{count:result.length})].filter(Boolean).join(' · ');
   } catch (error) { reportError($('selectionStatus'),error); }
-  finally { draftSearch = false; playlistAIJob = undefined; $('cancelPlaylistAI').hidden = true; }
+  finally { setSearchBusy($('selectTracks'),$('selectionStatus'),false); draftSearch = false; playlistAIJob = undefined; $('cancelPlaylistAI').hidden = true; }
 }
 function downloadText(filename, content, type = 'text/plain') {
   const url = URL.createObjectURL(new Blob([content],{type:type+';charset=utf-8'}));
@@ -658,16 +691,17 @@ async function searchScenes(event) {
   const id = current.id, ticket = ++sceneRevision;
   const all = cues();
   $('results').replaceChildren();
+  $('sceneStatus').value = '';
   const offset = Number(value('subtitleOffset'));
   const insert = (cue,reason) => {
     if (ticket !== sceneRevision || id !== current?.id) return;
     const li = row($('results'),clock(cue.startTime)+' · '+cue.text,() => seek(cue.startTime+offset));
     if (reason) li.firstElementChild.append(element('small',reason,'item-detail'));
   };
-  if (!all.length) { status(tr('字幕を選ぶか、音声を文字起こししてください。','Choose subtitles or transcribe the audio first.')); return; }
+  if (!all.length) { $('sceneStatus').value = tr('字幕を選ぶか、音声を文字起こししてください。','Choose subtitles or transcribe the audio first.'); return; }
   if (!value('sceneAI')) all.filter(cue => cue.text.toLowerCase().includes(query.toLowerCase())).forEach(cue => insert(cue));
   else {
-    status(tr('字幕と文字起こしから場面を検索中…','Searching subtitles or transcript…'));
+    setSearchBusy($('sceneForm'),$('sceneStatus'),true,tr('字幕と文字起こしから場面を検索中…','Searching subtitles or transcript…'));
     const job = newAIJob('cancelSceneAI');
     sceneAIJob = job;
     try {
@@ -680,13 +714,15 @@ async function searchScenes(event) {
       }
       matches.slice(0,20).forEach(match => insert(match.cue,match.reason));
     } catch (error) {
-      if (ticket === sceneRevision) status(error.message);
+      if (ticket === sceneRevision) $('sceneStatus').value = error.message;
       return;
     } finally {
+      setSearchBusy($('sceneForm'),$('sceneStatus'),false);
       if (sceneAIJob === job) { sceneAIJob = undefined; $('cancelSceneAI').hidden = true; }
     }
   }
-  if (ticket === sceneRevision && id === current?.id) status($('results').children.length ? '' : tr('一致する場面がありません。','No matching scenes.'));
+  if (ticket === sceneRevision && id === current?.id) $('sceneStatus').value = $('results').children.length ?
+    tr('{count}件の場面が見つかりました。','{count} scenes found.',{count:$('results').children.length}) : tr('一致する場面がありません。','No matching scenes.');
 }
 function notesMarkdown() {
   if (!state.notes.length) return '';

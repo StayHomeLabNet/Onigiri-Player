@@ -25,6 +25,30 @@ module.exports = async ({window,settings,smokeInfo,browserUrl,sleepBlocked}) => 
   await wait('Boolean(audio && audio.context.state === "running" && !media.paused && media.currentTime > .15)');
   assert.deepEqual(await js(`Array.from(new Set(Array.from($('top-bar').querySelectorAll('button,select,summary'),
     control => getComputedStyle(control).fontSize)))`),['12px'],'All header control labels use the same font size');
+  const initialBounds = window.getBounds();
+  window.setPosition(initialBounds.x+18,initialBounds.y+18);
+  await js(`$('speed').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0}));`);
+  assert.equal(await js(`(() => { const menu=$('selectPopover').getBoundingClientRect(), anchor=$('speed').getBoundingClientRect();
+    return $('selectPopover').matches(':popover-open') && menu.left >= 0 && menu.right <= innerWidth &&
+      (menu.top >= anchor.bottom || menu.bottom <= anchor.top); })()`),true,'Custom dropdown stays attached after moving the window');
+  await js(`$('selectPopover').querySelector('[data-index="4"]').click()`);
+  assert.equal(await js(`$('speed').value`),'1.25','Custom dropdown dispatches the select change');
+  await js(`$('speed').value='1'; $('speed').dispatchEvent(new Event('input',{bubbles:true})); $('speed').dispatchEvent(new Event('change',{bubbles:true}));`);
+  await js(`(() => {
+    draft=[{item:{id:'yt-smoke',youtube:'abcdefghijk',name:'Search result',channel:'Example channel',duration:245,
+      publishedAt:'2026-11-21T00:00:00Z',views:123456,category:'OP'},reason:'Smoke'}];
+    renderDraft();
+    const button=document.querySelector('#draftItems .draft-control'), before=button.getBoundingClientRect().toJSON();
+    button.dispatchEvent(new PointerEvent('pointerover',{bubbles:true}));
+    window.__draftControlProof={before,after:button.getBoundingClientRect().toJSON(),tooltip:$('appTooltip').textContent,
+      metadata:document.querySelector('#draftItems .item-meta').textContent,hints:[...document.querySelectorAll('#draftItems .draft-control')].every(item=>item.dataset.tooltipJa)};
+    draft=[]; renderDraft();
+  })()`);
+  const draftControlProof = await js('window.__draftControlProof');
+  assert.equal(draftControlProof.before.width,draftControlProof.after.width,'Hover does not move result controls');
+  assert.equal(draftControlProof.hints,true,'Every result icon has an explanation');
+  assert.match(draftControlProof.metadata,/4:05.*Example channel.*2026.*12\.3/,'Search result shows duration and basic video data');
+  window.setBounds(initialBounds);
   const backgrounds = new Set();
   for (const [theme,scheme] of [['sepia','light'],['midnight','dark'],['light','light'],['dark','dark']]) {
     await js("$('themeToggle').click()");

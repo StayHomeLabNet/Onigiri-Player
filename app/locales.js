@@ -9,6 +9,18 @@ const OnigiriLocale = (() => {
   // Each entry follows the language order above. English doubles as a readable
   // key, with the Japanese text kept alongside its UI call site.
   const messages = Object.freeze({
+    "Options": ["选项", "選項", "옵션", "Opciones", "Options", "Optionen"],
+    "Duration": ["时长", "長度", "길이", "Duración", "Durée", "Dauer"],
+    "Channel": ["频道", "頻道", "채널", "Canal", "Chaîne", "Kanal"],
+    "Published": ["发布日期", "發布日期", "게시일", "Publicado", "Publication", "Veröffentlicht"],
+    "Views": ["观看次数", "觀看次數", "조회수", "Visualizaciones", "Vues", "Aufrufe"],
+    "Category": ["分类", "分類", "분류", "Categoría", "Catégorie", "Kategorie"],
+    "Move up": ["上移", "向上移動", "위로 이동", "Subir", "Monter", "Nach oben"],
+    "Move down": ["下移", "向下移動", "아래로 이동", "Bajar", "Descendre", "Nach unten"],
+    "Remove from results": ["从结果中移除", "從結果中移除", "결과에서 제거", "Quitar de los resultados", "Retirer des résultats", "Aus Ergebnissen entfernen"],
+    "Lock this result": ["锁定此结果", "鎖定此結果", "이 결과 잠그기", "Bloquear este resultado", "Verrouiller ce résultat", "Dieses Ergebnis sperren"],
+    "Unlock this result": ["解锁此结果", "解除鎖定此結果", "이 결과 잠금 해제", "Desbloquear este resultado", "Déverrouiller ce résultat", "Dieses Ergebnis entsperren"],
+    "{count} scenes found.": ["找到 {count} 个场景。", "找到 {count} 個場景。", "장면 {count}개를 찾았습니다.", "Se encontraron {count} escenas.", "{count} scènes trouvées.", "{count} Szenen gefunden."],
     "Move the app to Applications or another writable folder, restart it, then try again.": ["请将应用移至“应用程序”或其他可写文件夹，重启后重试。", "請將應用程式移至「應用程式」或其他可寫入資料夾，重新啟動後再試。", "앱을 응용 프로그램 또는 쓰기 가능한 폴더로 옮기고 다시 시작한 뒤 재시도하세요.", "Mueve la aplicación a Aplicaciones u otra carpeta con permisos de escritura, reiníciala y vuelve a intentarlo.", "Déplacez l’application dans Applications ou un autre dossier accessible en écriture, redémarrez-la et réessayez.", "App in Programme oder einen anderen beschreibbaren Ordner verschieben, neu starten und erneut versuchen."],
     "Reinstall this version": ["重新安装此版本", "重新安裝此版本", "이 버전 다시 설치", "Reinstalar esta versión", "Réinstaller cette version", "Diese Version neu installieren"],
     "Reinstall and restart": ["重新安装并重启", "重新安裝並重新啟動", "다시 설치하고 재시작", "Reinstalar y reiniciar", "Réinstaller et redémarrer", "Neu installieren und neu starten"],

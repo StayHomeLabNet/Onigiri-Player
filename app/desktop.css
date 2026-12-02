@@ -99,10 +99,32 @@
 .desktop-player .chrome-popover button+button {margin-top:.24rem}
 .desktop-player .chrome-popover[popover] {position:fixed; margin:0; inset:auto}
 .desktop-player .lan-popover {max-width:calc(100vw - 16px)}
-.desktop-player #cc {anchor-name:--track-launch}
-.desktop-player .track-popover {bottom:82px; right:.85rem; position-anchor:--track-launch; bottom:calc(anchor(top,76px) + 7px); right:anchor(right,12px); width:min(280px,calc(100vw - 1.5rem))}
+.desktop-player .track-popover {width:min(280px,calc(100vw - 1.5rem))}
 .track-popover label {display:grid; grid-template-columns:1fr minmax(0,1.35fr); gap:.45rem; align-items:center; margin:.38rem 0}
 .track-popover select {width:100%}
+.desktop-player .select-popover {
+  position:fixed; inset:auto; margin:0; min-width:150px; max-width:calc(100vw - 16px); max-height:min(360px,calc(100vh - 16px));
+  overflow:auto; padding:.35rem; border:1px solid var(--line); border-radius:9px; background:var(--panel); color:var(--ink); box-shadow:var(--shadow)
+}
+.desktop-player .select-popover button {
+  display:flex; align-items:center; width:100%; min-height:31px; border-color:transparent; background:transparent; text-align:start; white-space:normal
+}
+.desktop-player .select-popover button:hover,.desktop-player .select-popover button:focus-visible {background:var(--hover); color:var(--ink)}
+.desktop-player .select-popover button[aria-selected=true] {background:var(--soft); color:var(--accent); font-weight:700}
+.desktop-player .select-popover .select-group {padding:.45rem .62rem .18rem; color:var(--muted); font-size:.78rem; font-weight:700}
+.desktop-player .app-tooltip {
+  position:fixed; z-index:2147483647; max-width:min(280px,calc(100vw - 16px)); padding:.36rem .52rem;
+  border:1px solid var(--line); border-radius:6px; background:var(--ink); color:var(--bg); box-shadow:var(--shadow);
+  font-size:.78rem; line-height:1.35; pointer-events:none; overflow-wrap:anywhere
+}
+.desktop-player .item-controls {display:flex; flex:none; gap:.25rem}
+.desktop-player .item-controls .draft-control {width:30px; min-width:30px; min-height:30px; padding:0; line-height:1; font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+.desktop-player .item-meta {display:flex; flex-wrap:wrap; gap:.25rem .35rem; margin-top:.3rem}
+.desktop-player .meta-chip {padding:.08rem .34rem; border:1px solid var(--line); border-radius:4px; color:var(--muted); font-size:.76rem; line-height:1.35}
+.desktop-player .busy-status {display:flex!important; align-items:center; gap:.5rem; color:var(--ink)!important}
+.desktop-player .busy-status::before {content:""; width:.8rem; height:.8rem; flex:none; border:2px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:onigiri-spin .75s linear infinite}
+.desktop-player form[aria-busy=true] button[type=submit],.desktop-player form[aria-busy=true] button:not([type]) {cursor:progress}
+@keyframes onigiri-spin {to {transform:rotate(360deg)}}
 .desktop-workspace {display:flex; min-height:0; flex:1; position:relative}
 .desktop-player .desktop-main {
   flex:1; display:flex; align-items:center; justify-content:center; min-width:0; min-height:0; position:relative;

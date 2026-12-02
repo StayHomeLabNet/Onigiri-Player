@@ -34,7 +34,7 @@ async function searchVideos(query, key, region = '', exclude = '') {
   },{key});
   const ids = [...new Set((found.items || []).map(item => item.id?.videoId).filter(id => youtubeId.test(id) && id !== exclude))];
   if (!ids.length) return [];
-  const videos = await youtubeRequest('videos',{part:'snippet,contentDetails,status',id:ids.join(',')},{key});
+  const videos = await youtubeRequest('videos',{part:'snippet,contentDetails,status,statistics',id:ids.join(',')},{key});
   const items = videos.items.map(item => {
     const block = item.contentDetails?.regionRestriction;
     const available = !region || (!block?.blocked?.includes(region) && (!block?.allowed || block.allowed.includes(region)));
@@ -43,6 +43,7 @@ async function searchVideos(query, key, region = '', exclude = '') {
     return {
       id:'yt-'+item.id,youtube:item.id,name:item.snippet.title,channel:label,
       duration:duration(item.contentDetails?.duration),embeddable:item.status?.embeddable === true,available,
+      publishedAt:item.snippet?.publishedAt,views:Number(item.statistics?.viewCount) || undefined,
       category:/\b(?:ending|ED)\b|エンディング/i.test(item.snippet.title) ? 'ED' :
         /\b(?:opening|OP)\b|オープニング/i.test(item.snippet.title) ? 'OP' : '',
       officialHint:/official|公式|VEVO| - Topic/i.test(label+' '+tags)

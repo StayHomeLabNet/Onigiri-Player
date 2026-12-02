@@ -23,6 +23,7 @@ let sourceConversion, selectedAudio, configVersion = '0.9.3';
 let state, config, current, generation = 0, sourceGeneration = 0, mini = false, fullScreen = false;
 let soundPanel, audio, audioPending, fadePromise, timer, session, segment = [], sleepFactor = 1, replayRate, activeLan;
 let saveTimeout, lastStatus = 0, lastPosition = 0, selectedTextTrack, draggedIndex;
+let selectTarget, trackAnchor, tooltipTarget;
 const tr = (jp,en,parameters) => OnigiriLocale.translate(state?.language || defaults.language,en,jp,parameters);
 const clock = seconds => Number.isFinite(seconds) ? Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2,'0') : '0:00';
 const delay = ms => new Promise(resolve => setTimeout(resolve,ms));
@@ -44,6 +45,86 @@ function button(label, action, className) {
   el.onclick = action;
   if (className) el.className = className;
   return el;
+}
+function placeFloating(panel, anchor, align = 'end') {
+  if (!panel?.matches(':popover-open') || !anchor?.isConnected) return;
+  const target = anchor.getBoundingClientRect(), bounds = panel.getBoundingClientRect(), gap = 6, edge = 8;
+  const preferred = align === 'start' ? target.left : target.right-bounds.width;
+  const left = Math.max(edge,Math.min(preferred,window.innerWidth-bounds.width-edge));
+  const below = target.bottom+gap;
+  const top = below+bounds.height <= window.innerHeight-edge ? below : Math.max(edge,target.top-bounds.height-gap);
+  panel.style.left = left+'px';
+  panel.style.top = top+'px';
+}
+function controlHint(control,ja,en) {
+  control.dataset.tooltipJa = ja;
+  control.dataset.tooltipEn = en;
+  control.setAttribute('aria-label',tr(ja,en));
+  control.removeAttribute('title');
+  return control;
+}
+function prepareTooltips() {
+  document.querySelectorAll('[title]').forEach(control => {
+    control.dataset.tooltip = control.title;
+    control.removeAttribute('title');
+  });
+}
+function tooltipText(control) {
+  return control?.dataset.tooltipJa ? tr(control.dataset.tooltipJa,control.dataset.tooltipEn) : control?.dataset.tooltip;
+}
+function hideTooltip() {
+  tooltipTarget = undefined;
+  $('appTooltip').hidden = true;
+}
+function showTooltip(control) {
+  const text = tooltipText(control);
+  if (!text || control.disabled) return hideTooltip();
+  tooltipTarget = control;
+  const tooltip = $('appTooltip');
+  tooltip.textContent = text;
+  tooltip.hidden = false;
+  const anchor = control.getBoundingClientRect(), bounds = tooltip.getBoundingClientRect(), edge = 8, gap = 7;
+  const left = Math.max(edge,Math.min(anchor.left+(anchor.width-bounds.width)/2,window.innerWidth-bounds.width-edge));
+  const above = anchor.top-bounds.height-gap;
+  tooltip.style.left = left+'px';
+  tooltip.style.top = (above >= edge ? above : Math.min(window.innerHeight-bounds.height-edge,anchor.bottom+gap))+'px';
+}
+function selectEntries(select) {
+  const entries = [];
+  Array.from(select.children).forEach(child => {
+    if (child instanceof HTMLOptGroupElement) {
+      entries.push({group:child.label});
+      Array.from(child.children).forEach(option => entries.push({option,index:Array.from(select.options).indexOf(option)}));
+    } else entries.push({option:child,index:Array.from(select.options).indexOf(child)});
+  });
+  return entries;
+}
+function openSelect(select) {
+  if (select.disabled || !select.options.length) return;
+  const popup = $('selectPopover');
+  selectTarget = select;
+  popup.replaceChildren(...selectEntries(select).map(entry => {
+    if (entry.group !== undefined) return element('div',entry.group,'select-group');
+    const item = button(entry.option.label,() => {
+      if (entry.option.disabled) return;
+      select.selectedIndex = entry.index;
+      select.dispatchEvent(new Event('input',{bubbles:true}));
+      select.dispatchEvent(new Event('change',{bubbles:true}));
+      popup.hidePopover();
+      select.focus();
+    });
+    item.dataset.index = entry.index;
+    item.setAttribute('role','option');
+    item.setAttribute('aria-selected',String(entry.index === select.selectedIndex));
+    item.disabled = entry.option.disabled;
+    return item;
+  }));
+  popup.style.width = Math.max(150,Math.min(select.getBoundingClientRect().width,window.innerWidth-16))+'px';
+  popup.style.visibility = 'hidden';
+  if (!popup.matches(':popover-open')) popup.showPopover();
+  placeFloating(popup,select,'start');
+  popup.style.visibility = '';
+  requestAnimationFrame(() => popup.querySelector('[aria-selected=true]:not(:disabled)')?.focus({preventScroll:true}));
 }
 function option(label,val) { return new Option(label,val); }
 function row(target,label,action,controls = []) {
@@ -98,8 +179,10 @@ function renderFullscreen(enabled) {
   document.body.classList.toggle('theater-mode',enabled);
   $('theaterExit').hidden = !enabled || state.purpose === 'video';
   $('stageFullscreen').setAttribute('aria-pressed',enabled);
-  $('stageFullscreen').title = enabled ? tr('全画面を終了','Exit fullscreen') : tr('全画面','Fullscreen');
-  $('stageFullscreen').setAttribute('aria-label',$('stageFullscreen').title);
+  const label = enabled ? tr('全画面を終了','Exit fullscreen') : tr('全画面','Fullscreen');
+  $('stageFullscreen').dataset.tooltip = label;
+  $('stageFullscreen').removeAttribute('title');
+  $('stageFullscreen').setAttribute('aria-label',label);
 }
 function themeName(theme) { return tr(...themes[theme]); }
 function nextTheme() { return themeOrder[(themeOrder.indexOf(state.theme)+1)%themeOrder.length]; }
@@ -109,7 +192,8 @@ function renderTheme() {
     {theme,next:themeName(nextTheme())});
   document.documentElement.dataset.theme = state.theme;
   $('themeName').textContent = theme;
-  $('themeToggle').title = label;
+  $('themeToggle').dataset.tooltip = label;
+  $('themeToggle').removeAttribute('title');
   $('themeToggle').setAttribute('aria-label',label);
   for (const icon of $('themeToggle').querySelectorAll('[data-theme-icon]')) icon.toggleAttribute('hidden',icon.dataset.themeIcon !== state.theme);
 }
@@ -123,7 +207,8 @@ function renderMode() {
   $('mini').setAttribute('aria-pressed',mini);
   $('details').setAttribute('aria-pressed',drawer && state.tab === 'audio');
   $('details').setAttribute('aria-label',mini ? tr('通常表示','Full player') : tr('音響・調律','Sound and tuning'));
-  $('details').title = $('details').getAttribute('aria-label');
+  $('details').dataset.tooltip = $('details').getAttribute('aria-label');
+  $('details').removeAttribute('title');
   $('sidebar').hidden = !drawer;
   $('drawerToggle').setAttribute('aria-expanded',drawer);
   $('queueView').value = state.queueView;
@@ -147,6 +232,7 @@ function language() {
   renderLists();
   trackControls();
   pollTimers();
+  prepareTooltips();
 }
 function itemName(id) { return state.metadata[id]?.title || items.get(id)?.name || tr('利用できない項目','Unavailable item'); }
 function move(from,to) {
@@ -896,25 +982,60 @@ function exportCues(asLrc) {
   setTimeout(() => URL.revokeObjectURL(url),2000);
 }
 function wire() {
-  const positionLanMenu = () => {
-    const menu = $('lanPopover');
-    if (!menu.matches(':popover-open')) return;
-    const button = $('lanButton').getBoundingClientRect();
-    const bounds = menu.getBoundingClientRect();
-    const left = Math.max(8,Math.min(button.right-bounds.width,window.innerWidth-bounds.width-8));
-    const below = button.bottom+6;
-    const top = below+bounds.height <= window.innerHeight-8 ? below : Math.max(8,button.top-bounds.height-6);
-    menu.style.left = left+'px';
-    menu.style.top = top+'px';
+  trackAnchor = $('cc');
+  const popovers = [[$('lanPopover'),$('lanButton'),'end'],[$('trackTools'),$('cc'),'end']];
+  for (const [panel,anchor,align] of popovers) {
+    panel.addEventListener('beforetoggle',event => {
+      if (event.newState === 'open') panel.style.visibility = 'hidden';
+    });
+    panel.addEventListener('toggle',event => {
+      if (event.newState === 'open') placeFloating(panel,panel === $('trackTools') ? trackAnchor : anchor,align);
+      panel.style.visibility = '';
+    });
+  }
+  const reposition = () => {
+    for (const [panel,anchor,align] of popovers) placeFloating(panel,panel === $('trackTools') ? trackAnchor : anchor,align);
+    if ($('selectPopover').matches(':popover-open')) placeFloating($('selectPopover'),selectTarget,'start');
+    if (tooltipTarget) showTooltip(tooltipTarget);
   };
-  $('lanPopover').addEventListener('beforetoggle',event => {
-    if (event.newState === 'open') $('lanPopover').style.visibility = 'hidden';
+  window.addEventListener('resize',reposition);
+  document.addEventListener('scroll',reposition,true);
+  document.addEventListener('pointerdown',event => {
+    const select = event.target.closest?.('select');
+    if (!select || event.button !== 0) return;
+    event.preventDefault();
+    openSelect(select);
+  },true);
+  document.addEventListener('keydown',event => {
+    const select = event.target.closest?.('select');
+    if (select && ['Enter',' ','ArrowDown','ArrowUp'].includes(event.key)) {
+      event.preventDefault();
+      openSelect(select);
+      return;
+    }
+    if (!$('selectPopover').matches(':popover-open') || !event.target.closest?.('#selectPopover')) return;
+    const options = Array.from($('selectPopover').querySelectorAll('[role=option]:not(:disabled)'));
+    const index = options.indexOf(document.activeElement);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length-1 :
+      event.key === 'ArrowDown' ? Math.min(options.length-1,index+1) : event.key === 'ArrowUp' ? Math.max(0,index-1) : -1;
+    if (next >= 0) { event.preventDefault(); options[next]?.focus(); }
+  },true);
+  $('selectPopover').addEventListener('toggle',event => { if (event.newState === 'closed') selectTarget = undefined; });
+  document.addEventListener('pointerover',event => {
+    const control = event.target.closest?.('[data-tooltip],[data-tooltip-ja]');
+    if (control && !control.contains(event.relatedTarget)) showTooltip(control);
   });
-  $('lanPopover').addEventListener('toggle',event => {
-    if (event.newState === 'open') positionLanMenu();
-    $('lanPopover').style.visibility = '';
+  document.addEventListener('pointerout',event => {
+    const control = event.target.closest?.('[data-tooltip],[data-tooltip-ja]');
+    if (control && !control.contains(event.relatedTarget)) hideTooltip();
   });
-  window.addEventListener('resize',positionLanMenu);
+  document.addEventListener('focusin',event => {
+    const control = event.target.closest?.('[data-tooltip],[data-tooltip-ja]');
+    if (control) showTooltip(control);
+  });
+  document.addEventListener('focusout',event => { if (tooltipTarget?.contains(event.target)) hideTooltip(); });
+  document.addEventListener('pointerdown',hideTooltip);
+  $('cc').addEventListener('pointerdown',() => { trackAnchor = $('cc'); });
   const chooseLevel = level => {
     state.complexity = level;
     if (level === 'advanced') document.querySelector('.audio-extra').open = true;
@@ -959,7 +1080,7 @@ function wire() {
     replay,subtitleText:() => exportCues(false),subtitleLrc:() => exportCues(true),
     settings:() => openSettings(),
     aiConnection:() => openSettings('ai'),
-    showLyrics:() => $('trackTools').showPopover({source:$('showLyrics')}),
+    showLyrics:() => { trackAnchor = $('showLyrics'); $('trackTools').showPopover(); },
     chooseSubtitle:() => { if (current) $('subtitle').click(); },
     chooseArtwork:() => { if (current) $('art').click(); },
     listSave:async () => {

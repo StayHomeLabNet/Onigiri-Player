@@ -244,6 +244,7 @@ async function refresh() {
   connected(true);
   $('pair').hidden = true;
   $('content').hidden = false;
+  requestAnimationFrame(() => window.scrollTo(0,0));
   const id = queue[index]?.id;
   queue = await response.json();
   index = queue.findIndex(entry => entry.id === id);

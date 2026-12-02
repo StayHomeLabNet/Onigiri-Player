@@ -206,6 +206,7 @@
   <section id="notes" class="studio-notes">
     <h2 data-en="Scenes and notes">シーン検索・メモ</h2>
     <form id="sceneForm"><label><span data-en="Search subtitle text">字幕を検索</span><input id="scene" required></label><label class="compact"><input type="checkbox" id="sceneAI"> <span data-en="Use AI to search by meaning">AIで意味検索</span></label><button data-en="Find">検索</button> <button id="cancelSceneAI" type="button" hidden data-en="Stop AI">AIを中止</button><small id="sceneProvider" class="ai-provider-label" hidden></small></form>
+    <output id="sceneStatus" role="status"></output>
     <form id="notesForm"><label><span data-en="Timestamped note">時刻付きメモ</span><input id="note" required></label><button data-en="Add">追加</button></form>
     <div class="row"><button id="subtitleText" data-en="Export text">テキスト出力</button><button id="subtitleLrc" data-en="Export LRC">LRC出力</button></div>
     <div class="row transcript-actions"><button id="transcribe" data-en="Transcribe audio">文字起こし</button><button id="cancelTranscript" hidden data-en="Cancel">中止</button><button id="editCue" data-en="Edit current line">字幕を編集</button><button id="exportNotes" data-en="Export notes">メモを書き出す</button><button id="copyNotes" data-en="Copy for Notes">Notes用にコピー</button></div>
@@ -272,6 +273,8 @@
   </div>
 </footer>
 <dialog id="modal"><form id="dialogForm" method="dialog"><h2 id="dialogTitle"></h2><div id="dialogFields"></div><div class="row"><button value="cancel" formnovalidate data-en="Cancel">閉じる</button><button value="ok" class="primary" data-en="OK">決定</button></div></form></dialog>
+<div id="selectPopover" class="select-popover" popover role="listbox" aria-label="選択肢" data-en-aria="Options"></div>
+<div id="appTooltip" class="app-tooltip" role="tooltip" hidden></div>
 <button id="dimOverlay" hidden data-en="Restore screen">画面を戻す</button>
 </body>
 </html>
