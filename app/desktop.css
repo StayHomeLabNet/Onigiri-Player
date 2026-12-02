@@ -189,6 +189,11 @@
 .mixer-channel>strong {font-size:.86rem; color:var(--ink)}
 .mixer-channel input {writing-mode:vertical-lr; direction:rtl; height:clamp(56px,24cqh,140px); width:20px; margin:.15rem 0}
 .mixer-channel output {font-size:.9rem; font-variant-numeric:tabular-nums}
+.tone-picker {display:flex; align-items:center; justify-content:center; gap:.65rem; flex-wrap:wrap; color:var(--muted)}
+.tone-picker select {min-width:8rem; color:var(--ink)}
+.ai-guide {display:grid; gap:.4rem; margin:.55rem 0 .8rem}
+.ai-guide p {display:flex; align-items:flex-start; gap:.55rem; padding:.48rem .6rem; border:1px solid var(--line); border-radius:9px; background:var(--surface); color:var(--muted); font-size:.82rem; line-height:1.35}
+.ai-guide b {display:grid; place-items:center; flex:none; width:1.25rem; height:1.25rem; border-radius:50%; background:var(--soft); color:var(--accent); font-size:.75rem}
 .timer-strip {display:flex; align-items:center; gap:.65rem; flex-wrap:wrap}
 .timer-strip output {color:var(--muted); font-variant-numeric:tabular-nums}
 .meditation-view {display:flex; flex-direction:column; align-items:center; justify-content:safe center; gap:1.1rem; padding:.6rem; border-radius:16px; background:radial-gradient(ellipse at center,#178d7f23,transparent 62%)}

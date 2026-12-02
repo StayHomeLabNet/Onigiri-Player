@@ -9,16 +9,17 @@ const queueViews = ['queue','lists','history'];
 const themes = {light:['ライト','Light'],dark:['ダーク','Dark'],sepia:['セピア','Sepia'],midnight:['ミッドナイト','Midnight']};
 const themeOrder = Object.keys(themes);
 const ambienceModes = ['rain','fire','wind'];
+const toneFrequencies = [174,285,396,417,432,528,639,741,777,852,888,963];
 const mixerFields = [...ambienceModes.map(name => name+'Volume'),'toneVolume'];
 const defaults = {purpose:'video',complexity:'standard',drawerOpen:true,tab:'queue',queueView:'queue',language:OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language),theme:'dark',queue:[],index:-1,history:[],positions:{},lists:[],notes:[],metadata:{},presets:{}};
-const fields = ['volume','fineSpeed','pitch','subtitleOffset','audioOffset','fade','fadeMs','normalize','tuning','repeat','gaplessToggle',...mixerFields,'sleepMinutes','finishTrack','sessionMinutes','bellMinutes','bell','bellTone','breathing','sessionSound'];
+const fields = ['volume','fineSpeed','pitch','subtitleOffset','audioOffset','fade','fadeMs','normalize','tuning','repeat','gaplessToggle',...mixerFields,'toneFrequency','sleepMinutes','finishTrack','sessionMinutes','bellMinutes','bell','bellTone','breathing','sessionSound'];
 const translatePage = OnigiriLocale.bind(document);
 const items = new Map();
 const subtitleSets = new Map();
 const art = new Map();
 const trackInfo = new Map();
 let gapless, gaplessSeek = 0, gaplessAttempt = 0;
-let sourceConversion, selectedAudio, configVersion = '0.9.2';
+let sourceConversion, selectedAudio, configVersion = '0.9.3';
 let state, config, current, generation = 0, sourceGeneration = 0, mini = false, fullScreen = false;
 let soundPanel, audio, audioPending, fadePromise, timer, session, segment = [], sleepFactor = 1, replayRate, activeLan;
 let saveTimeout, lastStatus = 0, lastPosition = 0, selectedTextTrack, draggedIndex;
@@ -288,11 +289,14 @@ function sound(frequency, duration) {
   return {node,gain};
 }
 function updateTone() {
+  $('toneName').textContent = value('toneFrequency')+' Hz';
   if (!audio) return;
   const level = session ? 0 : Number(value('toneVolume'));
-  if (level > 0 && !audio.oscillator) audio.oscillator = sound(528);
+  const frequency = toneFrequencies.includes(Number(value('toneFrequency'))) ? Number(value('toneFrequency')) : 528;
+  if (level > 0 && !audio.oscillator) audio.oscillator = sound(frequency);
   if (audio.oscillator) {
     const now = audio.context.currentTime;
+    audio.oscillator.node.frequency.setTargetAtTime(frequency,now,.04);
     audio.oscillator.gain.gain.setTargetAtTime(level * .12 * sleepFactor,now,.04);
     if (!level) {
       const {node,gain} = audio.oscillator;
@@ -727,7 +731,7 @@ function endSession() {
   if (!ending) return;
   session = null;
   const ring = value('bell');
-  if (ring) sound(value('bellTone') ? 528 : 660,1.6);
+  if (ring) sound(value('bellTone') ? Number(value('toneFrequency')) : 660,1.6);
   updateAmbience(.35);
   updateTone();
   pollTimers();
@@ -751,7 +755,7 @@ function pollTimers() {
     if (now >= session.end) return endSession();
     if (session.interval && now >= session.next) {
       session.next += (Math.floor((now-session.next)/session.interval)+1)*session.interval;
-      sound(value('bellTone') ? 528 : 660,1.2);
+      sound(value('bellTone') ? Number(value('toneFrequency')) : 660,1.2);
     }
   }
   const guided = session && value('breathing');
@@ -980,7 +984,7 @@ function wire() {
       if (soundscape === 'music') play(); else pausePlayback();
       updateAmbience();
       updateTone();
-      if (value('bell')) sound(value('bellTone') ? 528 : 660,1.4);
+      if (value('bell')) sound(value('bellTone') ? Number(value('toneFrequency')) : 660,1.4);
       api.awake(true); pollTimers();
     }
   };
@@ -1025,6 +1029,7 @@ function wire() {
     }
     updateAudio(); showCaption(); save();
   });
+  $('toneFrequency').addEventListener('input',updateTone);
   $('speed').onchange = () => { setSpeed(value('speed')); save(); };
   $('seek').oninput = () => seek(value('seek'));
   $('group').onchange = renderLists;
@@ -1144,6 +1149,8 @@ function wire() {
   for (const [id,tracks] of Object.entries(state.subtitles || {})) subtitleSets.set(id,tracks);
   for (const item of [...config.files,...Object.values(state.external || {})]) items.set(item.id,item);
   useControls(state.controls);
+  if (!toneFrequencies.includes(Number(value('toneFrequency')))) write('toneFrequency',528);
+  $('toneName').textContent = value('toneFrequency')+' Hz';
   state.sound = OnigiriSound.migrate(state.sound,state.controls?.bass,state.controls?.mid,state.controls?.treble);
   soundPanel = mountSoundControls($('desktopSound'),state.sound,{
     translate:tr,onChange:profile => { state.sound = profile; updateAudio(); save(); }

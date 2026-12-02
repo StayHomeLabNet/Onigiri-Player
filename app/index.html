@@ -120,8 +120,9 @@
           <label class="mixer-channel"><span aria-hidden="true">♧</span><input id="rainVolume" type="range" min="0" max="1" step=".01" value="0"><strong data-en="Rain">雨音</strong><output id="rainVolumeLevel">0%</output></label>
           <label class="mixer-channel"><span aria-hidden="true">♨</span><input id="fireVolume" type="range" min="0" max="1" step=".01" value="0"><strong data-en="Fireplace">焚き火</strong><output id="fireVolumeLevel">0%</output></label>
           <label class="mixer-channel"><span aria-hidden="true">≈</span><input id="windVolume" type="range" min="0" max="1" step=".01" value="0"><strong data-en="Wind">風</strong><output id="windVolumeLevel">0%</output></label>
-          <label class="mixer-channel"><span aria-hidden="true">◈</span><input id="toneVolume" type="range" min="0" max="1" step=".01" value="0"><strong>528 Hz</strong><output id="toneVolumeLevel">0%</output></label>
+          <label class="mixer-channel"><span aria-hidden="true">◈</span><input id="toneVolume" type="range" min="0" max="1" step=".01" value="0"><strong id="toneName">528 Hz</strong><output id="toneVolumeLevel">0%</output></label>
         </div>
+        <label class="tone-picker"><span data-en="Tone frequency">トーンの周波数</span><select id="toneFrequency"><option value="174">174 Hz</option><option value="285">285 Hz</option><option value="396">396 Hz</option><option value="417">417 Hz</option><option value="432">432 Hz</option><option value="528" selected>528 Hz</option><option value="639">639 Hz</option><option value="741">741 Hz</option><option value="777">777 Hz</option><option value="852">852 Hz</option><option value="888">888 Hz</option><option value="963">963 Hz</option></select></label>
         <div class="timer-strip">
           <label><span data-en="Sleep timer (min)">スリープタイマー (分)</span> <input id="sleepMinutes" type="number" min=".1" max="720" step=".1" value="30"></label>
           <label><input id="finishTrack" type="checkbox"> <span data-en="Finish track">曲の終了まで待つ</span></label>
@@ -142,7 +143,7 @@
           <label><span data-en="Session (min)">セッション (分)</span> <input id="sessionMinutes" type="number" min=".1" max="720" step=".1" value="10"></label>
           <label><span data-en="Interval bell (min)">途中ベル (分)</span> <input id="bellMinutes" type="number" min="0" max="720" step=".1" value="0"></label>
           <label><input id="bell" type="checkbox" checked> <span data-en="Start / end bell">開始・終了ベル</span></label>
-          <label><input id="bellTone" type="checkbox"> 528 Hz</label>
+          <label><input id="bellTone" type="checkbox"> <span data-en="Use selected tone for bells">ベルに選択中のトーンを使う</span></label>
           <label><input id="breathing" type="checkbox" checked> <span data-en="Breathing guide">呼吸ガイド</span></label>
           <select id="sessionSound" aria-label="セッション音源" data-en-aria="Session sound"><option value="silent" data-en="Silence">無音</option><option value="rain" data-en="Rain">雨</option><option value="wind" data-en="Wind">風</option><option value="music" data-en="Current track">再生中の曲</option></select>
         </div>
@@ -178,12 +179,17 @@
       </section>
       <section id="ai" class="drawer-page" hidden>
         <div class="queue-heading"><h2 data-en="AI and search">AI・検索</h2><button id="aiConnection" type="button" data-en="AI connection">AI接続</button></div>
+        <div class="ai-guide" aria-label="使い方" data-en-aria="How to use">
+          <p><b>1</b><span data-en="For AI features, connect a provider first. Text search works without AI.">AIを使う場合は先に接続。文字検索はAIなしで使えます。</span></p>
+          <p><b>2</b><span data-en="Find tracks, review the draft, then save or play it.">曲を探し、下書きを確認してから保存・再生します。</span></p>
+          <p><b>3</b><span data-en="Scene search uses subtitles or a transcript of the current track.">場面検索には再生中の曲の字幕か文字起こしが必要です。</span></p>
+        </div>
         <div id="ai-builder">
     <form id="selectTracks" class="tool-form">
       <label><strong data-en="Playlist builder">プレイリストを作る</strong><textarea id="request" rows="2" required data-en-placeholder="e.g. Quiet music within 25 minutes" placeholder="例：静かな曲を25分以内で"></textarea></label>
       <div class="row">
-        <select id="playlistSource" aria-label="選曲元" data-en-aria="Source"><option value="local" data-en="Local library">ローカル</option><option value="youtube">YouTube</option></select>
-        <label class="compact"><input type="checkbox" id="playlistAI"> AI</label>
+        <label class="compact"><span data-en="Source">選曲元</span><select id="playlistSource"><option value="local" data-en="Local library">ローカル</option><option value="youtube">YouTube</option></select></label>
+        <label class="compact"><input type="checkbox" id="playlistAI"> <span data-en="Use AI to choose tracks">AIで選曲</span></label>
         <button class="primary" data-en="Find tracks">選曲</button>
         <button id="cancelPlaylistAI" type="button" hidden data-en="Stop AI">AIを中止</button>
       </div>
@@ -195,8 +201,8 @@
     <output id="selectionStatus"></output>        </div>
   <section id="notes" class="studio-notes">
     <h2 data-en="Scenes and notes">シーン検索・メモ</h2>
+    <form id="sceneForm"><label><span data-en="Search subtitle text">字幕を検索</span><input id="scene" required></label><label class="compact"><input type="checkbox" id="sceneAI"> <span data-en="Use AI to search by meaning">AIで意味検索</span></label><button data-en="Find">検索</button> <button id="cancelSceneAI" type="button" hidden data-en="Stop AI">AIを中止</button><small id="sceneProvider" class="ai-provider-label" hidden></small></form>
     <form id="notesForm"><label><span data-en="Timestamped note">時刻付きメモ</span><input id="note" required></label><button data-en="Add">追加</button></form>
-    <form id="sceneForm"><label><span data-en="Search subtitle text">字幕を検索</span><input id="scene" required></label><label class="compact"><input type="checkbox" id="sceneAI"> AI</label><button data-en="Find">検索</button> <button id="cancelSceneAI" type="button" hidden data-en="Stop AI">AIを中止</button><small id="sceneProvider" class="ai-provider-label" hidden></small></form>
     <div class="row"><button id="subtitleText" data-en="Export text">テキスト出力</button><button id="subtitleLrc" data-en="Export LRC">LRC出力</button></div>
     <div class="row transcript-actions"><button id="transcribe" data-en="Transcribe audio">文字起こし</button><button id="cancelTranscript" hidden data-en="Cancel">中止</button><button id="editCue" data-en="Edit current line">字幕を編集</button><button id="exportNotes" data-en="Export notes">メモを書き出す</button><button id="copyNotes" data-en="Copy for Notes">Notes用にコピー</button></div>
     <output id="transcriptStatus" role="status"></output>

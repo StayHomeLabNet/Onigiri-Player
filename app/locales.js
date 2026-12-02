@@ -9,6 +9,14 @@ const OnigiriLocale = (() => {
   // Each entry follows the language order above. English doubles as a readable
   // key, with the Japanese text kept alongside its UI call site.
   const messages = Object.freeze({
+    "Tone frequency": ["音调频率", "音調頻率", "톤 주파수", "Frecuencia del tono", "Fréquence de la tonalité", "Tonfrequenz"],
+    "Use selected tone for bells": ["铃声使用所选音调", "鈴聲使用所選音調", "벨에 선택한 톤 사용", "Usar el tono elegido para las campanas", "Utiliser la tonalité choisie pour les cloches", "Gewählten Ton für Glocken verwenden"],
+    "How to use": ["使用方法", "使用方式", "사용 방법", "Cómo usarlo", "Mode d’emploi", "So funktioniert es"],
+    "For AI features, connect a provider first. Text search works without AI.": ["使用 AI 功能前请先连接服务。文字搜索无需 AI。", "使用 AI 功能前請先連線服務。文字搜尋無需 AI。", "AI 기능을 사용하려면 먼저 제공업체에 연결하세요. 텍스트 검색은 AI 없이 사용할 수 있습니다.", "Para usar IA, conecta primero un proveedor. La búsqueda de texto funciona sin IA.", "Pour utiliser l’IA, connectez d’abord un fournisseur. La recherche de texte fonctionne sans IA.", "Für KI-Funktionen zuerst einen Anbieter verbinden. Die Textsuche funktioniert ohne KI."],
+    "Find tracks, review the draft, then save or play it.": ["查找曲目，检查草稿，然后保存或播放。", "尋找曲目、檢查草稿，然後儲存或播放。", "곡을 찾고 초안을 확인한 뒤 저장하거나 재생하세요.", "Busca canciones, revisa el borrador y luego guárdalo o reprodúcelo.", "Trouvez des titres, vérifiez le brouillon, puis enregistrez-le ou lancez la lecture.", "Titel suchen, Entwurf prüfen und dann speichern oder abspielen."],
+    "Scene search uses subtitles or a transcript of the current track.": ["场景搜索需要当前曲目的字幕或转录文本。", "場景搜尋需要目前曲目的字幕或轉錄文字。", "장면 검색에는 현재 트랙의 자막 또는 받아쓰기가 필요합니다.", "La búsqueda de escenas requiere subtítulos o una transcripción de la pista actual.", "La recherche de scènes nécessite des sous-titres ou une transcription du titre actuel.", "Die Szenensuche benötigt Untertitel oder ein Transkript des aktuellen Titels."],
+    "Use AI to choose tracks": ["用 AI 选曲", "用 AI 選曲", "AI로 선곡", "Elegir canciones con IA", "Choisir les titres avec l’IA", "Titel mit KI auswählen"],
+    "Use AI to search by meaning": ["用 AI 按含义搜索", "用 AI 依語意搜尋", "AI로 의미 검색", "Buscar por significado con IA", "Rechercher par sens avec l’IA", "Mit KI nach Bedeutung suchen"],
     "Video": ["视频", "影片", "동영상", "Vídeo", "Vidéo", "Video"],
     "Control level": ["操作级别", "操作層級", "조작 단계", "Nivel de control", "Niveau des commandes", "Bedienstufe"],
     "Side panel": ["侧面板", "側邊面板", "사이드 패널", "Panel lateral", "Panneau latéral", "Seitenleiste"],

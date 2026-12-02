@@ -157,6 +157,10 @@ module.exports = async ({window,settings,smokeInfo,browserUrl,sleepBlocked}) => 
     const slider = (id,value) => { $(id).value=value; $(id).dispatchEvent(new Event('input')); };
     slider('mixMusic',.35); slider('rainVolume',.24); slider('fireVolume',.34); slider('windVolume',.16); slider('toneVolume',.1);`,true);
   assert.equal(await js("value('volume') === '0.35' && $('fireVolumeLevel').value === '34%'"),true);
+  assert.deepEqual(await js("Array.from($('toneFrequency').options,option => Number(option.value))"),
+    [174,285,396,417,432,528,639,741,777,852,888,963]);
+  await js("$('toneFrequency').value='741'; $('toneFrequency').dispatchEvent(new Event('input'))");
+  await wait("Math.abs(audio.oscillator.node.frequency.value-741) < 1 && $('toneName').textContent === '741 Hz'");
   const ambienceProof = await js(`(async () => {
     const analyser = audio.context.createAnalyser();
     audio.mix.connect(analyser);
@@ -191,12 +195,16 @@ module.exports = async ({window,settings,smokeInfo,browserUrl,sleepBlocked}) => 
   assert.equal(await js("document.body.classList.contains('simple') && $('sidebar').hidden && !$('simpleExit').hidden"),true);
   await js("$('exitSimple').click(); document.querySelector('[data-purpose=video]').click(); $('cc').click()");
   assert.equal(await js("$('trackTools').matches(':popover-open')"),true);
-  await js("$('trackTools').hidePopover(); $('stageFullscreen').click()",true);
-  await wait('fullScreen && document.body.classList.contains("theater-mode")');
-  assert.equal(window.isFullScreen(),true);
-  await js("$('stageFullscreen').click()",true);
-  await wait('!fullScreen');
-  console.log('Desktop modes passed: music and lyrics, relaxation mixer, meditation, sleep timer and fullscreen');
+  await js("$('trackTools').hidePopover()",true);
+  if (process.env.ONIGIRI_SMOKE_SKIP_FULLSCREEN !== '1') {
+    await js("$('stageFullscreen').click()",true);
+    await wait('fullScreen && document.body.classList.contains("theater-mode")');
+    assert.equal(window.isFullScreen(),true);
+    await js("$('stageFullscreen').click()",true);
+    await wait('!fullScreen');
+  }
+  console.log('Desktop modes passed: music and lyrics, relaxation mixer, meditation, sleep timer'+
+    (process.env.ONIGIRI_SMOKE_SKIP_FULLSCREEN === '1' ? '' : ' and fullscreen'));
   await js("document.querySelector('#settings').click()");
   await wait("document.getElementById('modal').open");
   assert.equal(await js("document.querySelectorAll('#dialogFields details').length"),5);
@@ -210,7 +218,12 @@ module.exports = async ({window,settings,smokeInfo,browserUrl,sleepBlocked}) => 
   assert.equal(await js("document.getElementById('settings').getAttribute('aria-label')"),'Paramètres');
   assert.deepEqual(await js("[document.documentElement.dataset.theme,$('themeName').textContent]"),['midnight','Minuit']);
   assert.ok(Menu.getApplicationMenu().items.some(item => item.label === 'Fichier'));
-  await js("document.querySelector('[data-tab=ai]').click(); $('aiConnection').click()");
+  await js("document.querySelector('[data-tab=ai]').click()");
+  await wait("!$('ai').hidden");
+  await js('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  await capture(window,'desktop-ai-guide');
+  await js("$('aiConnection').click()");
+  assert.equal(await js("document.querySelectorAll('.ai-guide p').length"),3);
   await wait("$('modal').open && [...document.querySelectorAll('#dialogFields details')].some(item => item.open && item.querySelector('select')?.options.length === 7)");
   assert.equal(await js("[...document.querySelectorAll('#dialogFields details')].some(item => [...item.querySelectorAll('button')].some(button => button.textContent === 'Connecter et utiliser'))"),true);
   await wait("!document.querySelector('.ai-model-picker button').disabled && document.querySelector('.ai-model-picker select').options.length >= 2");
@@ -357,5 +370,6 @@ module.exports = async ({window,settings,smokeInfo,browserUrl,sleepBlocked}) => 
     } finally { debuggerApi.detach(); }
   }
   console.log('Desktop themes passed: Editor cycle, 12 px labels, settings and locale sync, narrow layout and saved theme after reload');
-  console.log('Onigiri smoke passed: desktop modes, mixer, lyrics, timer, fullscreen, queue, seek, secure browser connection and 390px browser DSP');
+  console.log('Onigiri smoke passed: desktop modes, mixer, lyrics, timer, queue, seek, secure browser connection and 390px browser DSP'+
+    (process.env.ONIGIRI_SMOKE_SKIP_FULLSCREEN === '1' ? '' : ', fullscreen'));
 };
