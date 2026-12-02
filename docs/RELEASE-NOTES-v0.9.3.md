@@ -10,12 +10,13 @@
 - App Updates now offers **Reinstall this version**. It looks up the exact version tag on GitHub Releases, verifies the matching platform archive and SHA-256 digest, then uses the existing replacement and restart flow.
 - LAN browser pages now send only their origin as the referrer required by YouTube embeds; API and media responses retain the no-referrer policy. The LAN popover follows its header button, the Open split button has one focus outline, and the Settings gear is sized to match nearby controls.
 - Fixed same-version reinstall being incorrectly reported as unavailable in portable macOS and Windows builds. The updater now checks the actual release bundle layout. On macOS, an app running through App Translocation shows instructions to move and relaunch it before replacing the bundle. The Open split button no longer draws an inner border on hover.
+- The LAN pairing page now fits narrow mobile screens: the header uses two rows and the pairing card stays within the viewport.
 - The user manual and all supported UI translations were updated for the new controls.
 
 ### Downloads and verification
 
 - Portable ZIPs are provided for macOS Apple Silicon and Intel, and Windows x64 and Arm64. Compare each ZIP with `SHA256SUMS.txt` in this release.
-- All 21 automated tests passed, including the tagged-release lookup and portable bundle checks for same-version reinstall. The macOS bundles passed code-signature and ZIP checks, and both Windows archives passed ZIP checks. The previous macOS Electron smoke test covered playback, audio effects, tone selection, AI controls, LAN browser playback, and settings. The current test environment did not enter macOS fullscreen; the replaced binaries have not yet been exercised on Windows.
+- All 21 automated tests passed, including the tagged-release lookup and portable bundle checks for same-version reinstall. The LAN pairing page was rendered in Japanese and English at a 414 CSS-pixel viewport without horizontal overflow. The macOS bundles passed code-signature and ZIP checks, and both Windows archives passed ZIP checks. The previous macOS Electron smoke test covered playback, audio effects, tone selection, AI controls, LAN browser playback, and settings. The current test environment did not enter macOS fullscreen; the replaced binaries have not yet been exercised on Windows.
 
 ### Notes
 
@@ -34,12 +35,13 @@
 - 「バージョン更新」に**同じバージョンを再インストール**する選択肢を追加しました。GitHub Releasesの該当タグから配布物を取得し、OS・CPUに合うZIPとSHA-256を確認してから既存の置き換え・再起動処理を使います。
 - LANブラウザのYouTube埋め込みに必要な参照元として、ページのオリジンだけを送るよう修正しました。APIとメディアの応答は参照元を送らない設定を維持します。LANメニューをボタンの近くに配置し、「開く」のフォーカス枠を一つにまとめ、設定の歯車を周囲のボタンに合わせて拡大しました。
 - macOS・Windowsのポータブル版で「同じバージョンを再インストール」が利用不可と誤表示される問題を修正しました。実際の配布アプリの配置を確認します。macOSのApp Translocation中は、アプリを移動して再起動する手順を表示します。「開く」の分割ボタンではホバー時の内側ボーダーをなくしました。
+- LANのペアリング画面を狭いスマートフォン幅に収めました。ヘッダーを2行にし、カードが画面外にはみ出さないようにしました。
 - 新しい操作に合わせてマニュアルと対応言語のUI翻訳を更新しました。
 
 ### 配布と検証
 
 - macOSのApple Silicon・Intel用、Windowsのx64・Arm64用ポータブルZIPを提供します。各ZIPはこのリリースの `SHA256SUMS.txt` と照合できます。
-- 同じ版の再インストール時に該当タグとポータブル版の配置を確認するテストを含め、自動テスト21件が通過しました。macOS版の署名とZIP、Windows版のZIPの整合性を確認しました。以前のmacOS上のElectron画面試験では再生、音声効果、トーン選択、AI操作、LANブラウザ再生、設定を確認しています。今回の試験環境ではmacOSの全画面に移行できず、差し替えたWindows版の実機動作も未検証です。
+- 同じ版の再インストール時に該当タグとポータブル版の配置を確認するテストを含め、自動テスト21件が通過しました。LANのペアリング画面を414 CSSピクセル幅で日本語・英語表示し、横方向にはみ出さないことを確認しました。macOS版の署名とZIP、Windows版のZIPの整合性を確認しました。以前のmacOS上のElectron画面試験では再生、音声効果、トーン選択、AI操作、LANブラウザ再生、設定を確認しています。今回の試験環境ではmacOSの全画面に移行できず、差し替えたWindows版の実機動作も未検証です。
 
 ### 補足
 
