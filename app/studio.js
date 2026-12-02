@@ -98,7 +98,7 @@ function cancelSceneSearch() {
   cancelAIJob(sceneAIJob);
 }
 
-function aiSettings(saved) {
+function aiSettings(saved,onConnected) {
   const available = config.aiProviders;
   const provider = element('select'), model = textInput(), executable = textInput(), secret = textInput('password');
   const profiles = Object.fromEntries(Object.keys(available).map(id => {
@@ -107,17 +107,24 @@ function aiSettings(saved) {
   }));
   provider.replaceChildren(...Object.entries(available).map(([id,item]) => option(item.label,id)));
   provider.value = Object.hasOwn(available,saved.ai?.provider || '') ? saved.ai.provider : 'ollama';
-  let shown = provider.value, flags = {}, storageUnavailable = false, testJob;
+  let shown = provider.value, flags = {}, discovery = {}, storageUnavailable = false, testJob;
   model.maxLength = 180;
   executable.maxLength = 4096;
   secret.maxLength = 2048;
   secret.autocomplete = 'new-password';
   const scope = element('p',null,'ai-scope');
   const keyStatus = element('p'), feedback = element('p');
+  const connection = element('p',null,'ai-connection');
+  connection.setAttribute('role','status');
   keyStatus.setAttribute('aria-live','polite');
   feedback.setAttribute('role','status');
   const keyRow = labelled(tr('APIキー','API key'),secret);
   const pathRow = labelled(tr('CLIのパス','CLI path'),executable);
+  const modelRow = labelled(tr('モデル','Model'),model);
+  const modelList = element('datalist');
+  modelList.id = 'ai-local-models';
+  model.setAttribute('list',modelList.id);
+  const advanced = optionGroup(tr('詳細設定','Advanced settings'),modelRow,pathRow);
   const actions = element('div',null,'row');
   const stash = () => { profiles[shown] = {model:model.value.trim(),executable:executable.value.trim()}; };
   const showKeyStatus = () => {
@@ -137,15 +144,23 @@ function aiSettings(saved) {
       storageUnavailable = false;
       flags[target] = Boolean(value.trim());
       showKeyStatus();
+      await refreshDiscovery();
     } catch (error) { if (shown === target) reportError(feedback,error); }
     finally { saveKey.disabled = forgetKey.disabled = false; }
   };
   const saveKey = button(tr('キーを保存','Save key'),() => { if (secret.value.trim()) updateKey(secret.value); });
   const forgetKey = button(tr('キーを削除','Remove key'),() => updateKey(''));
   const docs = button(tr('公式セットアップ','Official setup'),() => api.aiDocs(shown));
+  const refresh = button(tr('再検出','Detect again'),() => refreshDiscovery());
+  const copyLogin = button(tr('ログイン手順をコピー','Copy sign-in command'),async () => {
+    const command = {codex:'codex login',claude:'claude',antigravity:'agy'}[shown];
+    if (!command) return;
+    await api.copyNotes(command);
+    feedback.textContent = tr('コマンドをコピーしました。ターミナルで実行してください。','Command copied. Run it in a terminal.');
+  });
   const stop = button(tr('中止','Stop'),() => cancelAIJob(testJob));
   stop.hidden = true;
-  const test = button(tr('接続テスト','Test connection'),async () => {
+  const test = button(tr('接続して使用','Connect and use'),async () => {
     stash();
     const target = shown, job = newAIJob();
     testJob = job;
@@ -155,13 +170,58 @@ function aiSettings(saved) {
     feedback.textContent = tr('テスト用の短いリクエストを送信中…','Sending a short test request…');
     try {
       await requestAI(job,'test',{}, {provider:target,...profiles[target]});
-      feedback.textContent = tr('接続を確認しました。','Connection verified.');
+      await onConnected({provider:target,profiles});
+      feedback.textContent = tr('接続しました。このAIを使用します。','Connected. This AI is now active.');
+      await refreshDiscovery();
     } catch (error) { reportError(feedback,error); }
-    finally { testJob = undefined; test.disabled = false; provider.disabled = false; stop.hidden = true; }
+    finally { testJob = undefined; provider.disabled = false; stop.hidden = true; renderStatus(); }
   });
-  actions.append(saveKey,forgetKey,docs,test,stop);
+  actions.append(saveKey,forgetKey,test,stop);
+  const guidance = element('p',null,'ai-guidance');
+  const setup = element('div',null,'row');
+  setup.append(refresh,docs,copyLogin);
+  const refreshDiscovery = async () => {
+    refresh.disabled = true;
+    connection.textContent = tr('接続先を確認中…','Checking available connections…');
+    try {
+      discovery = await api.aiDiscover();
+      const models = discovery.ollama?.models || [];
+      modelList.replaceChildren(...models.map(name => option(name,name)));
+      if (shown === 'ollama' && models.length && !models.includes(profiles.ollama.model)) {
+        profiles.ollama.model = models[0]; model.value = models[0];
+      }
+      renderStatus();
+    } catch (error) { reportError(connection,error); }
+    finally { refresh.disabled = false; }
+  };
+  const renderStatus = () => {
+    const state = discovery[shown]?.state;
+    const labels = {
+      ready:tr('利用できます','Ready to use'),
+      installed:tr('CLIを検出しました。接続して確認してください','CLI found. Connect to verify'),
+      key:tr('APIキーを保存してください','Save an API key'),
+      storage:aiError('storage'),
+      service:tr('Ollamaを起動してください','Start Ollama'),
+      models:tr('Ollamaでモデルをダウンロードしてください','Download a model in Ollama'),
+      binary:tr('公式CLIをインストールしてください','Install the official CLI'),
+      auth:tr('公式CLIでログインしてください','Sign in with the official CLI')
+    };
+    connection.textContent = state ? labels[state] : tr('「再検出」で接続先を確認できます','Detect available connections');
+    connection.dataset.state = state || 'unknown';
+    const item = available[shown];
+    test.disabled = Boolean(testJob) || (!['ready','installed'].includes(state) &&
+      !(item.kind === 'cli' && /^(?:\/|[A-Za-z]:[\\/])/.test(executable.value.trim())));
+    copyLogin.hidden = item.kind !== 'cli' || !['auth','installed'].includes(state);
+    guidance.textContent = item.kind === 'local' ?
+      (state === 'models' ? tr('Ollamaでモデルを取得した後、再検出してください。','Get a model in Ollama, then detect again.') :
+        tr('ローカルモデルは自動で選択します。必要なら詳細設定で変更できます。','A local model is selected automatically. You can change it in Advanced settings.')) :
+      item.kind === 'cli' ? tr('公式CLIでのログインを使います。APIキーの入力は不要です。','Use the official CLI sign-in. No API key is needed.') :
+        tr('キーを保存してから「接続して使用」を押してください。APIの利用枠・料金が適用されます。','Save a key, then select Connect and use. API quotas and billing apply.');
+  };
   const render = () => {
     const {kind,defaultModel,binary} = available[shown];
+    if (shown === 'ollama' && discovery.ollama?.models?.length &&
+        !discovery.ollama.models.includes(profiles.ollama.model)) profiles.ollama.model = discovery.ollama.models[0];
     model.value = profiles[shown].model;
     model.placeholder = defaultModel || (kind === 'local' ? 'qwen3:4b' : tr('CLIの既定モデル','CLI default model'));
     executable.value = profiles[shown].executable;
@@ -169,16 +229,19 @@ function aiSettings(saved) {
     secret.value = '';
     keyRow.hidden = keyStatus.hidden = saveKey.hidden = forgetKey.hidden = kind !== 'api';
     pathRow.hidden = kind !== 'cli';
+    modelRow.hidden = false;
     if (kind === 'local') scope.textContent = tr('選曲の曲情報と場面検索の字幕テキストをこのPCのOllamaに渡します。','Track metadata and subtitle text go to Ollama on this computer.');
     else if (kind === 'cli') scope.textContent = tr('公式CLIで先に自分のアカウントにログインしてください。AI実行時に検索語、曲情報または字幕テキストが提供元に送信されます。','Sign in to your own account in the official CLI first. AI requests send your query and track metadata or subtitle text to the provider.');
     else scope.textContent = tr('検索語、曲情報または字幕テキストを選択したAPIに送信します。APIの利用枠・料金が適用されます。','Your query and track metadata or subtitle text go to this API. API quotas and billing apply.');
     feedback.textContent = '';
     showKeyStatus();
+    renderStatus();
   };
   provider.onchange = () => { stash(); shown = provider.value; render(); };
+  executable.oninput = renderStatus;
   render();
   const box = optionGroup(tr('AIプロバイダー','AI provider'),labelled(tr('接続方式','Connection'),provider),
-    labelled(tr('モデル','Model'),model),pathRow,keyRow,scope,keyStatus,actions,feedback);
+    connection,guidance,keyRow,keyStatus,actions,advanced,modelList,setup,scope,feedback);
   box.addEventListener('toggle',async () => {
     if (!box.open) return;
     try {
@@ -186,6 +249,7 @@ function aiSettings(saved) {
       flags = status.aiKeys || {};
       storageUnavailable = Boolean(status.storageUnavailable);
       showKeyStatus();
+      await refreshDiscovery();
     }
     catch (error) { reportError(feedback,error); }
   });
@@ -196,7 +260,7 @@ function aiSettings(saved) {
   };
 }
 
-async function openSettings() {
+async function openSettings(section = '') {
   const languagePicker = element('select'), theme = element('select');
   OnigiriLocale.languageOptions(languagePicker);
   theme.replaceChildren(...themeOrder.map(id => option(themeName(id),id)));
@@ -251,13 +315,19 @@ async function openSettings() {
     labelled(tr('ホストでの変換を許可','Allow host conversion'),convert),
     labelled('FFmpeg',paths.ffmpeg),labelled('ffprobe',paths.ffprobe),
     labelled('whisper-cli',paths.whisper),labelled(tr('Whisperモデル','Whisper model'),paths.whisperModel));
-  const ai = aiSettings(config);
+  const ai = aiSettings(config,async selected => {
+    state.integrations = {...state.integrations,ai:structuredClone(selected)};
+    await save(true);
+    showAIProvider();
+  });
   const google = optionGroup('YouTube',labelled('Data API key',key),labelled(tr('視聴地域','Viewing region'),paths.region),
     accounts,accountButtons,element('p',tr('検索語はYouTubeに送信されます。非公開リストを作成するときだけ曲の動画IDを送信します。','Search terms go to YouTube. Video IDs are sent when creating a private playlist.')));
   const check = button(tr('更新を確認','Check for updates'),() => checkUpdate(check,updateResult));
   const updateResult = element('p');
   const update = optionGroup(tr('バージョン更新','App updates'),element('p','Onigiri Player '+configVersion),check,updateResult);
-  const accepted = await modal(tr('設定','Settings'),labelled(tr('言語','Language'),languagePicker),labelled(tr('テーマ','Theme'),theme),utilities,ai.box,google,update);
+  const pending = modal(tr('設定','Settings'),labelled(tr('言語','Language'),languagePicker),labelled(tr('テーマ','Theme'),theme),utilities,ai.box,google,update);
+  if (section === 'ai') ai.box.open = true;
+  const accepted = await pending;
   key.value = '';
   ai.close();
   if (accepted) {

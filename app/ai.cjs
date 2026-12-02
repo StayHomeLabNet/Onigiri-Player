@@ -66,6 +66,49 @@ function keyFlags(credentials) {
     .map(provider => [provider,Boolean(credentials[credentialName(provider)])]));
 }
 
+async function discoverAI({configuration = () => ({}),readCredentials,fetcher = globalThis.fetch,
+  run = runFile,find = findExecutable} = {}) {
+  const profiles = configuration().ai?.profiles || {};
+  let credentials;
+  try { credentials = await readCredentials() || {}; }
+  catch { credentials = null; }
+  const result = {};
+  await Promise.all(Object.entries(providers).map(async ([id,provider]) => {
+    if (provider.kind === 'api') {
+      result[id] = {state:credentials === null ? 'storage' : credentials[credentialName(id)] ? 'ready' : 'key'};
+      return;
+    }
+    if (id === 'ollama') {
+      try {
+        const response = await fetcher('http://127.0.0.1:11434/api/tags',{
+          method:'GET',redirect:'error',signal:AbortSignal.timeout(2500)
+        });
+        if (!response.ok) throw Error('Ollama unavailable');
+        const body = await response.json();
+        const models = (Array.isArray(body.models) ? body.models : []).map(item => item?.name)
+          .filter(name => typeof name === 'string' && name.length <= 180 && !/-cloud(?::|$)|:cloud(?:-|$)|^cloud\//i.test(name)).slice(0,100);
+        result[id] = {state:models.length ? 'ready' : 'models',models};
+      } catch { result[id] = {state:'service'}; }
+      return;
+    }
+    let executable;
+    try { executable = await find(provider.binary,profiles[id]?.executable || ''); }
+    catch { result[id] = {state:'binary'}; return; }
+    if (id === 'antigravity') { result[id] = {state:'installed'}; return; }
+    try {
+      const signal = AbortSignal.timeout(5000);
+      const args = id === 'codex' ? ['login','-c','cli_auth_credentials_store="auto"',
+        '-c','forced_login_method="chatgpt"','status'] : ['auth','status'];
+      const {stdout,stderr} = await run(executable,args,{directory:os.tmpdir(),signal,timeout:5000});
+      const valid = id === 'codex' ? /logged in using chatgpt/i.test(stdout+'\n'+stderr) :
+        (() => { try { const value = JSON.parse(stdout); return value.loggedIn === true && value.authMethod === 'claude.ai'; }
+          catch { return false; } })();
+      result[id] = {state:valid ? 'ready' : 'auth'};
+    } catch { result[id] = {state:'auth'}; }
+  }));
+  return result;
+}
+
 function taskInput(task,raw) {
   raw ||= {};
   if (task === 'playlist') {
@@ -320,4 +363,4 @@ function createAI({configuration,readCredentials,fetcher = globalThis.fetch,run 
   };
 }
 
-module.exports = {providers,createAI,keyChanges,keyFlags,providerSettings,cliEnvironment};
+module.exports = {providers,createAI,discoverAI,keyChanges,keyFlags,providerSettings,cliEnvironment};

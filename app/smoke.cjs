@@ -196,7 +196,7 @@ module.exports = async ({window,settings,smokeInfo,browserUrl,sleepBlocked}) => 
   console.log('Desktop modes passed: music and lyrics, relaxation mixer, meditation, sleep timer and fullscreen');
   await js("document.querySelector('#settings').click()");
   await wait("document.getElementById('modal').open");
-  assert.equal(await js("document.querySelectorAll('#dialogFields details').length"),4);
+  assert.equal(await js("document.querySelectorAll('#dialogFields details').length"),5);
   assert.equal(await js("document.querySelectorAll('#dialogFields details')[1].querySelector('select').options.length"),7);
   assert.equal(await js("document.querySelector('#dialogFields select').options.length"),8);
   assert.deepEqual(await js("Array.from(document.querySelectorAll('#dialogFields > label')[1].querySelector('select').options,option=>option.value)"),
@@ -207,6 +207,13 @@ module.exports = async ({window,settings,smokeInfo,browserUrl,sleepBlocked}) => 
   assert.equal(await js("document.getElementById('settings').getAttribute('aria-label')"),'Paramètres');
   assert.deepEqual(await js("[document.documentElement.dataset.theme,$('themeName').textContent]"),['midnight','Minuit']);
   assert.ok(Menu.getApplicationMenu().items.some(item => item.label === 'Fichier'));
+  await js("document.querySelector('[data-tab=ai]').click(); $('aiConnection').click()");
+  await wait("$('modal').open && [...document.querySelectorAll('#dialogFields details')].some(item => item.open && item.querySelector('select')?.options.length === 7)");
+  assert.equal(await js("[...document.querySelectorAll('#dialogFields details')].some(item => [...item.querySelectorAll('button')].some(button => button.textContent === 'Connecter et utiliser'))"),true);
+  await js('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  await delay(80);
+  await capture(window,'desktop-ai-connection');
+  await js("$('modal').close('cancel')");
   await js("document.querySelector('[data-mode=advanced]').click()");
   await js("document.querySelector('[data-tab=audio]').click()");
   await js("const eq = document.querySelector('#desktopSound select'); eq.value='jazz'; eq.dispatchEvent(new Event('input'))");

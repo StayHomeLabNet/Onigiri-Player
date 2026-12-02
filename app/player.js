@@ -18,7 +18,7 @@ const subtitleSets = new Map();
 const art = new Map();
 const trackInfo = new Map();
 let gapless, gaplessSeek = 0, gaplessAttempt = 0;
-let sourceConversion, selectedAudio, configVersion = '0.9.1';
+let sourceConversion, selectedAudio, configVersion = '0.9.2';
 let state, config, current, generation = 0, sourceGeneration = 0, mini = false, fullScreen = false;
 let soundPanel, audio, audioPending, fadePromise, timer, session, segment = [], sleepFactor = 1, replayRate, activeLan;
 let saveTimeout, lastStatus = 0, lastPosition = 0, selectedTextTrack, draggedIndex;
@@ -934,7 +934,8 @@ function wire() {
     clearAB:() => { segment = []; gapless?.schedule(); status(''); },
     abShortcut:() => $(['pointA','pointB','clearAB'][segment.length]).click(),
     replay,subtitleText:() => exportCues(false),subtitleLrc:() => exportCues(true),
-    settings:openSettings,
+    settings:() => openSettings(),
+    aiConnection:() => openSettings('ai'),
     showLyrics:() => $('trackTools').showPopover({source:$('showLyrics')}),
     chooseSubtitle:() => { if (current) $('subtitle').click(); },
     chooseArtwork:() => { if (current) $('art').click(); },

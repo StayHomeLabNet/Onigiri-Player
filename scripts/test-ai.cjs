@@ -1,7 +1,30 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
-const {createAI,keyFlags,keyChanges,cliEnvironment} = require('../app/ai.cjs');
+const {createAI,discoverAI,keyFlags,keyChanges,cliEnvironment} = require('../app/ai.cjs');
+
+test('connection discovery reports actionable status without exposing credentials or CLI output', async () => {
+  const found = [];
+  const status = await discoverAI({
+    configuration:() => ({ai:{profiles:{}}}),
+    readCredentials:async () => ({'ai:openai':'secret-value'}),
+    fetcher:async url => {
+      assert.equal(url,'http://127.0.0.1:11434/api/tags');
+      return response({models:[{name:'qwen3:4b'},{name:'cloud:cloud'}]});
+    },
+    find:async binary => { found.push(binary); return '/usr/local/bin/'+binary; },
+    run:async (_file,args) => ({stdout:args[0] === 'login' ? 'Logged in using ChatGPT' :
+      '{"loggedIn":false,"authMethod":"api_key"}',stderr:'token secret-value'})
+  });
+  assert.deepEqual(found.sort(),['agy','claude','codex']);
+  assert.deepEqual(status.ollama,{state:'ready',models:['qwen3:4b']});
+  assert.equal(status.codex.state,'ready');
+  assert.equal(status.claude.state,'auth');
+  assert.equal(status.antigravity.state,'installed');
+  assert.equal(status.openai.state,'ready');
+  assert.equal(status.anthropic.state,'key');
+  assert.doesNotMatch(JSON.stringify(status),/secret-value|api_key/);
+});
 
 const call = (options,task = 'test',input = {}) =>
   createAI({configuration:() => ({}),readCredentials:async () => ({}),...options}).generate('test-request',task,input);

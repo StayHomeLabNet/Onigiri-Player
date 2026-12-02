@@ -2,9 +2,9 @@
 
 Onigiri Playerは、動画と音楽の再生、字幕・文字起こしを使った場面検索、LAN内のブラウザ再生をまとめたデスクトップアプリです。日本語、英語、中国語（簡体字・繁体字）、韓国語、スペイン語、フランス語、ドイツ語のUIを備えています。
 
-[最新版のダウンロード](https://github.com/StayHomeLabNet/Onigiri-Player/releases/latest) · [ユーザーマニュアル](docs/MANUAL.md) · [リリースノート](docs/RELEASE-NOTES-v0.9.1.md)
+[最新版のダウンロード](https://github.com/StayHomeLabNet/Onigiri-Player/releases/latest) · [ユーザーマニュアル](docs/MANUAL.md) · [リリースノート](docs/RELEASE-NOTES-v0.9.2.md)
 
-v0.9.1ではメイン画面を再設計し、AI接続切り替え、10バンドEQ、8言語UI、4種類のテーマを追加しました。配布物の検証状況はリリースノートを参照してください。
+v0.9.2ではAI接続を簡素化し、CLI・Ollama・保存済みAPIキーの検出、Ollamaモデルの自動選択、接続テストとAI選択の一括操作を追加しました。配布物の検証状況はリリースノートを参照してください。
 
 ## 対応する配布物
 

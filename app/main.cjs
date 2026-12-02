@@ -178,6 +178,7 @@ app.whenReady().then(async () => {
   });
   handle('cancelTranscript', () => transcript?.abort());
   handle('integrationStatus',integrationStatus);
+  handle('aiDiscover',() => aiSupport.discoverAI({configuration:config,readCredentials}));
   handle('youtubeKey',async value => {
     if (typeof value !== 'string' || !/^[\w-]{0,200}$/.test(value.trim())) return {ok:false,code:'invalidKey'};
     try { await writeCredentials({key:value.trim() || undefined}); return {ok:true}; }

@@ -195,6 +195,9 @@ dialog h2 {font-size:1.35rem;margin-bottom:1rem}
 .sound-effects output {color:var(--muted);font-size:.82rem;min-width:3rem;text-align:right}
 .ai-provider-label {display:block;color:var(--muted);margin:.35rem 0}
 .ai-scope {max-width:55ch}
+.ai-connection {border:1px solid var(--line);border-radius:9px;background:var(--raised);padding:.48rem .7rem!important;color:var(--ink)!important;font-weight:650}
+.ai-connection[data-state=ready] {border-color:var(--accent);color:var(--accent)!important}
+.ai-guidance {max-width:60ch}
 @media(max-width:520px) {
   .sound-rack {padding:.64rem}
   .sound-band input[type=range] {height:70px}
