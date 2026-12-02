@@ -52,9 +52,9 @@ test('model picker loads live API and local catalogs without sending keys to the
   const agy = await listAIModels('antigravity',{
     configuration:() => ({ai:{profiles:{antigravity:{executable:'/custom/agy'}}}}),
     find:async (binary,override) => { assert.equal(binary,'agy'); assert.equal(override,'/custom/agy'); return override; },
-    run:async (_exe,args) => { assert.deepEqual(args,['models']); return {stdout:'gemini-4-hydrogen-medium    Gemini 4 Hydrogen\n',stderr:''}; }
+    run:async (_exe,args) => { assert.deepEqual(args,['models']); return {stdout:'gemini-4-hydrogen-medium\tGemini 4 Hydrogen\nclaude-sonnet-5-5-medium    Claude Sonnet\n',stderr:''}; }
   });
-  assert.deepEqual(agy,{models:['gemini-4-hydrogen-medium'],source:'live'});
+  assert.deepEqual(agy,{models:['gemini-4-hydrogen-medium','claude-sonnet-5-5-medium'],source:'live'});
   assert.deepEqual(await listAIModels('claude'),{models:['sonnet','opus','haiku'],source:'suggested'});
   assert.deepEqual(await listAIModels('openai',{readCredentials:async () => ({})}),
     {models:[],source:'unavailable',code:'key'});

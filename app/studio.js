@@ -210,9 +210,17 @@ function aiSettings(saved,onConnected) {
       const result = await api.aiModels(target,executable.value.trim());
       catalogs[target] = result;
       if (request !== modelRequest || target !== shown) return;
-      if (target === 'ollama' && result.models.length && !result.models.includes(profiles[target].model))
+      const customSelected = modelSelect.value === '__custom__';
+      const customValue = model.value;
+      stash();
+      if (target === 'ollama' && !customSelected && result.models.length && !result.models.includes(profiles[target].model))
         profiles[target].model = result.models[0];
       renderModelChoices();
+      if (customSelected) {
+        modelSelect.value = '__custom__';
+        model.value = customValue;
+        customRow.hidden = false;
+      }
     } catch (error) {
       if (request === modelRequest && target === shown) { catalogs[target] = {models:[],source:'unavailable'}; renderModelChoices(); }
     } finally { if (request === modelRequest) refreshModels.disabled = false; }
@@ -267,7 +275,8 @@ function aiSettings(saved,onConnected) {
     renderStatus();
   };
   provider.onchange = () => { stash(); shown = provider.value; render(); if (box.open) refreshModelOptions(); };
-  modelSelect.onchange = () => { customRow.hidden = modelSelect.value !== '__custom__'; if (!customRow.hidden) model.focus(); };
+  modelSelect.onchange = () => { customRow.hidden = modelSelect.value !== '__custom__'; stash(); if (!customRow.hidden) model.focus(); };
+  model.oninput = stash;
   executable.oninput = renderStatus;
   render();
   const box = optionGroup(tr('AIプロバイダー','AI provider'),labelled(tr('接続方式','Connection'),provider),

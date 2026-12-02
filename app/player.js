@@ -1090,7 +1090,7 @@ function wire() {
     if (!event.dataTransfer.files.length) return;
     event.preventDefault();
     try {
-      const entries = await api.drop(event.dataTransfer.files);
+      const entries = await api.drop();
       if (entries.length) enqueue(entries,entries.length === 1);
       else status(tr('対応するメディアファイルがありません。','No supported media files.'));
     } catch (error) { status(error.message); }

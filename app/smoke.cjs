@@ -214,8 +214,20 @@ module.exports = async ({window,settings,smokeInfo,browserUrl,sleepBlocked}) => 
   await wait("$('modal').open && [...document.querySelectorAll('#dialogFields details')].some(item => item.open && item.querySelector('select')?.options.length === 7)");
   assert.equal(await js("[...document.querySelectorAll('#dialogFields details')].some(item => [...item.querySelectorAll('button')].some(button => button.textContent === 'Connecter et utiliser'))"),true);
   await wait("!document.querySelector('.ai-model-picker button').disabled && document.querySelector('.ai-model-picker select').options.length >= 2");
+  await js("(() => { const select = [...document.querySelectorAll('#dialogFields details select')].find(item => item.options.length === 7); select.value = 'claude'; select.dispatchEvent(new Event('change')); })()");
+  await wait("document.querySelector('.ai-model-picker select').options.length >= 5");
+  await js("(() => { const select = [...document.querySelectorAll('#dialogFields details select')].find(item => item.options.length === 7); select.value = 'ollama'; select.dispatchEvent(new Event('change')); })()");
+  if (process.env.ONIGIRI_SMOKE_CODEX_MODELS === '1') {
+    await js("(() => { const select = [...document.querySelectorAll('#dialogFields details select')].find(item => item.options.length === 7); select.value = 'codex'; select.dispatchEvent(new Event('change')); })()");
+    await wait("document.querySelector('.ai-model-picker select').options.length > 2");
+    await js("(() => { const select = [...document.querySelectorAll('#dialogFields details select')].find(item => item.options.length === 7); select.value = 'antigravity'; select.dispatchEvent(new Event('change')); })()");
+    await wait("document.querySelector('.ai-model-picker select').options.length > 2");
+    await js("(() => { const select = [...document.querySelectorAll('#dialogFields details select')].find(item => item.options.length === 7); select.value = 'ollama'; select.dispatchEvent(new Event('change')); })()");
+  }
   assert.equal(await js("document.querySelector('.ai-model-picker select').querySelector('option[value=__custom__]') !== null"),true);
   await js("(() => { const selection = document.querySelector('.ai-model-picker select'); selection.value='__custom__'; selection.dispatchEvent(new Event('change')); })()");
+  await wait("!document.querySelector('.ai-model-picker button').disabled");
+  assert.equal(await js("document.querySelector('.ai-model-picker select').value"),'__custom__');
   assert.equal(await js("!document.querySelector('.ai-model-picker').nextElementSibling.nextElementSibling.hidden"),true);
   await js("(() => { const selection = document.querySelector('.ai-model-picker select'); selection.value=''; selection.dispatchEvent(new Event('change')); })()");
   await js('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
@@ -324,6 +336,26 @@ module.exports = async ({window,settings,smokeInfo,browserUrl,sleepBlocked}) => 
   window.webContents.reload();
   await reloaded;
   await wait("document.documentElement.dataset.theme === 'light' && $('themeName').textContent === 'ライト'");
+  if (process.env.ONIGIRI_SMOKE_DROP_FILE) {
+    const file = process.env.ONIGIRI_SMOKE_DROP_FILE;
+    await js(`(() => { const input = document.createElement('input'); input.type = 'file'; input.id = 'smokeDropInput'; document.body.append(input); })()`);
+    const debuggerApi = window.webContents.debugger;
+    debuggerApi.attach('1.3');
+    try {
+      const {root} = await debuggerApi.sendCommand('DOM.getDocument');
+      const {nodeId} = await debuggerApi.sendCommand('DOM.querySelector',{nodeId:root.nodeId,selector:'#smokeDropInput'});
+      await debuggerApi.sendCommand('DOM.setFileInputFiles',{nodeId,files:[file]});
+      const before = await js('state.queue.length');
+      await js(`(() => {
+        const transfer = new DataTransfer();
+        transfer.items.add(document.getElementById('smokeDropInput').files[0]);
+        document.getElementById('stage').dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer}));
+      })()`);
+      await wait(`state.queue.length === ${before+1}`);
+      assert.equal(await js(`items.get(state.queue.at(-1))?.name`),path.basename(file));
+      console.log('Desktop MP4 drop passed: native file path reaches the media queue');
+    } finally { debuggerApi.detach(); }
+  }
   console.log('Desktop themes passed: Editor cycle, 12 px labels, settings and locale sync, narrow layout and saved theme after reload');
   console.log('Onigiri smoke passed: desktop modes, mixer, lyrics, timer, fullscreen, queue, seek, secure browser connection and 390px browser DSP');
 };

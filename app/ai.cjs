@@ -133,7 +133,7 @@ async function listAIModels(provider,{configuration = () => ({}),overrideExecuta
       const executable = await find('agy',overrideExecutable || configuration().ai?.profiles?.antigravity?.executable || '');
       const {stdout} = await run(executable,['models'],{directory:os.tmpdir(),signal:AbortSignal.timeout(10000),timeout:10000});
       const models = modelNames(stdout.replace(/\x1b\[[0-9;]*m/g,'').split(/\r?\n/)
-        .map(line => /^\s*([a-z\d][a-z\d._-]{1,179})\s{2,}\S/i.exec(line)?.[1]).filter(Boolean));
+        .map(line => /^\s*([a-z\d][a-z\d._-]{1,179})[\t ]+\S/i.exec(line)?.[1]).filter(Boolean));
       return {models,source:models.length ? 'live' : 'unavailable'};
     } catch { return {models:[],source:'unavailable'}; }
   }
