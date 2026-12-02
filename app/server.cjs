@@ -142,7 +142,7 @@ async function startServer({address, files, shared, state, control, converter, c
       // YouTube embeds need an origin Referer; other routes keep the no-referrer policy.
       if (file === 'browser.html') res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
       const mime = file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html';
-      res.writeHead(200, {'Content-Type':`${mime}; charset=utf-8`});
+      res.writeHead(200, {'Content-Type':`${mime}; charset=utf-8`,'Cache-Control':'no-store'});
       return res.end(req.method === 'HEAD' ? undefined : await fs.promises.readFile(path.join(__dirname,file)).catch(() => ''));
     }
     if (local && /^\/youtube\/[\w-]{11}$/.test(url.pathname)) {

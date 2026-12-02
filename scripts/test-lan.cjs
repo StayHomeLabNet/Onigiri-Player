@@ -97,6 +97,9 @@ test('LAN pairing, sharing, host permissions, and revocation', {skip:!ip}, async
   assert.equal(pairing.status,200);
   const cookie = pairing.headers.get('set-cookie').split(';')[0];
   const headers = {Cookie:cookie};
+  const cssResponse = await get('/style.css');
+  assert.equal(cssResponse.status,200);
+  assert.equal(cssResponse.headers.get('cache-control'),'no-store');
   assert.deepEqual(await (await get('/library',headers)).json(),[{id:'file',name:'fixture'}]);
   assert.equal((await get('/media/private',headers)).status,404);
   assert.equal((await get('/desktop/file?key='+server.desktopKey,headers)).status,404);

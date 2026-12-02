@@ -67,9 +67,9 @@ aside {background:var(--panel);border-left:1px solid var(--line);padding-inline:
 .stage:fullscreen {height:100%;border:0;border-radius:0}
 .stage.is-playing-video {background:#030605}
 .stage.is-playing-video::after {display:none}
-#placeholder,#empty {position:relative;text-align:center;padding:1.5rem;color:#f1f6e8;pointer-events:none}
+#placeholder,#empty {position:relative;text-align:center;padding:1.5rem;max-width:100%;min-width:0;color:#f1f6e8;pointer-events:none}
 #placeholder p,#empty p {margin-top:.65rem;color:#cbddce}
-#stageTitle,#emptyTitle {overflow-wrap:anywhere;max-width:39ch}
+#stageTitle,#emptyTitle {overflow-wrap:anywhere;max-width:min(39ch,100%)}
 .disc {display:inline-grid;place-items:center;width:104px;height:104px;margin:0 0 1.1rem;border-radius:50%;background:#182d24;border:1px solid #66826b;box-shadow:0 0 0 11px #a6c69d13,0 14px 25px #0d211d75}
 #caption,#breath {position:absolute;background:#080b08df;color:white;padding:.3rem .7rem;border-radius:6px;pointer-events:none;text-align:center;white-space:pre-line}
 #caption {bottom:8%;max-width:88%}
@@ -134,7 +134,7 @@ dialog h2 {font-size:1.35rem;margin-bottom:1rem}
 .mini .player-deck {border:1px solid var(--line);border-radius:13px;padding:.5rem .7rem}
 .mini .now {margin-bottom:.25rem}
 .simple aside,.mini #fullscreen {display:none}
-.browser-app {width:100%;max-width:100%;overflow-x:clip}
+html:has(.browser-app),.browser-app {width:100%;max-width:100%;overflow-x:clip}
 .browser-shell {width:100%;max-width:1100px;min-width:0;margin:auto;padding-top:1.25rem}
 .browser-tabs {width:max-content;max-width:100%;margin:0 0 1rem}
 .browser-grid {display:grid;grid-template-columns:minmax(0,1.8fr) minmax(220px,1fr);gap:1rem;align-items:start}
@@ -166,14 +166,15 @@ dialog h2 {font-size:1.35rem;margin-bottom:1rem}
 @media(max-width:700px) {
   .layout,.browser-grid {display:block}
   .browser-app main {padding-inline:clamp(.6rem,4vw,1rem)}
-  .browser-app #content,.browser-app .player-card,.browser-app .browser-library,.browser-app .browser-transport {width:100%;min-width:0;max-width:100%}
+  .browser-app #content,.browser-app .player-card,.browser-app .browser-library,.browser-app .browser-transport,.browser-app .host-card {width:100%;min-width:0;max-width:100%}
   .browser-app .browser-tabs {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);width:100%}
   .browser-app .browser-tabs button {min-width:0;white-space:normal;overflow-wrap:anywhere}
-  .browser-app .browser-transport>.row {display:grid;grid-template-columns:auto auto minmax(0,1fr);align-items:center}
-  .browser-app .browser-transport>.row label {min-width:0;display:flex;align-items:center;gap:.35rem}
+  .browser-app .browser-transport>.row {display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
+  .browser-app .browser-transport>.row label {min-width:0;max-width:100%;display:inline-flex;align-items:center;gap:.35rem}
   .browser-app .browser-transport>.row select {min-width:0;max-width:100%}
   .browser-app .browser-library .section-heading>* {min-width:0}
-  .browser-app .browser-library .item-name {width:100%;word-break:break-word}
+  .browser-app .browser-library .items li {min-width:0;max-width:100%}
+  .browser-app .browser-library .item-name {width:100%;overflow-wrap:anywhere;word-break:break-word}
   .browser-grid .browser-library {margin-top:1rem}
   .browser-app .bar {display:grid;grid-template-columns:minmax(0,1fr);gap:.55rem}
   .browser-app .bar .brand,.browser-app .bar .actions {min-width:0}
@@ -228,7 +229,8 @@ dialog h2 {font-size:1.35rem;margin-bottom:1rem}
 .ai-model-help {margin:.15rem 0 .55rem!important}
 @media(max-width:520px) {
   .sound-rack {padding:.64rem}
+  .sound-band {overflow:hidden}
   .sound-band input[type=range] {height:70px}
-  .sound-band output,.sound-band>span {font-size:.69rem}
+  .sound-band output,.sound-band>span {font-size:clamp(.58rem,2.2vw,.69rem)}
   .sound-effects {grid-template-columns:repeat(2,minmax(0,1fr))}
 }

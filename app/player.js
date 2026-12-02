@@ -925,7 +925,32 @@ function qrImage(text) {
   return canvas;
 }
 async function sharing() {
-  const networks = await api.interfaces();
+  const [networks,liveFiles] = await Promise.all([api.interfaces(),api.files()]);
+  const liveIds = new Set(liveFiles.map(item => item.id));
+  const activeIds = new Set([...state.queue,...state.lists.flatMap(list => list.ids),...(current ? [current.id] : [])]);
+  let libraryChanged = false;
+  for (const item of liveFiles) items.set(item.id,item);
+  for (const [id,item] of [...items]) {
+    if (!item.youtube && !item.url && !liveIds.has(id)) {
+      items.delete(id);
+      libraryChanged = true;
+    } else if (item.youtube && !activeIds.has(id)) {
+      items.delete(id);
+      if (state.external?.[id]) {
+        const external = {...state.external};
+        delete external[id];
+        state.external = external;
+        libraryChanged = true;
+      }
+    }
+  }
+  const nextShared = config.shared.filter(id => items.has(id));
+  if (nextShared.length !== config.shared.length) {
+    config.shared = nextShared;
+    config.subtitleShares = config.subtitleShares.filter(id => nextShared.includes(id));
+    await api.share(config.shared,config.subtitleShares);
+  }
+  if (libraryChanged) { renderLists(); await save(true); }
   const network = document.createElement('select');
   network.replaceChildren(option(tr('オフ','Off'),''),...networks.map(address => option(address,address)));
   network.value = activeLan?.address || '';

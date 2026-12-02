@@ -72,6 +72,21 @@ function persist() {
   writes.catch(error => console.error('Could not save player data', error));
   return writes;
 }
+async function pruneMissingFiles() {
+  let changed = false;
+  for (const [id,item] of [...files]) {
+    if (item.path && !(await fs.stat(item.path).catch(() => null))?.isFile()) {
+      files.delete(id);
+      shared.delete(id);
+      changed = true;
+    }
+  }
+  if (changed) {
+    loopback?.refreshShares();
+    lan?.refreshShares();
+    await persist();
+  }
+}
 async function register(paths,importRoot) {
   const result = [];
   for (const file of paths) {
@@ -143,12 +158,14 @@ app.whenReady().then(async () => {
   } catch (error) {
     if (error.code !== 'ENOENT') console.error(error);
   }
+  await pruneMissingFiles();
   if (!locale.supported(options.language)) options.language = locale.detect([...app.getPreferredSystemLanguages(),app.getLocale()]);
   loopback = await start('127.0.0.1');
   const updater = createUpdater({app,progress:value => window?.webContents.send('updateProgress',value)});
   handle('updateCheck',mode => updater.check(mode === 'current' ? 'current' : 'latest'));
   handle('updateInstall',() => updater.install(() => writes));
   handle('initial', settings);
+  handle('files', async () => { await pruneMissingFiles(); return [...files.values()].map(publicItem); });
   handle('persist', value => {
     const previous = options.integrations?.convert;
     const language = options.language;
