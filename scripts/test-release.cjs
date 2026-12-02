@@ -1,6 +1,6 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {createUpdater,releaseAsset,newer} = require('../app/updater.cjs');
+const {createUpdater,releaseAsset,releaseBundle,newer} = require('../app/updater.cjs');
 const {releaseRepository,version} = require('../app/package.json');
 
 test('updater compares stable versions by numeric component', () => {
@@ -34,6 +34,27 @@ test('same-version reinstall checks the exact tagged release', async t => {
     return Response.json({tag_name:'v'+version,assets:[{name,state:'uploaded',size:100,
       digest:'sha256:'+'a'.repeat(64),browser_download_url:`https://github.com/${releaseRepository}/releases/download/v${version}/${name}`}]});
   });
-  const updater = createUpdater({app:{isPackaged:true},progress:() => {}});
-  assert.deepEqual(await updater.check('current'),{available:true,supported:true,version,size:100,reinstall:true});
+  const mac = '/Applications/Onigiri Player.app';
+  const windows = 'C:\\Apps\\Onigiri Player';
+  const app = process.platform === 'darwin' ? {
+    isPackaged:false,getPath:() => mac+'/Contents/MacOS/Electron',getAppPath:() => mac+'/Contents/Resources/app'
+  } : {
+    isPackaged:false,getPath:() => windows+'\\Onigiri Player.exe',getAppPath:() => windows+'\\resources\\app'
+  };
+  assert.equal(releaseBundle(app),true);
+  const updater = createUpdater({app,progress:() => {}});
+  assert.deepEqual(await updater.check('current'),{available:true,supported:true,version,size:100,reinstall:true,needsMove:false});
+});
+
+test('only the release bundle layout can use in-app updates', () => {
+  const mac = '/Applications/Onigiri Player.app';
+  assert.equal(releaseBundle({getPath:() => mac+'/Contents/MacOS/Electron',
+    getAppPath:() => mac+'/Contents/Resources/app'},'darwin'),true);
+  assert.equal(releaseBundle({getPath:() => mac+'/Contents/MacOS/Electron',
+    getAppPath:() => '/Users/ti/Repos/Onigiri Player/app'},'darwin'),false);
+  const windows = 'C:\\Apps\\Onigiri Player';
+  assert.equal(releaseBundle({getPath:() => windows+'\\Onigiri Player.exe',
+    getAppPath:() => windows+'\\resources\\app'},'win32'),true);
+  assert.equal(releaseBundle({getPath:() => windows+'\\electron.exe',
+    getAppPath:() => windows+'\\resources\\app'},'win32'),false);
 });

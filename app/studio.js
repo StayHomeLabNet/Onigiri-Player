@@ -43,6 +43,11 @@ async function checkUpdate(controls, result, mode = 'latest') {
         tr('このバージョンの再インストール用ファイルが見つかりませんでした。','No reinstall archive was found for this version.');
       return;
     }
+    if (update.needsMove) {
+      result.textContent = tr('アプリを「アプリケーション」フォルダなどへ移動して再起動し、もう一度お試しください。',
+        'Move the app to Applications or another writable folder, restart it, then try again.');
+      return;
+    }
     const install = button(update.reinstall ? tr('再インストールして再起動','Reinstall and restart') : tr('更新して再起動','Update and restart'),async () => {
       install.disabled = true;
       const unsubscribe = api.onUpdateProgress(percent => {

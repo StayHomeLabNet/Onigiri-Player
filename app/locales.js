@@ -9,6 +9,7 @@ const OnigiriLocale = (() => {
   // Each entry follows the language order above. English doubles as a readable
   // key, with the Japanese text kept alongside its UI call site.
   const messages = Object.freeze({
+    "Move the app to Applications or another writable folder, restart it, then try again.": ["请将应用移至“应用程序”或其他可写文件夹，重启后重试。", "請將應用程式移至「應用程式」或其他可寫入資料夾，重新啟動後再試。", "앱을 응용 프로그램 또는 쓰기 가능한 폴더로 옮기고 다시 시작한 뒤 재시도하세요.", "Mueve la aplicación a Aplicaciones u otra carpeta con permisos de escritura, reiníciala y vuelve a intentarlo.", "Déplacez l’application dans Applications ou un autre dossier accessible en écriture, redémarrez-la et réessayez.", "App in Programme oder einen anderen beschreibbaren Ordner verschieben, neu starten und erneut versuchen."],
     "Reinstall this version": ["重新安装此版本", "重新安裝此版本", "이 버전 다시 설치", "Reinstalar esta versión", "Réinstaller cette version", "Diese Version neu installieren"],
     "Reinstall and restart": ["重新安装并重启", "重新安裝並重新啟動", "다시 설치하고 재시작", "Reinstalar y reiniciar", "Réinstaller et redémarrer", "Neu installieren und neu starten"],
     "No reinstall archive was found for this version.": ["未找到此版本的重新安装文件。", "找不到此版本的重新安裝檔案。", "이 버전의 재설치 파일을 찾을 수 없습니다.", "No se encontró el archivo de reinstalación de esta versión.", "Aucune archive de réinstallation trouvée pour cette version.", "Für diese Version wurde kein Archiv zur Neuinstallation gefunden."],

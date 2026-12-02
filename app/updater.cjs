@@ -17,6 +17,18 @@ function newer(next,current) {
   const i = x.findIndex((part,index) => part !== y[index]);
   return i >= 0 && x[i] > y[i];
 }
+function releaseBundle(app,platform = process.platform) {
+  if (!['darwin','win32'].includes(platform)) return false;
+  const paths = platform === 'win32' ? path.win32 : path.posix;
+  const executable = app.getPath('exe');
+  const target = platform === 'win32' ? paths.dirname(executable) : paths.resolve(executable,'../../..');
+  const expected = platform === 'win32' ? 'Onigiri Player' : 'Onigiri Player.app';
+  const appPath = paths.join(target,platform === 'win32' ? 'resources' : 'Contents/Resources','app');
+  const equal = (a,b) => platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+  return paths.basename(target) === expected &&
+    (platform !== 'win32' || paths.basename(executable) === 'Onigiri Player.exe') &&
+    equal(paths.normalize(app.getAppPath()),paths.normalize(appPath));
+}
 function releaseAsset(release, {platform = process.platform,arch = process.arch,current = version,allowCurrent = false} = {}) {
   const target = {darwin:'macOS',win32:'Windows'}[platform];
   if (!target || !['arm64','x64'].includes(arch) || release.draft || release.prerelease ||
@@ -72,11 +84,12 @@ function createUpdater({app,progress}) {
   let asset, pending;
   return {
     async check(mode = 'latest') {
-      if (!app.isPackaged || !['darwin','win32'].includes(process.platform)) return {available:false,supported:false};
+      if (!releaseBundle(app)) return {available:false,supported:false};
       if (!['latest','current'].includes(mode)) throw Error('Invalid update mode.');
       asset = undefined;
       asset = await getRelease(mode);
-      return asset ? {available:true,supported:true,version:asset.version,size:asset.size,reinstall:mode === 'current'} :
+      return asset ? {available:true,supported:true,version:asset.version,size:asset.size,reinstall:mode === 'current',
+        needsMove:process.platform === 'darwin' && app.getPath('exe').includes('/AppTranslocation/')} :
         {available:false,supported:true,reinstall:mode === 'current'};
     },
     async install(beforeQuit) {
@@ -90,7 +103,7 @@ function createUpdater({app,progress}) {
       const expected = windows ? 'Onigiri Player' : 'Onigiri Player.app';
       let directory;
       try {
-        if (path.basename(target) !== expected || (windows && path.basename(exe) !== 'Onigiri Player.exe') ||
+        if (!releaseBundle(app) || path.basename(target) !== expected || (windows && path.basename(exe) !== 'Onigiri Player.exe') ||
             (!windows && target.includes('/AppTranslocation/'))) {
           throw Error('Move the extracted Onigiri Player application folder to a writable location and try again.');
         }
@@ -125,4 +138,4 @@ function createUpdater({app,progress}) {
     }
   };
 }
-module.exports = {createUpdater,releaseAsset,newer,downloadUpdate};
+module.exports = {createUpdater,releaseAsset,releaseBundle,newer,downloadUpdate};

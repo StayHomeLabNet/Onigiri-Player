@@ -54,7 +54,7 @@
 .open-menu {display:flex; position:relative}
 .open-menu:focus-within {outline:2px solid var(--accent); outline-offset:2px; border-radius:8px}
 .open-menu :is(#open,summary):focus-visible {outline:none}
-.open-menu #open {border-radius:7px 0 0 7px}
+.open-menu #open {border-right:0; border-radius:7px 0 0 7px}
 .open-menu summary {border-left:0!important; border-radius:0 7px 7px 0!important; list-style:none}
 .open-menu summary::-webkit-details-marker {display:none}
 .desktop-player .segmented {
