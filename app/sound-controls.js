@@ -13,6 +13,10 @@ function mountSoundControls(root,initial,{translate,onChange}) {
   enabled.type = 'checkbox';
   const enableLabel = create('label','sound-enable');
   enableLabel.append(enabled,enableText);
+  const direct = create('input'), directText = create('span');
+  direct.type = 'checkbox';
+  const directLabel = create('label','sound-enable');
+  directLabel.append(direct,directText);
   const options = Object.entries({...sound.presets,custom:{ja:'カスタム',en:'Custom'}})
     .map(([key,item]) => {
       const option = create('option');
@@ -24,7 +28,7 @@ function mountSoundControls(root,initial,{translate,onChange}) {
   const caption = create('span');
   const modeLabel = create('label');
   modeLabel.append(caption,mode);
-  controls.append(modeLabel,enableLabel);
+  controls.append(modeLabel,enableLabel,directLabel);
   const bands = create('div','sound-bands');
   const format = (value,unit = '') => (value > 0 ? '+' : '')+Number(value)+unit;
   const bandInputs = sound.frequencies.map((hz,index) => {
@@ -48,7 +52,9 @@ function mountSoundControls(root,initial,{translate,onChange}) {
     ['highCut','ハイカット','High cut',[[0,'オフ','Off'],... [16000,12000,10000,8000,6000,4000].map(hz => [hz,hz+' Hz',hz+' Hz'])]],
     ['compressor','コンプレッサー','Compressor',[0,100,1]],
     ['reverb','残響','Reverb',[0,50,1]],
-    ['width','ステレオ幅','Stereo width',[0,150,1]]
+    ['width','ステレオ幅','Stereo width',[0,150,1]],
+    ['exciter','高域補完','High-freq exciter',[0,100,1]],
+    ['crossfeed','クロスフィード','Crossfeed',[0,100,1]]
   ].map(([key,jp,en,values]) => {
     const wrapper = create('label'), title = create('span'), output = create('output');
     const choices = Array.isArray(values[0]), input = create(choices ? 'select' : 'input');
@@ -72,12 +78,14 @@ function mountSoundControls(root,initial,{translate,onChange}) {
   root.replaceChildren(controls,bands,effectsHeading,accents);
   const translations = [
     ...options,() => { caption.textContent = translate('10バンドEQ','10-band EQ')+' · dB'; },label(enableText,'EQ・エフェクトを有効にする','Enable EQ and effects'),
+    label(directText,'ピュアダイレクト','Pure Direct'),
     label(effectsHeading,'エフェクト・フィルター','Effects and filters'),...controlsWithUnits.flatMap(control => control.translate)
   ];
   function render() {
     mode.value = current.mode;
     enabled.checked = current.enabled;
-    root.classList.toggle('sound-bypassed',!current.enabled);
+    direct.checked = Boolean(current.pureDirect);
+    root.classList.toggle('sound-bypassed',!current.enabled || Boolean(current.pureDirect));
     const activeBands = sound.bandValues(current);
     bandInputs.forEach(({input,amount},index) => {
       input.value = activeBands[index];
@@ -99,6 +107,7 @@ function mountSoundControls(root,initial,{translate,onChange}) {
   }
   mode.oninput = () => update({mode:mode.value});
   enabled.oninput = () => update({enabled:enabled.checked});
+  direct.oninput = () => update({pureDirect:direct.checked});
   const relabel = () => translations.forEach(translate => translate());
   relabel();
   render();

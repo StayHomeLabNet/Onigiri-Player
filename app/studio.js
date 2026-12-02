@@ -338,6 +338,8 @@ async function openSettings(section = '') {
   paths.region.maxLength = 2;
   const convert = textInput('checkbox');
   convert.checked = Boolean(config.convert);
+  const losslessConvert = textInput('checkbox');
+  losslessConvert.checked = Boolean(config.losslessConvert);
   const key = textInput('password');
   key.autocomplete = 'new-password';
   key.maxLength = 200;
@@ -381,6 +383,7 @@ async function openSettings(section = '') {
   refresh().catch(error => reportError(accounts,error));
   const utilities = optionGroup(tr('メディアツール','Media tools'),
     labelled(tr('ホストでの変換を許可','Allow host conversion'),convert),
+    labelled(tr('ロスレス変換（FLAC）を優先','Prefer lossless conversion (FLAC)'),losslessConvert),
     labelled('FFmpeg',paths.ffmpeg),labelled('ffprobe',paths.ffprobe),
     labelled('whisper-cli',paths.whisper),labelled(tr('Whisperモデル','Whisper model'),paths.whisperModel));
   const ai = aiSettings(config,async selected => {
@@ -408,7 +411,54 @@ async function openSettings(section = '') {
   updateActions.append(check,reinstall);
   const updateResult = element('p');
   const update = optionGroup(tr('バージョン更新','App updates'),element('p','Onigiri Player '+configVersion),updateActions,updateResult);
-  const pending = modal(tr('設定','Settings'),labelled(tr('言語','Language'),languagePicker),labelled(tr('テーマ','Theme'),theme),utilities,ai.box,google,update);
+  const resetResult = element('p');
+  const clearHistoryBtn = button(tr('再生履歴を削除','Clear playback history'),async () => {
+    state.history = [];
+    state.positions = {};
+    renderLists();
+    await save(true);
+    resetResult.textContent = tr('再生履歴を削除しました。','Playback history cleared.');
+  });
+  const resetSoundBtn = button(tr('音質・EQ設定を初期化','Reset sound settings'),async () => {
+    state.sound = OnigiriSound.settings();
+    soundPanel.replace(state.sound);
+    updateAudio();
+    await save(true);
+    resetResult.textContent = tr('音質・EQ設定を初期化しました。','Sound settings reset.');
+  });
+  const resetAppBtn = button(tr('再生・表示設定を初期化','Reset app settings'),async () => {
+    state.purpose = defaults.purpose;
+    state.complexity = defaults.complexity;
+    state.drawerOpen = defaults.drawerOpen;
+    state.theme = defaults.theme;
+    state.language = defaults.language;
+    state.sound = OnigiriSound.settings();
+    for (const id of fields) {
+      const el = $(id);
+      if (!el) continue;
+      if (el.type === 'checkbox') el.checked = el.defaultChecked;
+      else if (el.tagName === 'SELECT') {
+        const def = Array.from(el.options).findIndex(opt => opt.defaultSelected);
+        el.selectedIndex = def >= 0 ? def : 0;
+      } else el.value = el.defaultValue;
+    }
+    languagePicker.value = state.language;
+    theme.value = state.theme;
+    syncMixer();
+    soundPanel.replace(state.sound);
+    renderTheme();
+    renderMode();
+    updateAudio();
+    updateAmbience();
+    updateTone();
+    language();
+    await save(true);
+    resetResult.textContent = tr('再生・表示設定を初期化しました。','App settings reset.');
+  });
+  const resetActions = element('div',null,'row');
+  resetActions.append(clearHistoryBtn,resetSoundBtn,resetAppBtn);
+  const dataReset = optionGroup(tr('データと初期化','Data and reset'),resetActions,resetResult);
+  const pending = modal(tr('設定','Settings'),labelled(tr('言語','Language'),languagePicker),labelled(tr('テーマ','Theme'),theme),utilities,ai.box,google,dataReset,update);
   if (section === 'ai') ai.box.open = true;
   if (section === 'youtube') { google.open = true; key.focus(); }
   const accepted = await pending;
@@ -417,7 +467,7 @@ async function openSettings(section = '') {
   if (accepted) {
     state.language = languagePicker.value;
     state.theme = theme.value;
-    state.integrations = {...config,ai:ai.value(),...Object.fromEntries(Object.entries(paths).map(([key,input]) => [key,input.value.trim().slice(0,4096)])),convert:convert.checked};
+    state.integrations = {...config,ai:ai.value(),...Object.fromEntries(Object.entries(paths).map(([key,input]) => [key,input.value.trim().slice(0,4096)])),convert:convert.checked,losslessConvert:losslessConvert.checked};
     state.integrations.region = state.integrations.region.toUpperCase();
     await save(true);
     language();

@@ -19,11 +19,11 @@ const subtitleSets = new Map();
 const art = new Map();
 const trackInfo = new Map();
 let gapless, gaplessSeek = 0, gaplessAttempt = 0;
-let sourceConversion, selectedAudio, configVersion = '0.9.3';
+let sourceConversion, selectedAudio, configVersion = '0.9.4';
 let state, config, current, generation = 0, sourceGeneration = 0, mini = false, fullScreen = false;
 let soundPanel, audio, audioPending, fadePromise, timer, session, segment = [], sleepFactor = 1, replayRate, activeLan;
 let saveTimeout, lastStatus = 0, lastPosition = 0, selectedTextTrack, draggedIndex;
-let selectTarget, trackAnchor, tooltipTarget;
+let selectTarget, trackAnchor, tooltipTarget, tooltipTimer;
 const tr = (jp,en,parameters) => OnigiriLocale.translate(state?.language || defaults.language,en,jp,parameters);
 const clock = seconds => Number.isFinite(seconds) ? Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2,'0') : '0:00';
 const delay = ms => new Promise(resolve => setTimeout(resolve,ms));
@@ -73,21 +73,29 @@ function tooltipText(control) {
   return control?.dataset.tooltipJa ? tr(control.dataset.tooltipJa,control.dataset.tooltipEn) : control?.dataset.tooltip;
 }
 function hideTooltip() {
+  clearTimeout(tooltipTimer);
+  tooltipTimer = undefined;
   tooltipTarget = undefined;
   $('appTooltip').hidden = true;
 }
-function showTooltip(control) {
+function showTooltip(control, delayMs = 0) {
+  clearTimeout(tooltipTimer);
   const text = tooltipText(control);
   if (!text || control.disabled) return hideTooltip();
   tooltipTarget = control;
-  const tooltip = $('appTooltip');
-  tooltip.textContent = text;
-  tooltip.hidden = false;
-  const anchor = control.getBoundingClientRect(), bounds = tooltip.getBoundingClientRect(), edge = 8, gap = 7;
-  const left = Math.max(edge,Math.min(anchor.left+(anchor.width-bounds.width)/2,window.innerWidth-bounds.width-edge));
-  const above = anchor.top-bounds.height-gap;
-  tooltip.style.left = left+'px';
-  tooltip.style.top = (above >= edge ? above : Math.min(window.innerHeight-bounds.height-edge,anchor.bottom+gap))+'px';
+  const display = () => {
+    if (tooltipTarget !== control || !control.isConnected) return;
+    const tooltip = $('appTooltip');
+    tooltip.textContent = text;
+    tooltip.hidden = false;
+    const anchor = control.getBoundingClientRect(), bounds = tooltip.getBoundingClientRect(), edge = 8, gap = 7;
+    const left = Math.max(edge,Math.min(anchor.left+(anchor.width-bounds.width)/2,window.innerWidth-bounds.width-edge));
+    const above = anchor.top-bounds.height-gap;
+    tooltip.style.left = left+'px';
+    tooltip.style.top = (above >= edge ? above : Math.min(window.innerHeight-bounds.height-edge,anchor.bottom+gap))+'px';
+  };
+  if (delayMs > 0) tooltipTimer = setTimeout(display,delayMs);
+  else display();
 }
 function selectEntries(select) {
   const entries = [];
@@ -268,6 +276,7 @@ function renderLists() {
   $('queueCount').value = tr('{count}項目','{count} items',{count:state.queue.length});
   $('shuffleQueue').disabled = state.queue.length-(state.index >= 0 ? 1 : 0) < 2;
   $('clearQueue').disabled = $('listSave').disabled = !state.queue.length;
+  $('clearHistory').disabled = !state.history.length;
   for (const id of ['queueItems','listItems','historyItems','library','noteItems']) $(id).replaceChildren();
   state.queue.forEach((id,index) => {
     const li = row($('queueItems'),itemName(id),() => select(index),[
@@ -311,7 +320,9 @@ function renderLists() {
 }
 async function initializeAudio() {
   if (audioPending) return audioPending;
-  audioPending = createAudioEffects(media).then(engine => {
+  const trackRate = trackInfo.get(state?.queue?.[state?.index])?.audio?.[0]?.sampleRate;
+  const sampleRate = trackRate > 48000 ? Math.min(192000,trackRate) : undefined;
+  audioPending = createAudioEffects(media,{sampleRate}).then(engine => {
     audio = engine;
     gapless = new GaplessAudio(engine.context,engine.input,gaplessSource,gaplessNext,gaplessTransition,gaplessEnded);
     updateAudio();
@@ -592,6 +603,34 @@ function stop() {
   rememberPosition();
   save();
 }
+function clearCurrent() {
+  generation++;
+  sourceConversion?.abort();
+  pausePlayback();
+  gapless?.stop();
+  if (gapless?.active) gapless.active.index = -1;
+  gapless?.schedule();
+  audio?.clearReverb();
+  media.removeAttribute('src');
+  media.querySelectorAll('track').forEach(track => track.remove());
+  media.load();
+  $('embed').removeAttribute('src');
+  $('embed').hidden = true;
+  current = null;
+  state.index = -1;
+  segment = [];
+  selectedAudio = null;
+  selectedTextTrack = null;
+  $('retry').hidden = true;
+  $('convertDesktop').hidden = true;
+  $('external').hidden = true;
+  refreshArt();
+  renderLists();
+  renderNotes();
+  renderCues();
+  updateTime();
+  save();
+}
 function seek(time) {
   if (gapless?.active) {
     const offset = limit(time,0,gapless.duration);
@@ -779,6 +818,7 @@ function replay() {
 function updateTime() {
   const available = Boolean(current && !current.youtube);
   for (const id of ['seek','volume','speed','stop']) $(id).disabled = Boolean(current?.youtube);
+  $('clearCurrent').disabled = !current;
   $('play').disabled = Boolean(current?.youtube);
   const icon = playbackPaused() ? '▶' : '⏸';
   if ($('play').textContent !== icon) $('play').textContent = icon;
@@ -994,36 +1034,16 @@ function wire() {
     });
   }
   const reposition = () => {
-    for (const [panel,anchor,align] of popovers) placeFloating(panel,panel === $('trackTools') ? trackAnchor : anchor,align);
-    if ($('selectPopover').matches(':popover-open')) placeFloating($('selectPopover'),selectTarget,'start');
-    if (tooltipTarget) showTooltip(tooltipTarget);
+    for (const [panel,anchor,align] of popovers) {
+      if (panel.matches(':popover-open')) placeFloating(panel,panel === $('trackTools') ? trackAnchor : anchor,align);
+    }
+    if (tooltipTarget && !$('appTooltip').hidden) showTooltip(tooltipTarget);
   };
   window.addEventListener('resize',reposition);
   document.addEventListener('scroll',reposition,true);
-  document.addEventListener('pointerdown',event => {
-    const select = event.target.closest?.('select');
-    if (!select || event.button !== 0) return;
-    event.preventDefault();
-    openSelect(select);
-  },true);
-  document.addEventListener('keydown',event => {
-    const select = event.target.closest?.('select');
-    if (select && ['Enter',' ','ArrowDown','ArrowUp'].includes(event.key)) {
-      event.preventDefault();
-      openSelect(select);
-      return;
-    }
-    if (!$('selectPopover').matches(':popover-open') || !event.target.closest?.('#selectPopover')) return;
-    const options = Array.from($('selectPopover').querySelectorAll('[role=option]:not(:disabled)'));
-    const index = options.indexOf(document.activeElement);
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length-1 :
-      event.key === 'ArrowDown' ? Math.min(options.length-1,index+1) : event.key === 'ArrowUp' ? Math.max(0,index-1) : -1;
-    if (next >= 0) { event.preventDefault(); options[next]?.focus(); }
-  },true);
-  $('selectPopover').addEventListener('toggle',event => { if (event.newState === 'closed') selectTarget = undefined; });
   document.addEventListener('pointerover',event => {
     const control = event.target.closest?.('[data-tooltip],[data-tooltip-ja]');
-    if (control && !control.contains(event.relatedTarget)) showTooltip(control);
+    if (control && control !== tooltipTarget && !control.contains(event.relatedTarget)) showTooltip(control,380);
   });
   document.addEventListener('pointerout',event => {
     const control = event.target.closest?.('[data-tooltip],[data-tooltip-ja]');
@@ -1031,7 +1051,7 @@ function wire() {
   });
   document.addEventListener('focusin',event => {
     const control = event.target.closest?.('[data-tooltip],[data-tooltip-ja]');
-    if (control) showTooltip(control);
+    if (control) showTooltip(control,0);
   });
   document.addEventListener('focusout',event => { if (tooltipTarget?.contains(event.target)) hideTooltip(); });
   document.addEventListener('pointerdown',hideTooltip);
@@ -1055,7 +1075,7 @@ function wire() {
       const entries = await api.openFolder();
       if (!entries.length) return;
       enqueue(entries,false);
-    },url:openUrl,play:toggle,stop,previous:() => jump(-1),next:() => jump(1),retry:() => select(state.index),
+    },url:openUrl,play:toggle,stop,clearCurrent,previous:() => jump(-1),next:() => jump(1),retry:() => select(state.index),
     convertDesktop:() => select(state.index,{converted:true,position:playbackTime()}),
     external:() => api.youtube(current.youtube),browser:() => { $('lanPopover').hidePopover(); return api.browser(); },sharing,
     fullscreen,stageFullscreen:fullscreen,theaterExit:fullscreen,
@@ -1071,7 +1091,8 @@ function wire() {
     mini:() => { mini = !mini; api.mini(mini); renderMode(); },
     darken:() => { $('dimOverlay').hidden = false; $('dimOverlay').focus(); },
     dimOverlay:() => { $('dimOverlay').hidden = true; },
-    clearQueue:() => { state.queue = []; state.index = -1; if (gapless?.active) gapless.active.index = -1; gapless?.schedule(); renderLists(); save(); },
+    clearQueue:() => { state.queue = []; clearCurrent(); },
+    clearHistory:() => { state.history = []; state.positions = {}; renderLists(); save(); },
     shuffleQueue,
     pointA:() => { if (current && !current.youtube) { segment = [playbackTime()]; status('A · '+clock(segment[0])); } },
     pointB:() => { if (segment.length && playbackTime() > segment[0]) { segment[1] = playbackTime(); gapless?.schedule(); status('A–B · '+clock(segment[0])+' / '+clock(segment[1])); } },

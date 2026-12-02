@@ -25,7 +25,11 @@ async function probe(file, config) {
   ],{timeout:20000});
   const {format,streams,chapters} = JSON.parse(stdout);
   const tags = Object.fromEntries(Object.entries(format?.tags || {}).map(([key,value]) => [key.toLowerCase(),value]));
-  const track = item => ({index:item.index,name:item.tags?.title || item.tags?.language || String(item.index),codec:item.codec_name});
+  const track = item => ({
+    index:item.index,name:item.tags?.title || item.tags?.language || String(item.index),codec:item.codec_name,
+    ...(item.codec_type === 'audio' && Number(item.sample_rate) ? {sampleRate:Number(item.sample_rate)} : {}),
+    ...(item.codec_type === 'audio' && Number(item.bits_per_raw_sample || item.bits_per_sample) ? {bitDepth:Number(item.bits_per_raw_sample || item.bits_per_sample)} : {})
+  });
   const attached = streams?.find(item => item.disposition?.attached_pic);
   return {
     artist:tags.artist,album:tags.album,title:tags.title,duration:Number(format?.duration) || 0,
@@ -63,7 +67,9 @@ function createConverter(directory, configuration) {
     const config = configuration();
     if (!config.convert) throw Object.assign(Error('Conversion disabled on host'),{status:503});
     const source = await fs.stat(file);
-    const key = JSON.stringify([file,source.size,source.mtimeMs,stream]);
+    const lossless = Boolean(config.losslessConvert);
+    const audioOnly = lossless && /\.(flac|wav|aiff?|alac|m4a|mp3|aac|ogg|opus|wma|dsf|dff|wv|ape|mka)$/i.test(file);
+    const key = JSON.stringify([file,source.size,source.mtimeMs,stream,lossless]);
     if (completed.has(key)) {
       const output = completed.get(key);
       completed.delete(key); completed.set(key,output);
@@ -72,14 +78,15 @@ function createConverter(directory, configuration) {
     let job = jobs.get(key);
     if (!job) {
       if (jobs.size >= maximum) throw Object.assign(Error('Host is busy converting media'),{status:429});
-      const abort = new AbortController(), output = path.join(directory,randomUUID()+'.mp4');
+      const abort = new AbortController(), output = path.join(directory,randomUUID()+(audioOnly ? '.flac' : '.mp4'));
       job = {abort,clients:0};
       jobs.set(key,job);
-      job.promise = run('ffmpeg',config.ffmpeg,[
-        ...quiet,...localInput,'-i',file,'-map','0:V:0?','-map',stream === null ? '0:a:0?' : '0:'+stream,
-        '-vf',"scale='min(1280,iw)':-2",'-c:v','libx264','-threads','2','-preset','veryfast','-pix_fmt','yuv420p',
-        '-c:a','aac','-b:a','160k','-movflags','+faststart','-fs','1073741824',output
-      ],{timeout:900000,signal:abort.signal}).then(async () => {
+      const args = audioOnly
+        ? [...quiet,...localInput,'-i',file,'-vn','-map',stream === null ? '0:a:0?' : '0:'+stream,'-c:a','flac','-compression_level','5',output]
+        : [...quiet,...localInput,'-i',file,'-map','0:V:0?','-map',stream === null ? '0:a:0?' : '0:'+stream,
+           '-vf',"scale='min(1280,iw)':-2",'-c:v','libx264','-threads','2','-preset','veryfast','-pix_fmt','yuv420p',
+           '-c:a','aac','-b:a',lossless ? '320k' : '160k','-movflags','+faststart','-fs','1073741824',output];
+      job.promise = run('ffmpeg',config.ffmpeg,args,{timeout:900000,signal:abort.signal}).then(async () => {
         completed.set(key,output);
         if (completed.size > cacheSize) {
           const [oldKey,oldPath] = completed.entries().next().value;

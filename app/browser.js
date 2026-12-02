@@ -65,6 +65,13 @@ async function request(endpoint, parameters, method, signal, body) {
     return null;
   }
 }
+function syncTransport() {
+  const youtube = Boolean(queue[index]?.youtube);
+  const hasMedia = Boolean(media.getAttribute('src'));
+  $('togglePlay').textContent = hasMedia && !media.paused && !media.ended ? '⏸' : '▶';
+  $('togglePlay').disabled = youtube || !queue.length;
+  $('stopLocal').disabled = youtube || !hasMedia;
+}
 function clearMedia() {
   media.pause();
   effects?.clearReverb();
@@ -78,6 +85,7 @@ function clearMedia() {
   $('empty').hidden = false;
   $('emptyTitle').textContent = tr('再生する項目を選んでください','Choose an item to play');
   $('local').classList.remove('audio-only');
+  syncTransport();
 }
 function disconnect(pairAgain = false) {
   paired = false;
@@ -265,6 +273,7 @@ async function refresh() {
   }));
   if (!queue.length) status('ホストのLAN共有で再生する項目を選択してください。','Choose the items to share on the host.');
   else status();
+  syncTransport();
 }
 $('pairForm').onsubmit = async event => {
   event.preventDefault();
@@ -276,10 +285,25 @@ $('pairForm').onsubmit = async event => {
 $('refresh').onclick = refresh;
 $('previous').onclick = () => select(index-1);
 $('next').onclick = () => select(index+1);
+$('togglePlay').onclick = async () => {
+  if (queue[index]?.youtube) return;
+  if (!media.getAttribute('src')) { if (queue.length) select(index >= 0 ? index : 0); return; }
+  if (media.paused) {
+    if (effects) await effects.context.resume();
+    try { await media.play(); } catch {}
+  } else media.pause();
+};
+$('stopLocal').onclick = () => {
+  media.pause();
+  if (media.readyState >= 1) media.currentTime = 0;
+  savePreferences(true);
+  syncTransport();
+};
 $('convertLocal').onclick = () => select(index,{converted:true,position:media.currentTime});
 $('speed').onchange = () => { media.playbackRate = Number($('speed').value); savePreferences(); };
-media.onended = () => { savePreferences(true); select(index+1,{manual:false}); };
-media.onpause = () => savePreferences(true);
+media.onplay = syncTransport;
+media.onended = () => { syncTransport(); savePreferences(true); select(index+1,{manual:false}); };
+media.onpause = () => { syncTransport(); savePreferences(true); };
 media.ontimeupdate = () => {
   const now = Date.now();
   if (now-lastSave > 2500) { lastSave = now; savePreferences(true); }

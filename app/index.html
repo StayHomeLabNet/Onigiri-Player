@@ -175,7 +175,7 @@
           <ul id="queueItems" class="items"></ul>
         </div>
         <div id="lists" hidden><button id="listSave" data-en="Save queue as playlist">キューを保存</button><ul id="listItems" class="items"></ul></div>
-        <div id="history" hidden><ul id="historyItems" class="items"></ul></div>
+        <div id="history" hidden><button id="clearHistory" data-en="Clear history">履歴を消去</button><ul id="historyItems" class="items"></ul></div>
       </section>
       <section id="ai" class="drawer-page" hidden>
         <div class="queue-heading"><h2 data-en="AI and search">AI・検索</h2><button id="aiConnection" type="button" data-en="AI connection">AI接続</button></div>
@@ -253,6 +253,7 @@
       <button class="play-button" id="play" aria-label="再生／一時停止" data-en-aria="Play / Pause">▶</button>
       <button id="next" class="icon-button" aria-label="次へ" data-en-aria="Next" title="次へ" data-en-title="Next">⏭</button>
       <button id="stop" class="icon-button stop-button" aria-label="停止" data-en-aria="Stop" title="停止" data-en-title="Stop">■</button>
+      <button id="clearCurrent" class="icon-button" aria-label="再生中の曲をクリア" data-en-aria="Clear current track" title="再生中の曲をクリア" data-en-title="Clear current track" disabled>✕</button>
       <button id="abShortcut" class="icon-button extra-transport" aria-label="A–B" title="A–B">A–B</button>
     </div>
     <div class="seekline"><output id="position">0:00</output><div class="seek-track"><input aria-label="再生位置" data-en-aria="Seek" id="seek" class="progress-slider" type="range" min="0" max="1" step=".01" value="0"><div id="chapterMarks" aria-hidden="true"></div></div><output id="duration">0:00</output></div>

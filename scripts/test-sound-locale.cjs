@@ -16,6 +16,9 @@ test('graphic EQ preserves custom gains and upgrades the original three-band set
   assert.notDeepEqual(sound.bandValues(named),old.customBands);
   assert.deepEqual(sound.bandValues(sound.settings({...named,mode:'custom'})),old.customBands);
   assert.equal(sound.active(sound.settings({...old,enabled:false})),false);
+  assert.equal(sound.active(sound.settings({exciter:40})),true);
+  assert.equal(sound.active(sound.settings({crossfeed:30})),true);
+  assert.equal(sound.active(sound.settings({exciter:40,crossfeed:30,pureDirect:true})),false);
   assert.equal(sound.headroom(sound.presets.flat.bands,100,48000),1);
   const stacked = Array(10).fill(12);
   const gain = sound.headroom(stacked,150,48000);
@@ -50,4 +53,26 @@ test('desktop and browser HTML labels have six additional-language entries', () 
     const params = text => Array.from(text.matchAll(/\{\w+\}/g),match => match[0]).sort();
     for (const value of values) assert.deepEqual(params(value),params(label),label);
   }
+});
+
+test('OnigiriDSPCore supports Hermite interpolation, exciter, and crossfeed', () => {
+  require('../app/dsp-core.js');
+  const rate = 48000, n = 2048;
+  const inL = new Float32Array(n), inR = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    inL[i] = .4 * Math.sin(2 * Math.PI * 7000 * i / rate);
+    inR[i] = 0;
+  }
+  const dryL = new Float32Array(n), dryR = new Float32Array(n);
+  new globalThis.OnigiriDSPCore(rate).process([inL, inR], [dryL, dryR], 1, false, 0, 0);
+  assert.ok(Math.abs(dryR[500]) < 1e-6);
+
+  const cfL = new Float32Array(n), cfR = new Float32Array(n);
+  new globalThis.OnigiriDSPCore(rate).process([inL, inR], [cfL, cfR], 1, false, 0, 1);
+  assert.ok(Math.abs(cfR[500]) > .001, 'crossfeed blends delayed lowpassed signal to opposite channel');
+
+  const exL = new Float32Array(n), exR = new Float32Array(n);
+  new globalThis.OnigiriDSPCore(rate).process([inL, inR], [exL, exR], 1, false, 1, 0);
+  const diff = exL.reduce((sum, v, i) => sum + Math.abs(v - dryL[i]), 0) / n;
+  assert.ok(diff > .001, 'exciter adds high-frequency harmonic content');
 });

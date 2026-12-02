@@ -67,7 +67,7 @@ function createSoundProcessor(context) {
     set(settings) {
       if (last === settings) return;
       last = settings;
-      const current = settings.enabled ? settings : EQ.settings();
+      const current = settings.enabled && !settings.pureDirect ? settings : EQ.settings();
       const gains = EQ.bandValues(current), time = context.currentTime;
       const damp = (param,value) => param.setTargetAtTime(value,time,.022);
       filters.forEach((filter,index) => damp(filter.gain,gains[index]));
@@ -99,13 +99,17 @@ function createSoundProcessor(context) {
 
 // The same DSP core runs in a worklet on secure origins and in the browser
 // audio callback on LAN HTTP, where AudioWorklet is unavailable.
-async function createAudioEffects(media, {allowLegacy = false} = {}) {
+async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {}) {
   const Context = window.AudioContext || window.webkitAudioContext;
   if (!Context) throw Error('Web Audio unavailable');
-  const context = new Context();
+  let context;
+  if (sampleRate) {
+    try { context = new Context({sampleRate,latencyHint:'playback'}); } catch {}
+  }
+  if (!context) context = new Context({latencyHint:'playback'});
   context.resume().catch(() => {});
   let processor;
-  let ratio = 1, normalize = false;
+  let ratio = 1, normalize = false, exciter = 0, crossfeed = 0, pureDirect = false;
   try {
     if (context.audioWorklet) {
       await context.audioWorklet.addModule('dsp.js');
@@ -115,19 +119,27 @@ async function createAudioEffects(media, {allowLegacy = false} = {}) {
       const dsp = new OnigiriDSPCore(context.sampleRate);
       processor.onaudioprocess = event => {
         dsp.process([event.inputBuffer.getChannelData(0),event.inputBuffer.getChannelData(1)],
-          [event.outputBuffer.getChannelData(0),event.outputBuffer.getChannelData(1)],ratio,normalize);
+          [event.outputBuffer.getChannelData(0),event.outputBuffer.getChannelData(1)],ratio,normalize,exciter,crossfeed);
       };
     } else throw Error('Audio worklet unavailable');
     const source = context.createMediaElementSource(media), input = context.createGain();
     const tone = createSoundProcessor(context);
     const fade = context.createGain(), volume = context.createGain(), mix = context.createGain();
     const offset = context.createDelay(3), limiter = context.createDynamicsCompressor();
-    limiter.threshold.value = -3;
-    limiter.knee.value = 0;
-    limiter.ratio.value = 20;
+    const directIn = context.createGain(), dspOut = context.createGain();
+    const directOut = context.createGain(), limitedOut = context.createGain();
+    directIn.gain.value = 0; directOut.gain.value = 0;
+    limiter.threshold.value = -.5;
+    limiter.knee.value = 4;
+    limiter.ratio.value = 12;
     limiter.attack.value = .003;
-    source.connect(input).connect(processor).connect(tone.input);
-    tone.output.connect(offset).connect(fade).connect(volume).connect(mix).connect(limiter).connect(context.destination);
+    source.connect(input);
+    input.connect(processor).connect(tone.input);
+    tone.output.connect(offset).connect(dspOut).connect(fade);
+    input.connect(directIn).connect(fade);
+    fade.connect(volume).connect(mix);
+    mix.connect(limiter).connect(limitedOut).connect(context.destination);
+    mix.connect(directOut).connect(context.destination);
     const ambience = new Map();
     function startAmbience(mode) {
       const buffer = context.createBuffer(1,context.sampleRate*(mode === 'fire' ? 9 : 4),context.sampleRate);
@@ -173,13 +185,33 @@ async function createAudioEffects(media, {allowLegacy = false} = {}) {
     function setAmbience(mode, level, transition) {
       setAmbienceMix({[mode]:level},transition);
     }
+    function syncRouting() {
+      const now = context.currentTime;
+      const bypassDsp = pureDirect && Math.abs(ratio - 1) <= .00001 && !normalize;
+      directIn.gain.setTargetAtTime(bypassDsp ? 1 : 0,now,.015);
+      dspOut.gain.setTargetAtTime(bypassDsp ? 0 : 1,now,.015);
+      directOut.gain.setTargetAtTime(pureDirect ? 1 : 0,now,.015);
+      limitedOut.gain.setTargetAtTime(pureDirect ? 0 : 1,now,.015);
+      const activeExciter = pureDirect ? 0 : exciter;
+      const activeCrossfeed = pureDirect ? 0 : crossfeed;
+      processor.parameters?.get('exciter')?.setValueAtTime(activeExciter,now);
+      processor.parameters?.get('crossfeed')?.setValueAtTime(activeCrossfeed,now);
+    }
     return {
-      context,input,fade,volume,mix,offset,setAmbience,setAmbienceMix,setSound:tone.set,clearReverb:tone.clearReverb,
+      context,input,fade,volume,mix,offset,setAmbience,setAmbienceMix,clearReverb:tone.clearReverb,
+      setSound(settings) {
+        pureDirect = Boolean(settings.pureDirect);
+        exciter = settings.enabled && !pureDirect ? (settings.exciter || 0) / 100 : 0;
+        crossfeed = settings.enabled && !pureDirect ? (settings.crossfeed || 0) / 100 : 0;
+        tone.set(settings);
+        syncRouting();
+      },
       setPitch(cents, adjustment) {
         ratio = 2**(cents/1200);
         normalize = adjustment;
         processor.parameters?.get('ratio').setValueAtTime(ratio,context.currentTime);
         processor.parameters?.get('normalize').setValueAtTime(Number(normalize),context.currentTime);
+        syncRouting();
       }
     };
   } catch (error) {

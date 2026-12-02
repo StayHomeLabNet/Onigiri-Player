@@ -19,12 +19,15 @@ const OnigiriSound = (() => {
     return {
       mode:value.mode === 'custom' || Object.hasOwn(presets,value.mode) ? value.mode : 'flat',
       enabled:value.enabled !== false,
+      pureDirect:Boolean(value.pureDirect),
       customBands:frequencies.map((_,index) => clamp(value.customBands?.[index],-12,12)),
       lowCut:Number(value.lowCut) > 0 ? clamp(value.lowCut,25,400) : 0,
       highCut:Number(value.highCut) > 0 ? clamp(value.highCut,3000,18000) : 0,
       compressor:clamp(value.compressor,0,100),
       reverb:clamp(value.reverb,0,50),
-      width:clamp(value.width,0,150,100)
+      width:clamp(value.width,0,150,100),
+      exciter:clamp(value.exciter,0,100),
+      crossfeed:clamp(value.crossfeed,0,100)
     };
   }
   function migrate(value,bass,mid,treble) {
@@ -38,8 +41,8 @@ const OnigiriSound = (() => {
     return value.mode === 'custom' ? value.customBands : presets[value.mode].bands;
   }
   function active(value) {
-    return Boolean(value.enabled && (bandValues(value).some(Boolean) || value.lowCut || value.highCut ||
-      value.compressor || value.reverb || value.width !== 100));
+    return Boolean(!value.pureDirect && value.enabled && (bandValues(value).some(Boolean) || value.lowCut || value.highCut ||
+      value.compressor || value.reverb || value.width !== 100 || value.exciter || value.crossfeed));
   }
   function bandFrequency(freq,rate) { return Math.min(freq,rate*.465); }
   const q = 1.4;
