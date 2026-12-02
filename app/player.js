@@ -110,6 +110,9 @@ function selectEntries(select) {
 function openSelect(select) {
   if (select.disabled || !select.options.length) return;
   const popup = $('selectPopover');
+  if (popup.matches(':popover-open') && selectTarget === select) { popup.hidePopover(); return; }
+  const host = select.closest('dialog[open]') || document.body;
+  if (popup.parentElement !== host) host.append(popup);
   selectTarget = select;
   popup.replaceChildren(...selectEntries(select).map(entry => {
     if (entry.group !== undefined) return element('div',entry.group,'select-group');
@@ -128,11 +131,9 @@ function openSelect(select) {
     return item;
   }));
   popup.style.width = Math.max(150,Math.min(select.getBoundingClientRect().width,window.innerWidth-16))+'px';
-  popup.style.visibility = 'hidden';
   if (!popup.matches(':popover-open')) popup.showPopover();
   placeFloating(popup,select,'start');
-  popup.style.visibility = '';
-  requestAnimationFrame(() => popup.querySelector('[aria-selected=true]:not(:disabled)')?.focus({preventScroll:true}));
+  popup.querySelector('[aria-selected=true]:not(:disabled)')?.scrollIntoView({block:'nearest'});
 }
 function option(label,val) { return new Option(label,val); }
 function row(target,label,action,controls = []) {
@@ -1033,14 +1034,64 @@ function wire() {
       panel.style.visibility = '';
     });
   }
-  const reposition = () => {
+  const reposition = event => {
     for (const [panel,anchor,align] of popovers) {
       if (panel.matches(':popover-open')) placeFloating(panel,panel === $('trackTools') ? trackAnchor : anchor,align);
     }
+    const popup = $('selectPopover');
+    if (popup.matches(':popover-open') && (!event || (event.target !== popup && !popup.contains(event.target)))) {
+      placeFloating(popup,selectTarget,'start');
+    }
     if (tooltipTarget && !$('appTooltip').hidden) showTooltip(tooltipTarget);
   };
-  window.addEventListener('resize',reposition);
+  window.addEventListener('resize',() => reposition());
   document.addEventListener('scroll',reposition,true);
+  document.addEventListener('mousedown',event => {
+    const select = event.target.closest?.('select');
+    if (select && event.button === 0) event.preventDefault();
+  },true);
+  document.addEventListener('click',event => {
+    const select = event.target.closest?.('select');
+    if (!select) return;
+    event.preventDefault();
+    openSelect(select);
+  },true);
+  document.addEventListener('pointerdown',event => {
+    const popup = $('selectPopover');
+    if (popup.matches(':popover-open') && !popup.contains(event.target) && event.target.closest?.('select') !== selectTarget) {
+      popup.hidePopover();
+    }
+  },true);
+  document.addEventListener('keydown',event => {
+    const popup = $('selectPopover');
+    if (popup.matches(':popover-open')) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        const anchor = selectTarget;
+        popup.hidePopover();
+        anchor?.focus();
+        return;
+      }
+      const options = Array.from(popup.querySelectorAll('[role=option]:not(:disabled)'));
+      const index = options.indexOf(document.activeElement);
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length-1 :
+        event.key === 'ArrowDown' ? Math.min(options.length-1,index+1) : event.key === 'ArrowUp' ? Math.max(0,index-1) : -1;
+      if (next >= 0) { event.preventDefault(); options[next]?.focus(); }
+      return;
+    }
+    const select = event.target.closest?.('select');
+    if (select && ['Enter',' ','ArrowDown','ArrowUp'].includes(event.key)) {
+      event.preventDefault();
+      openSelect(select);
+    }
+  },true);
+  $('selectPopover').addEventListener('toggle',event => {
+    if (event.newState === 'closed') {
+      selectTarget = undefined;
+      if ($('selectPopover').parentElement !== document.body) document.body.append($('selectPopover'));
+    }
+  });
   document.addEventListener('pointerover',event => {
     const control = event.target.closest?.('[data-tooltip],[data-tooltip-ja]');
     if (control && control !== tooltipTarget && !control.contains(event.relatedTarget)) showTooltip(control,380);
