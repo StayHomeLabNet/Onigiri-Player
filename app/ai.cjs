@@ -109,6 +109,73 @@ async function discoverAI({configuration = () => ({}),readCredentials,fetcher = 
   return result;
 }
 
+const validModel = value => typeof value === 'string' &&
+  /^[\p{L}\d][\p{L}\d ._:/@-]{0,179}$/u.test(value) && !value.includes('..');
+const modelNames = values => [...new Set(values.filter(validModel))].slice(0,200);
+async function listAIModels(provider,{configuration = () => ({}),overrideExecutable = '',readCredentials,fetcher = globalThis.fetch,run = runFile,
+  find = findExecutable,readFile = fs.readFile,stat = fs.stat} = {}) {
+  if (!own(providers,provider)) return {models:[],source:'unavailable',code:'provider'};
+  if (provider === 'claude') return {models:['sonnet','opus','haiku'],source:'suggested'};
+  if (provider === 'codex') {
+    try {
+      const directory = path.isAbsolute(process.env.CODEX_HOME || '') ? process.env.CODEX_HOME : path.join(os.homedir(),'.codex');
+      const cache = path.join(directory,'models_cache.json');
+      if ((await stat(cache)).size > 2*1024*1024) throw Error('Model cache too large');
+      const data = JSON.parse(await readFile(cache,'utf8'));
+      const models = modelNames((Array.isArray(data.models) ? data.models : [])
+        .filter(item => (item.visibility || 'list') === 'list')
+        .map(item => item.slug || item.id));
+      return {models,source:models.length ? 'cache' : 'unavailable'};
+    } catch { return {models:[],source:'unavailable'}; }
+  }
+  if (provider === 'antigravity') {
+    try {
+      const executable = await find('agy',overrideExecutable || configuration().ai?.profiles?.antigravity?.executable || '');
+      const {stdout} = await run(executable,['models'],{directory:os.tmpdir(),signal:AbortSignal.timeout(10000),timeout:10000});
+      const models = modelNames(stdout.replace(/\x1b\[[0-9;]*m/g,'').split(/\r?\n/)
+        .map(line => /^\s*([a-z\d][a-z\d._-]{1,179})\s{2,}\S/i.exec(line)?.[1]).filter(Boolean));
+      return {models,source:models.length ? 'live' : 'unavailable'};
+    } catch { return {models:[],source:'unavailable'}; }
+  }
+  let key;
+  if (providers[provider].kind === 'api') {
+    try { key = (await readCredentials())[credentialName(provider)]; }
+    catch { return {models:[],source:'unavailable',code:'storage'}; }
+    if (!key) return {models:[],source:'unavailable',code:'key'};
+  }
+  const root = {
+    ollama:'http://127.0.0.1:11434/api/tags',
+    openai:'https://api.openai.com/v1/models',
+    anthropic:'https://api.anthropic.com/v1/models',
+    gemini:'https://generativelanguage.googleapis.com/v1beta/models?pageSize=100'
+  }[provider];
+  const headers = provider === 'openai' ? {Authorization:'Bearer '+key} :
+    provider === 'anthropic' ? {'x-api-key':key,'anthropic-version':'2023-06-01'} :
+      provider === 'gemini' ? {'x-goog-api-key':key} : {};
+  const models = [];
+  let cursor = '';
+  try {
+    for (let page = 0; page < 4; page++) {
+      const suffix = cursor ? provider === 'anthropic' ? '?after_id='+encodeURIComponent(cursor) :
+        '&pageToken='+encodeURIComponent(cursor) : '';
+      const response = await fetcher(root+suffix,{method:'GET',headers,redirect:'error',signal:AbortSignal.timeout(8000)});
+      if (!response.ok) return {models:[],source:'unavailable',code:response.status === 401 || response.status === 403 ? 'auth' : 'connection'};
+      const data = await response.json();
+      if (provider === 'ollama') models.push(...(Array.isArray(data.models) ? data.models : [])
+        .map(item => item?.name).filter(name => !/-cloud(?::|$)|:cloud(?:-|$)|^cloud\//i.test(name)));
+      else if (provider === 'gemini') models.push(...(Array.isArray(data.models) ? data.models : [])
+        .filter(item => item.supportedGenerationMethods?.includes('generateContent'))
+        .map(item => item.name?.replace(/^models\//,'')));
+      else models.push(...(Array.isArray(data.data) ? data.data : [])
+        .filter(item => provider !== 'anthropic' || (item.lifecycle !== 'retired' && item.capabilities?.structured_outputs?.supported !== false))
+        .map(item => item.id));
+      cursor = provider === 'anthropic' && data.has_more ? data.last_id : provider === 'gemini' ? data.nextPageToken : '';
+      if (!cursor || !['anthropic','gemini'].includes(provider)) break;
+    }
+    return {models:modelNames(models),source:'live'};
+  } catch { return {models:[],source:'unavailable',code:'connection'}; }
+}
+
 function taskInput(task,raw) {
   raw ||= {};
   if (task === 'playlist') {
@@ -363,4 +430,4 @@ function createAI({configuration,readCredentials,fetcher = globalThis.fetch,run 
   };
 }
 
-module.exports = {providers,createAI,discoverAI,keyChanges,keyFlags,providerSettings,cliEnvironment};
+module.exports = {providers,createAI,discoverAI,listAIModels,keyChanges,keyFlags,providerSettings,cliEnvironment};

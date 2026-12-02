@@ -5,7 +5,10 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const {app,BrowserWindow,Menu} = require('electron');
 module.exports = async ({window,settings,smokeInfo,browserUrl,sleepBlocked}) => {
-  const js = (code, gesture) => window.webContents.executeJavaScript(code,gesture);
+  const js = async (code, gesture) => {
+    try { return await window.webContents.executeJavaScript(code,gesture); }
+    catch (error) { throw Error('Renderer check failed: '+code.slice(0,180)+' · '+error.message); }
+  };
   const output = process.env.ONIGIRI_SMOKE_CAPTURE;
   const capture = async (view,name) => {
     if (output) await fs.writeFile(path.join(output,name+'.png'),(await view.webContents.capturePage()).toPNG());
@@ -210,10 +213,20 @@ module.exports = async ({window,settings,smokeInfo,browserUrl,sleepBlocked}) => 
   await js("document.querySelector('[data-tab=ai]').click(); $('aiConnection').click()");
   await wait("$('modal').open && [...document.querySelectorAll('#dialogFields details')].some(item => item.open && item.querySelector('select')?.options.length === 7)");
   assert.equal(await js("[...document.querySelectorAll('#dialogFields details')].some(item => [...item.querySelectorAll('button')].some(button => button.textContent === 'Connecter et utiliser'))"),true);
+  await wait("!document.querySelector('.ai-model-picker button').disabled && document.querySelector('.ai-model-picker select').options.length >= 2");
+  assert.equal(await js("document.querySelector('.ai-model-picker select').querySelector('option[value=__custom__]') !== null"),true);
+  await js("(() => { const selection = document.querySelector('.ai-model-picker select'); selection.value='__custom__'; selection.dispatchEvent(new Event('change')); })()");
+  assert.equal(await js("!document.querySelector('.ai-model-picker').nextElementSibling.nextElementSibling.hidden"),true);
+  await js("(() => { const selection = document.querySelector('.ai-model-picker select'); selection.value=''; selection.dispatchEvent(new Event('change')); })()");
   await js('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
   await delay(80);
   await capture(window,'desktop-ai-connection');
-  await js("$('modal').close('cancel')");
+  const listedModel = await js("document.querySelector('.ai-model-picker select option:nth-child(2)')?.value || ''");
+  if (listedModel && listedModel !== '__custom__') {
+    await js("(() => { const selection = document.querySelector('.ai-model-picker select'); selection.value = selection.options[1].value; selection.dispatchEvent(new Event('change')); $('modal').close('ok'); })()");
+    await wait('state.integrations?.ai?.provider === "ollama" && Boolean(state.integrations.ai.profiles.ollama.model)');
+    assert.equal(await js('state.integrations.ai.profiles.ollama.model'),listedModel);
+  } else await js("$('modal').close('cancel')");
   await js("document.querySelector('[data-mode=advanced]').click()");
   await js("document.querySelector('[data-tab=audio]').click()");
   await js("const eq = document.querySelector('#desktopSound select'); eq.value='jazz'; eq.dispatchEvent(new Event('input'))");

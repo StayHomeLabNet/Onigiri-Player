@@ -4,7 +4,7 @@ Onigiri Playerは、動画と音楽の再生、字幕・文字起こしを使っ
 
 [最新版のダウンロード](https://github.com/StayHomeLabNet/Onigiri-Player/releases/latest) · [ユーザーマニュアル](docs/MANUAL.md) · [リリースノート](docs/RELEASE-NOTES-v0.9.2.md)
 
-v0.9.2ではAI接続を簡素化し、CLI・Ollama・保存済みAPIキーの検出、Ollamaモデルの自動選択、接続テストとAI選択の一括操作を追加しました。配布物の検証状況はリリースノートを参照してください。
+v0.9.2ではAI接続を簡素化し、CLI・Ollama・保存済みAPIキーの検出、利用可能なモデルのドロップダウン選択、接続テストとAI選択の一括操作を追加しました。配布物の検証状況はリリースノートを参照してください。
 
 ## 対応する配布物
 

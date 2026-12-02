@@ -1,7 +1,65 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
-const {createAI,discoverAI,keyFlags,keyChanges,cliEnvironment} = require('../app/ai.cjs');
+const {createAI,discoverAI,listAIModels,keyFlags,keyChanges,cliEnvironment} = require('../app/ai.cjs');
+
+test('model picker loads live API and local catalogs without sending keys to the renderer', async () => {
+  const openai = await listAIModels('openai',{
+    readCredentials:async () => ({'ai:openai':'private-openai'}),
+    fetcher:async (url,request) => {
+      assert.equal(url,'https://api.openai.com/v1/models');
+      assert.equal(request.headers.Authorization,'Bearer private-openai');
+      assert.equal(request.redirect,'error');
+      return response({data:[{id:'gpt-6-luna'},{id:'gpt-6-luna'},{id:'../bad'}]});
+    }
+  });
+  assert.deepEqual(openai,{models:['gpt-6-luna'],source:'live'});
+  let pages = 0;
+  const anthropic = await listAIModels('anthropic',{
+    readCredentials:async () => ({'ai:anthropic':'private-claude'}),
+    fetcher:async (url,request) => {
+      assert.equal(request.headers['x-api-key'],'private-claude');
+      pages++;
+      assert.equal(url,pages === 1 ? 'https://api.anthropic.com/v1/models' :
+        'https://api.anthropic.com/v1/models?after_id=next');
+      return response(pages === 1 ? {data:[{id:'claude-sonnet',lifecycle:'active'},
+        {id:'retired',lifecycle:'retired'}],has_more:true,last_id:'next'} :
+        {data:[{id:'claude-haiku',capabilities:{structured_outputs:{supported:true}}}],has_more:false});
+    }
+  });
+  assert.deepEqual(anthropic,{models:['claude-sonnet','claude-haiku'],source:'live'});
+  const gemini = await listAIModels('gemini',{
+    readCredentials:async () => ({'ai:gemini':'private-gemini'}),
+    fetcher:async (url,request) => {
+      assert.equal(url,'https://generativelanguage.googleapis.com/v1beta/models?pageSize=100');
+      assert.equal(request.headers['x-goog-api-key'],'private-gemini');
+      return response({models:[{name:'models/gemini-3.1-flash-lite',supportedGenerationMethods:['generateContent']},
+        {name:'models/embedding-1',supportedGenerationMethods:['embedContent']}]});
+    }
+  });
+  assert.deepEqual(gemini,{models:['gemini-3.1-flash-lite'],source:'live'});
+  const ollama = await listAIModels('ollama',{
+    fetcher:async url => { assert.equal(url,'http://127.0.0.1:11434/api/tags');
+      return response({models:[{name:'qwen3:4b'},{name:'cloud:cloud'}]}); }
+  });
+  assert.deepEqual(ollama,{models:['qwen3:4b'],source:'live'});
+  const cache = await listAIModels('codex',{
+    stat:async () => ({size:200}),
+    readFile:async () => JSON.stringify({models:[{slug:'gpt-6-sol',visibility:'list'},
+      {slug:'hidden',visibility:'hide'}]})
+  });
+  assert.deepEqual(cache,{models:['gpt-6-sol'],source:'cache'});
+  const agy = await listAIModels('antigravity',{
+    configuration:() => ({ai:{profiles:{antigravity:{executable:'/custom/agy'}}}}),
+    find:async (binary,override) => { assert.equal(binary,'agy'); assert.equal(override,'/custom/agy'); return override; },
+    run:async (_exe,args) => { assert.deepEqual(args,['models']); return {stdout:'gemini-4-hydrogen-medium    Gemini 4 Hydrogen\n',stderr:''}; }
+  });
+  assert.deepEqual(agy,{models:['gemini-4-hydrogen-medium'],source:'live'});
+  assert.deepEqual(await listAIModels('claude'),{models:['sonnet','opus','haiku'],source:'suggested'});
+  assert.deepEqual(await listAIModels('openai',{readCredentials:async () => ({})}),
+    {models:[],source:'unavailable',code:'key'});
+  assert.doesNotMatch(JSON.stringify({openai,anthropic,gemini,ollama,cache,agy}),/private-/);
+});
 
 test('connection discovery reports actionable status without exposing credentials or CLI output', async () => {
   const found = [];

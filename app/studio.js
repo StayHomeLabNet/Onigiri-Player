@@ -100,14 +100,14 @@ function cancelSceneSearch() {
 
 function aiSettings(saved,onConnected) {
   const available = config.aiProviders;
-  const provider = element('select'), model = textInput(), executable = textInput(), secret = textInput('password');
+  const provider = element('select'), model = textInput(), modelSelect = element('select'), executable = textInput(), secret = textInput('password');
   const profiles = Object.fromEntries(Object.keys(available).map(id => {
     const profile = saved.ai?.profiles?.[id] || {};
     return [id,{model:profile.model ?? (id === 'ollama' ? saved.ollama || '' : ''),executable:profile.executable || ''}];
   }));
   provider.replaceChildren(...Object.entries(available).map(([id,item]) => option(item.label,id)));
   provider.value = Object.hasOwn(available,saved.ai?.provider || '') ? saved.ai.provider : 'ollama';
-  let shown = provider.value, flags = {}, discovery = {}, storageUnavailable = false, testJob;
+  let shown = provider.value, flags = {}, discovery = {}, catalogs = {}, modelRequest = 0, storageUnavailable = false, testJob;
   model.maxLength = 180;
   executable.maxLength = 4096;
   secret.maxLength = 2048;
@@ -120,13 +120,12 @@ function aiSettings(saved,onConnected) {
   feedback.setAttribute('role','status');
   const keyRow = labelled(tr('APIキー','API key'),secret);
   const pathRow = labelled(tr('CLIのパス','CLI path'),executable);
-  const modelRow = labelled(tr('モデル','Model'),model);
-  const modelList = element('datalist');
-  modelList.id = 'ai-local-models';
-  model.setAttribute('list',modelList.id);
-  const advanced = optionGroup(tr('詳細設定','Advanced settings'),modelRow,pathRow);
+  const modelRow = labelled(tr('モデル','Model'),modelSelect);
+  const customRow = labelled(tr('カスタムモデル','Custom model'),model);
+  const modelHelp = element('p',null,'ai-model-help');
+  const advanced = optionGroup(tr('詳細設定','Advanced settings'),pathRow);
   const actions = element('div',null,'row');
-  const stash = () => { profiles[shown] = {model:model.value.trim(),executable:executable.value.trim()}; };
+  const stash = () => { profiles[shown] = {model:(modelSelect.value === '__custom__' ? model.value : modelSelect.value).trim(),executable:executable.value.trim()}; };
   const showKeyStatus = () => {
     keyStatus.textContent = storageUnavailable ? aiError('storage') : flags[shown] ? tr('APIキー保存済み','API key saved') : tr('APIキー未設定','API key missing');
   };
@@ -145,13 +144,15 @@ function aiSettings(saved,onConnected) {
       flags[target] = Boolean(value.trim());
       showKeyStatus();
       await refreshDiscovery();
+      await refreshModelOptions();
     } catch (error) { if (shown === target) reportError(feedback,error); }
     finally { saveKey.disabled = forgetKey.disabled = false; }
   };
   const saveKey = button(tr('キーを保存','Save key'),() => { if (secret.value.trim()) updateKey(secret.value); });
   const forgetKey = button(tr('キーを削除','Remove key'),() => updateKey(''));
   const docs = button(tr('公式セットアップ','Official setup'),() => api.aiDocs(shown));
-  const refresh = button(tr('再検出','Detect again'),() => refreshDiscovery());
+  const refresh = button(tr('再検出','Detect again'),async () => { await refreshDiscovery(); await refreshModelOptions(); });
+  const refreshModels = button(tr('モデルを更新','Refresh models'),() => refreshModelOptions());
   const copyLogin = button(tr('ログイン手順をコピー','Copy sign-in command'),async () => {
     const command = {codex:'codex login',claude:'claude',antigravity:'agy'}[shown];
     if (!command) return;
@@ -180,16 +181,47 @@ function aiSettings(saved,onConnected) {
   const guidance = element('p',null,'ai-guidance');
   const setup = element('div',null,'row');
   setup.append(refresh,docs,copyLogin);
+  const modelPicker = element('div',null,'ai-model-picker');
+  modelPicker.append(modelRow,refreshModels);
+  const renderModelChoices = () => {
+    const current = profiles[shown].model;
+    const listed = catalogs[shown]?.models || [];
+    const fallback = available[shown].defaultModel;
+    modelSelect.replaceChildren(option(fallback ? tr('既定のモデル（{model}）','Default model ({model})',{model:fallback}) :
+      tr('CLIの既定モデル','CLI default model'),''),
+      ...listed.map(name => option(name,name)),option(tr('カスタムモデルを入力','Enter a custom model'),'__custom__'));
+    modelSelect.value = current && !listed.includes(current) ? '__custom__' : current;
+    model.value = modelSelect.value === '__custom__' ? current : '';
+    customRow.hidden = modelSelect.value !== '__custom__';
+    const catalog = catalogs[shown];
+    modelHelp.textContent = !catalog ? tr('モデル一覧を取得中…','Loading models…') :
+      catalog.source === 'live' ? tr('接続先から{count}件のモデルを取得しました。','Loaded {count} models from this connection.',{count:listed.length}) :
+        catalog.source === 'cache' ? tr('CLIのローカルキャッシュから取得した候補です。','Model choices from the CLI local cache.') :
+          catalog.source === 'suggested' ? tr('CLIのモデル別名です。利用可否は接続テストで確認します。','CLI model aliases. The connection test confirms access.') :
+            catalog.code === 'key' ? tr('APIキーを保存するとモデル一覧を取得できます。','Save an API key to load models.') :
+              tr('モデル一覧を取得できませんでした。既定またはカスタムモデルを使えます。','Could not load models. Use the default or a custom model.');
+  };
+  const refreshModelOptions = async () => {
+    stash();
+    const target = shown, request = ++modelRequest;
+    refreshModels.disabled = true;
+    modelHelp.textContent = tr('モデル一覧を取得中…','Loading models…');
+    try {
+      const result = await api.aiModels(target,executable.value.trim());
+      catalogs[target] = result;
+      if (request !== modelRequest || target !== shown) return;
+      if (target === 'ollama' && result.models.length && !result.models.includes(profiles[target].model))
+        profiles[target].model = result.models[0];
+      renderModelChoices();
+    } catch (error) {
+      if (request === modelRequest && target === shown) { catalogs[target] = {models:[],source:'unavailable'}; renderModelChoices(); }
+    } finally { if (request === modelRequest) refreshModels.disabled = false; }
+  };
   const refreshDiscovery = async () => {
     refresh.disabled = true;
     connection.textContent = tr('接続先を確認中…','Checking available connections…');
     try {
       discovery = await api.aiDiscover();
-      const models = discovery.ollama?.models || [];
-      modelList.replaceChildren(...models.map(name => option(name,name)));
-      if (shown === 'ollama' && models.length && !models.includes(profiles.ollama.model)) {
-        profiles.ollama.model = models[0]; model.value = models[0];
-      }
       renderStatus();
     } catch (error) { reportError(connection,error); }
     finally { refresh.disabled = false; }
@@ -214,22 +246,19 @@ function aiSettings(saved,onConnected) {
     copyLogin.hidden = item.kind !== 'cli' || !['auth','installed'].includes(state);
     guidance.textContent = item.kind === 'local' ?
       (state === 'models' ? tr('Ollamaでモデルを取得した後、再検出してください。','Get a model in Ollama, then detect again.') :
-        tr('ローカルモデルは自動で選択します。必要なら詳細設定で変更できます。','A local model is selected automatically. You can change it in Advanced settings.')) :
+        tr('ローカルモデルは自動で選択します。ドロップダウンで変更できます。','A local model is selected automatically. Change it in the dropdown.')) :
       item.kind === 'cli' ? tr('公式CLIでのログインを使います。APIキーの入力は不要です。','Use the official CLI sign-in. No API key is needed.') :
         tr('キーを保存してから「接続して使用」を押してください。APIの利用枠・料金が適用されます。','Save a key, then select Connect and use. API quotas and billing apply.');
   };
   const render = () => {
     const {kind,defaultModel,binary} = available[shown];
-    if (shown === 'ollama' && discovery.ollama?.models?.length &&
-        !discovery.ollama.models.includes(profiles.ollama.model)) profiles.ollama.model = discovery.ollama.models[0];
-    model.value = profiles[shown].model;
     model.placeholder = defaultModel || (kind === 'local' ? 'qwen3:4b' : tr('CLIの既定モデル','CLI default model'));
+    renderModelChoices();
     executable.value = profiles[shown].executable;
     executable.placeholder = binary || '';
     secret.value = '';
     keyRow.hidden = keyStatus.hidden = saveKey.hidden = forgetKey.hidden = kind !== 'api';
     pathRow.hidden = kind !== 'cli';
-    modelRow.hidden = false;
     if (kind === 'local') scope.textContent = tr('選曲の曲情報と場面検索の字幕テキストをこのPCのOllamaに渡します。','Track metadata and subtitle text go to Ollama on this computer.');
     else if (kind === 'cli') scope.textContent = tr('公式CLIで先に自分のアカウントにログインしてください。AI実行時に検索語、曲情報または字幕テキストが提供元に送信されます。','Sign in to your own account in the official CLI first. AI requests send your query and track metadata or subtitle text to the provider.');
     else scope.textContent = tr('検索語、曲情報または字幕テキストを選択したAPIに送信します。APIの利用枠・料金が適用されます。','Your query and track metadata or subtitle text go to this API. API quotas and billing apply.');
@@ -237,11 +266,12 @@ function aiSettings(saved,onConnected) {
     showKeyStatus();
     renderStatus();
   };
-  provider.onchange = () => { stash(); shown = provider.value; render(); };
+  provider.onchange = () => { stash(); shown = provider.value; render(); if (box.open) refreshModelOptions(); };
+  modelSelect.onchange = () => { customRow.hidden = modelSelect.value !== '__custom__'; if (!customRow.hidden) model.focus(); };
   executable.oninput = renderStatus;
   render();
   const box = optionGroup(tr('AIプロバイダー','AI provider'),labelled(tr('接続方式','Connection'),provider),
-    connection,guidance,keyRow,keyStatus,actions,advanced,modelList,setup,scope,feedback);
+    connection,guidance,modelPicker,modelHelp,customRow,keyRow,keyStatus,actions,advanced,setup,scope,feedback);
   box.addEventListener('toggle',async () => {
     if (!box.open) return;
     try {
@@ -250,6 +280,7 @@ function aiSettings(saved,onConnected) {
       storageUnavailable = Boolean(status.storageUnavailable);
       showKeyStatus();
       await refreshDiscovery();
+      await refreshModelOptions();
     }
     catch (error) { reportError(feedback,error); }
   });
