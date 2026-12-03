@@ -183,6 +183,25 @@ app.whenReady().then(async () => {
   });
   handle('initial', settings);
   handle('files', async () => { await pruneMissingFiles(); return [...files.values()].map(publicItem); });
+  handle('removeFile', async id => {
+    if (typeof id !== 'string') return false;
+    const removed = files.delete(id);
+    shared.delete(id);
+    if (removed) {
+      loopback?.refreshShares();
+      lan?.refreshShares();
+      await persist();
+    }
+    return removed;
+  });
+  handle('clearLibrary', async () => {
+    files.clear();
+    shared.clear();
+    loopback?.refreshShares();
+    lan?.refreshShares();
+    await persist();
+    return true;
+  });
   handle('persist', value => {
     const previous = options.integrations?.convert;
     const language = options.language;

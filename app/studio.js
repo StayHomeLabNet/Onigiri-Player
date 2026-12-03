@@ -597,9 +597,25 @@ async function openSettings(section = '') {
   const clearHistoryBtn = button(tr('再生履歴を削除','Clear playback history'),async () => {
     state.history = [];
     state.positions = {};
+    await syncLibraryFiles();
     renderLists();
     await save(true);
     resetResult.textContent = tr('再生履歴を削除しました。','Playback history cleared.');
+  });
+  const clearLibraryBtn = button(tr('ライブラリを消去','Clear library'),async () => {
+    await api.clearLibrary();
+    items.clear();
+    state.queue = [];
+    state.index = -1;
+    state.history = [];
+    state.positions = {};
+    state.favorites = [];
+    state.playCounts = {};
+    state.external = {};
+    clearCurrent();
+    renderLists();
+    await save(true);
+    resetResult.textContent = tr('ライブラリを消去しました。','Library cleared.');
   });
   const resetSoundBtn = button(tr('音質・EQ設定を初期化','Reset sound settings'),async () => {
     state.sound = OnigiriSound.settings();
@@ -752,7 +768,7 @@ async function openSettings(section = '') {
   };
   const importBackupBtn = button(tr('バックアップ復元','Restore backup (JSON)'),() => backupInput.click());
   const resetActions = element('div',null,'row');
-  resetActions.append(exportBackupBtn,importBackupBtn,backupInput,clearHistoryBtn,resetSoundBtn,resetAppBtn);
+  resetActions.append(exportBackupBtn,importBackupBtn,backupInput,clearHistoryBtn,clearLibraryBtn,resetSoundBtn,resetAppBtn);
   const dataReset = optionGroup(tr('データと初期化','Data and reset'),resetActions,resetResult);
   const generalGrid = element('div',null,'settings-grid-2');
   const langField = labelled(tr('表示言語（メニューバー連動）','Display language'),languagePicker);

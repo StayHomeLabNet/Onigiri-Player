@@ -240,6 +240,7 @@ function renderMode() {
   for (const [key,selected] of [['purpose',state.purpose],['mode',state.complexity],['tab',state.tab]]) {
     document.querySelectorAll('[data-'+key+']').forEach(el => el.setAttribute('aria-current',el.dataset[key] === selected));
   }
+  if (state.purpose === 'music') syncLibraryFiles().catch(() => {});
 }
 function language() {
   translatePage(state.language);
@@ -368,7 +369,8 @@ function renderLists() {
     }
     row($('library'),itemName(item.id),() => enqueue([item],true),[
       controlHint(button(isFavorite(item.id) ? '★' : '☆',() => toggleFavorite(item.id)),'お気に入り','Favorite'),
-      controlHint(button('⤵',() => playNext(item.id)),'次に再生','Play next')
+      controlHint(button('⤵',() => playNext(item.id)),'次に再生','Play next'),
+      controlHint(button('×',() => removeFromLibrary(item.id)),'ライブラリから削除','Remove from library')
     ]);
   }
   state.notes.forEach((note,index) => row($('noteItems'),clock(note.time) + ' · ' + note.text,() => {
@@ -1314,15 +1316,18 @@ function qrImage(text) {
   for (let y=0;y<count;y++) for (let x=0;x<count;x++) if (qr.isDark(y,x)) context.fillRect((x+4)*scale,(y+4)*scale,scale,scale);
   return canvas;
 }
-async function sharing() {
-  const [networks,liveFiles] = await Promise.all([api.interfaces(),api.files()]);
-  const liveIds = new Set(liveFiles.map(item => item.id));
-  const activeIds = new Set([...state.queue,...state.lists.flatMap(list => list.ids),...(current ? [current.id] : [])]);
+async function syncLibraryFiles(liveFiles) {
+  const list = liveFiles || await api.files();
+  const liveIds = new Set(list.map(item => item.id));
+  const activeIds = new Set([...state.queue,...state.lists.flatMap(l => l.ids),...(current ? [current.id] : [])]);
   let libraryChanged = false;
-  for (const item of liveFiles) items.set(item.id,item);
+  for (const item of list) items.set(item.id,item);
   for (const [id,item] of [...items]) {
     if (!item.youtube && !item.url && !liveIds.has(id)) {
       items.delete(id);
+      state.queue = state.queue.filter(q => q !== id);
+      state.history = state.history.filter(h => h !== id);
+      state.favorites = (state.favorites || []).filter(f => f !== id);
       libraryChanged = true;
     } else if (item.youtube && !activeIds.has(id)) {
       items.delete(id);
@@ -1334,6 +1339,8 @@ async function sharing() {
       }
     }
   }
+  if (current && !items.has(current.id)) clearCurrent();
+  else if (current) state.index = state.queue.indexOf(current.id);
   const nextShared = config.shared.filter(id => items.has(id));
   if (nextShared.length !== config.shared.length) {
     config.shared = nextShared;
@@ -1341,6 +1348,22 @@ async function sharing() {
     await api.share(config.shared,config.subtitleShares);
   }
   if (libraryChanged) { renderLists(); await save(true); }
+}
+async function removeFromLibrary(id) {
+  items.delete(id);
+  if (current?.id === id) clearCurrent();
+  state.queue = state.queue.filter(q => q !== id);
+  state.index = current ? state.queue.indexOf(current.id) : Math.min(state.index,state.queue.length-1);
+  state.history = state.history.filter(h => h !== id);
+  state.favorites = (state.favorites || []).filter(f => f !== id);
+  await api.removeFile(id);
+  gapless?.schedule();
+  renderLists();
+  await save(true);
+}
+async function sharing() {
+  const [networks,liveFiles] = await Promise.all([api.interfaces(),api.files()]);
+  await syncLibraryFiles(liveFiles);
   const network = document.createElement('select');
   network.replaceChildren(option(tr('オフ','Off'),''),...networks.map(address => option(address,address)));
   network.value = activeLan?.address || '';
