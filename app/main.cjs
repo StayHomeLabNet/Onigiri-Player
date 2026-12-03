@@ -113,7 +113,7 @@ function handle(name, callback) {
 const start = address => startServer({address,files,shared:() => shared,shareItem,state:() => playback,converter,conversion:() => Boolean(config().convert),
   control:command => window?.webContents.send('control', command)});
 async function createWindow() {
-  window = new BrowserWindow({width:1220,height:820,minWidth:620,minHeight:580,backgroundColor:'#0f1219',icon:path.join(__dirname,'icon.png'),
+  window = new BrowserWindow({width:1270,height:820,minWidth:620,minHeight:580,backgroundColor:'#0f1219',icon:path.join(__dirname,'icon.png'),
     webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,backgroundThrottling:false}});
   const session = window.webContents.session;
   const permit = (contents,permission,{isMainFrame,requestingUrl} = {}) => {
