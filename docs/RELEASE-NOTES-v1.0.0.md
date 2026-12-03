@@ -14,4 +14,4 @@ Onigiri Player v1.0.0 is the first major release bringing together video/music p
 ### Verification
 
 - `node --test scripts/test-*.cjs`: 23 passed, 0 failed (1 skipped when `ONIGIRI_TEST_FFMPEG` / `ONIGIRI_TEST_FFPROBE` are not set).
-- `SHA256SUMS.txt` includes SHA-256 digests for all 4 macOS (`arm64`, `x64`) and Windows (`arm64`, `x64`) release archives.
+- `SHA256SUMS.txt` includes SHA-256 digests for all macOS (`.dmg` / `.zip`, `arm64` & `x64`), Windows (`-Setup.exe` / `.zip`, `arm64` & `x64`), and Linux (`.tar.gz`, `arm64` & `x64`) release packages.

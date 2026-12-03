@@ -50,7 +50,14 @@ build_target() {
     fi
     archive="$out/Onigiri-Player-$version-macOS-$arch.zip"
     ditto -c -k --keepParent "$appdir" "$archive"
-  else
+    unzip -tq "$archive"
+    local dmg_stage="$target_dir/dmg-stage"
+    mkdir -p "$dmg_stage"
+    ditto "$appdir" "$dmg_stage/Onigiri Player.app"
+    ln -s /Applications "$dmg_stage/Applications"
+    hdiutil create -volname "Onigiri Player $version" -srcfolder "$dmg_stage" -ov -format UDZO "$out/Onigiri-Player-$version-macOS-$arch.dmg" >/dev/null
+    hdiutil verify "$out/Onigiri-Player-$version-macOS-$arch.dmg" >/dev/null
+  elif [[ "$os" == win32 ]]; then
     mkdir "$target_dir/Onigiri Player"
     find "$target_dir" -mindepth 1 -maxdepth 1 ! -name 'Onigiri Player' -exec mv {} "$target_dir/Onigiri Player/" \;
     appdir="$target_dir/Onigiri Player"
@@ -58,12 +65,69 @@ build_target() {
     ditto "$source_dir" "$appdir/resources/app"
     archive="$out/Onigiri-Player-$version-Windows-$arch.zip"
     ditto -c -k --keepParent "$appdir" "$archive"
+    unzip -tq "$archive"
+    if command -v makensis >/dev/null 2>&1; then
+      local nsi="$target_dir/installer.nsi"
+      local setup="$out/Onigiri-Player-$version-Windows-$arch-Setup.exe"
+      cat > "$nsi" <<NSI
+Unicode True
+Name "Onigiri Player $version"
+OutFile "$setup"
+InstallDir "\$LOCALAPPDATA\\Programs\\Onigiri Player"
+RequestExecutionLevel user
+SetCompressor /SOLID lzma
+Page directory
+Page instfiles
+UninstPage uninstConfirm
+UninstPage instfiles
+
+Section "Install"
+  SetOutPath "\$INSTDIR"
+  File /r "$appdir\\*.*"
+  WriteUninstaller "\$INSTDIR\\Uninstall.exe"
+  CreateDirectory "\$SMPROGRAMS\\Onigiri Player"
+  CreateShortCut "\$SMPROGRAMS\\Onigiri Player\\Onigiri Player.lnk" "\$INSTDIR\\Onigiri Player.exe"
+  CreateShortCut "\$SMPROGRAMS\\Onigiri Player\\Uninstall.lnk" "\$INSTDIR\\Uninstall.exe"
+  CreateShortCut "\$DESKTOP\\Onigiri Player.lnk" "\$INSTDIR\\Onigiri Player.exe"
+  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OnigiriPlayer" "DisplayName" "Onigiri Player"
+  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OnigiriPlayer" "DisplayVersion" "$version"
+  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OnigiriPlayer" "Publisher" "StayHomeLabNet"
+  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OnigiriPlayer" "UninstallString" '"\$INSTDIR\\Uninstall.exe"'
+SectionEnd
+
+Section "Uninstall"
+  Delete "\$DESKTOP\\Onigiri Player.lnk"
+  RMDir /r "\$SMPROGRAMS\\Onigiri Player"
+  RMDir /r "\$INSTDIR"
+  DeleteRegKey HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OnigiriPlayer"
+SectionEnd
+NSI
+      makensis -V2 "$nsi"
+    fi
+  else
+    mkdir "$target_dir/Onigiri Player"
+    find "$target_dir" -mindepth 1 -maxdepth 1 ! -name 'Onigiri Player' -exec mv {} "$target_dir/Onigiri Player/" \;
+    appdir="$target_dir/Onigiri Player"
+    mv "$appdir/electron" "$appdir/onigiri-player"
+    chmod +x "$appdir/onigiri-player"
+    ditto "$source_dir" "$appdir/resources/app"
+    cat > "$appdir/onigiri-player.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=Onigiri Player
+Exec=onigiri-player %U
+Icon=onigiri-player
+Terminal=false
+Categories=AudioVideo;Player;
+DESKTOP
+    archive="$out/Onigiri-Player-$version-Linux-$arch.tar.gz"
+    tar -czf "$archive" -C "$target_dir" "Onigiri Player"
+    tar -tzf "$archive" >/dev/null
   fi
-  unzip -tq "$archive"
 }
 if [[ $# == 0 ]]; then
-  set -- darwin-arm64 darwin-x64 win32-x64 win32-arm64
+  set -- darwin-arm64 darwin-x64 win32-x64 win32-arm64 linux-x64 linux-arm64
 fi
 for target in "$@"; do
-  case "$target" in darwin-arm64|darwin-x64|win32-x64|win32-arm64) build_target "$target" ;; *) exit 2 ;; esac
+  case "$target" in darwin-arm64|darwin-x64|win32-x64|win32-arm64|linux-x64|linux-arm64) build_target "$target" ;; *) exit 2 ;; esac
 done

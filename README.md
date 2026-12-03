@@ -10,10 +10,11 @@ v1.0.0 では、動画・音楽・リラクゼーション・瞑想・学習/AI�
 
 ## 対応する配布物
 
-| OS | CPU | 起動方法 |
+| OS | CPU | 配布形式・起動方法 |
 | --- | --- | --- |
-| macOS | Apple Silicon（arm64） / Intel（x64） | ZIPを展開し、`Onigiri Player.app` を開く |
-| Windows | x64 / Arm64 | ZIPを展開し、フォルダ内の `Onigiri Player.exe` を開く |
+| macOS | Apple Silicon（arm64） / Intel（x64） | `.dmg` を開いて `Onigiri Player.app` を Applications へドラッグ、または `.zip` を展開 |
+| Windows | x64 / Arm64 | `-Setup.exe` インストーラーで導入、または `.zip` を展開して `Onigiri Player.exe` を開く |
+| Linux | x64 / Arm64 | `.tar.gz` を展開し、`./onigiri-player` を実行 |
 
 Windowsでは実行ファイルと同じフォルダに展開されたランタイムも必要です。macOS版はアドホック署名です。Developer ID署名・公証とWindows Authenticode署名は今回の配布には含まれません。公開した配布物は同じリリースの `SHA256SUMS.txt` と照合できます。
 
