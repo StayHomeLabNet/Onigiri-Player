@@ -108,13 +108,15 @@ Section "Install"
   File /r "$appdir\\*.*"
   WriteUninstaller "\$INSTDIR\\Uninstall.exe"
   CreateDirectory "\$SMPROGRAMS\\Onigiri Player"
-  CreateShortCut "\$SMPROGRAMS\\Onigiri Player\\Onigiri Player.lnk" "\$INSTDIR\\Onigiri Player.exe"
+  CreateShortCut "\$SMPROGRAMS\\Onigiri Player\\Onigiri Player.lnk" "\$INSTDIR\\Onigiri Player.exe" "" "\$INSTDIR\\resources\\app\\icon.ico" 0
   CreateShortCut "\$SMPROGRAMS\\Onigiri Player\\Uninstall.lnk" "\$INSTDIR\\Uninstall.exe"
-  CreateShortCut "\$DESKTOP\\Onigiri Player.lnk" "\$INSTDIR\\Onigiri Player.exe"
+  CreateShortCut "\$DESKTOP\\Onigiri Player.lnk" "\$INSTDIR\\Onigiri Player.exe" "" "\$INSTDIR\\resources\\app\\icon.ico" 0
   WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OnigiriPlayer" "DisplayName" "Onigiri Player"
+  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OnigiriPlayer" "DisplayIcon" "\$INSTDIR\\resources\\app\\icon.ico"
   WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OnigiriPlayer" "DisplayVersion" "$version"
   WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OnigiriPlayer" "Publisher" "StayHomeLabNet"
   WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OnigiriPlayer" "UninstallString" '"\$INSTDIR\\Uninstall.exe"'
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 SectionEnd
 
 Section "Uninstall"
@@ -122,6 +124,7 @@ Section "Uninstall"
   RMDir /r "\$SMPROGRAMS\\Onigiri Player"
   RMDir /r "\$INSTDIR"
   DeleteRegKey HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OnigiriPlayer"
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 SectionEnd
 NSI
       makensis -V2 "$nsi"
