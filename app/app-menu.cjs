@@ -35,6 +35,12 @@ function appMenu(platform,locale,action) {
     {label:t('ウインドウ','Window'),submenu:[
       role('minimize','最小化','Minimize'),role('zoom','ズーム','Zoom'),
       ...(mac ? [role('front','すべてを手前に表示','Bring All to Front')] : [role('close','ウインドウを閉じる','Close Window')])
+    ]},
+    {label:t('ヘルプ','Help'),role:'help',submenu:[
+      command('manual','オンラインマニュアル','Online Manual'),
+      command('shortcuts','キーボードショートカット','Keyboard shortcuts'),
+      separator,
+      command('updates','アップデートを確認','Check for updates')
     ]}
   ];
 }

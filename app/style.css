@@ -30,6 +30,7 @@ button:hover,.button:hover,button[aria-current=true],button[aria-pressed=true] {
 input[type=range],input[type=checkbox] {accent-color:var(--accent)}
 input[type=number] {width:5.1rem}
 input[type=search] {width:100%}
+.list-filter {width:100%;margin:.45rem 0}
 button:disabled,select:disabled,input:disabled {opacity:.48;cursor:default}
 a {color:var(--accent);text-underline-offset:3px}
 .bar,.actions,.row,.now,.transport,.seekline,.tabs,.section-heading {
@@ -124,6 +125,11 @@ dialog h2 {font-size:1.35rem;margin-bottom:1rem}
 .lan-card {display:grid;grid-template-columns:auto 1fr;align-items:center;gap:1rem;padding:.8rem;background:var(--surface);border:1px solid var(--line);border-radius:12px}
 .lan-card canvas {width:116px;height:116px;border-radius:7px}
 .lan-code {display:block;font-size:1.9rem;letter-spacing:.13em;font-variant-numeric:tabular-nums}
+.lan-url {display:inline-flex;align-items:center;gap:.45rem;flex-wrap:wrap;padding:.24rem .5rem;margin:.2rem 0 .45rem;border:1px solid var(--line);border-radius:7px;background:transparent;color:inherit;text-align:left;cursor:pointer}
+.lan-url:hover {border-color:var(--accent);background:var(--panel)}
+.lan-url code {font-size:.9rem}
+.lan-url-hint {font-size:.75rem;color:var(--muted)}
+.lan-devices-empty {margin:0;color:var(--muted);font-size:.86rem}
 .share-list {max-height:245px;overflow:auto;padding-right:.35rem}
 .share-list .row {justify-content:space-between;border-bottom:1px solid var(--line);padding:.3rem 0}
 #dimOverlay {position:fixed;inset:0;width:100%;height:100%;z-index:99;background:#000;color:#aaa;border:0}
@@ -144,7 +150,15 @@ html:has(.browser-app),.browser-app {width:100%;max-width:100%;overflow-x:clip}
 .browser-stage video {background:#050807}
 .browser-sounds {display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:.8rem;padding-block:.8rem .2rem}
 .browser-sounds label,.pairing form label {display:grid;gap:.32rem}
-.browser-transport details {margin-top:1rem;padding-top:.65rem;border-top:1px solid var(--line)}
+.browser-transport details,.host-card details {margin-top:1rem;padding-top:.65rem;border-top:1px solid var(--line);text-align:left}
+.host-sleep-controls {gap:.45rem;margin-top:.6rem}
+#hostSleepStatus {color:var(--muted);font-variant-numeric:tabular-nums}
+.host-library {margin-top:1rem;padding-top:.65rem;border-top:1px solid var(--line);text-align:left;display:grid;gap:.85rem}
+.host-library h3 {font-size:.95rem;margin:0 0 .45rem;color:var(--muted)}
+.host-library .items {max-height:220px;overflow:auto}
+.host-library .items li {display:flex;align-items:center}
+.host-library .items button {width:100%;text-align:left;overflow-wrap:anywhere;word-break:break-word;display:flex;justify-content:space-between;align-items:center;gap:.5rem}
+.host-library .items small {color:var(--muted);flex:none}
 .connection {color:var(--muted);font-size:.9rem}
 .connection.connected::before {display:inline-block;content:"";width:.48rem;height:.48rem;background:var(--accent);border-radius:100%;margin-right:.4rem}
 .host-card,.pairing {max-width:620px;margin:1rem auto;padding:clamp(1.2rem,4vw,2.6rem)}
@@ -153,7 +167,8 @@ html:has(.browser-app),.browser-app {width:100%;max-width:100%;overflow-x:clip}
 .host-controls {justify-content:center;margin-top:1rem}
 .pairing p {color:var(--muted);margin:.7rem 0 1.15rem}
 .pairing form {display:flex;gap:.8rem;align-items:end;flex-wrap:wrap}
-.pairing input {letter-spacing:.18em;width:9rem}
+.pairing input {letter-spacing:.18em;width:10.5rem;max-width:100%}
+.browser-app input:not([type=range],[type=checkbox]),.browser-app select,.browser-app textarea {font-size:16px}
 #message {margin:1rem 0}
 @media(max-width:960px) {
   .layout,.simple .layout {grid-template-columns:minmax(0,1fr) minmax(235px,31%)}

@@ -228,3 +228,20 @@ test('requests can be canceled and secret keys are kept separate by API provider
   assert.throws(() => keyChanges('openai','with space'));
   assert.deepEqual(keyFlags({'ai:openai':'one','ai:gemini':'two'}),{openai:true,anthropic:false,gemini:true});
 });
+
+test('summarize and translate tasks validate indices and sanitize output', async () => {
+  const wrap = payload => JSON.stringify({status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text:JSON.stringify(payload)}]}]});
+  const aiSum = createAI({
+    configuration:settings('openai'),readCredentials:async () => ({'ai:openai':'sample'}),
+    fetcher:async () => new Response(wrap({summary:'Short summary',chapters:[{index:0,title:'Intro'},{index:99,title:'Invalid'},{index:0,title:'Dup'}]}),{status:200})
+  });
+  const sum = await aiSum.generate('sum-1','summarize',{language:'ja',cues:[{index:0,text:'Hello'}]});
+  assert.deepEqual(sum,{ok:true,value:{summary:'Short summary',chapters:[{index:0,title:'Intro'}]}});
+
+  const aiTr = createAI({
+    configuration:settings('openai'),readCredentials:async () => ({'ai:openai':'sample'}),
+    fetcher:async () => new Response(wrap({translations:[{index:0,text:'こんにちは'},{index:5,text:'Bad'}]}),{status:200})
+  });
+  const trResult = await aiTr.generate('tr-1','translate',{targetLanguage:'ja',cues:[{index:0,text:'Hello'}]});
+  assert.deepEqual(trResult,{ok:true,value:{translations:[{index:0,text:'こんにちは'}]}});
+});

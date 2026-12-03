@@ -8,13 +8,16 @@ let queue = [], index = -1, revision = 0, fade, polling = false, hostState;
 let effects, graphPromise, conversion = false, prepare, remoteMode = false, paired = false;
 let preference = {};
 let lastSave = 0;
-const soundFields = ['speed','browserTuning','browserAmbience','browserAmbienceVolume'];
+const soundFields = ['speed','repeatLocal','browserTuning','browserAmbience','browserAmbienceVolume'];
 try { preference = JSON.parse(localStorage.getItem('onigiri.browser.player') || '{}') || {}; } catch {}
 for (const field of soundFields) if (preference[field] !== undefined) $(field).value = preference[field];
+let localShuffle = Boolean(preference.shuffleLocal);
+$('shuffleLocal').setAttribute('aria-pressed',String(localShuffle));
 if (Number.isFinite(preference.volume)) media.volume = Math.min(1,Math.max(0,preference.volume));
 if (OnigiriLocale.supported(preference.language)) language = preference.language;
 function savePreferences(position = false) {
   for (const field of soundFields) preference[field] = $(field).value;
+  preference.shuffleLocal = localShuffle;
   preference.language = language;
   preference.volume = media.volume;
   const item = queue[index];
@@ -33,6 +36,15 @@ const soundPanel = mountSoundControls($('browserSound'),preference.sound,{
   translate:tr,
   onChange:profile => { preference.sound = profile; savePreferences(); enableEffects().then(applyEffects); }
 });
+let hostSoundLock = 0, hostSoundSnapshot = '';
+const hostSoundPanel = mountSoundControls($('hostSound'),OnigiriSound.settings(),{
+  translate:tr,
+  onChange:profile => {
+    hostSoundLock = Date.now() + 900;
+    hostSoundSnapshot = JSON.stringify(profile);
+    control('sound',0,{sound:profile});
+  }
+});
 let lastMessage = ['', ''];
 const status = (ja = '',en = '') => {
   lastMessage = [ja,en];
@@ -49,6 +61,7 @@ function renderLanguage() {
   if ($('local').classList.contains('audio-only') && queue[index]) $('emptyTitle').textContent = queue[index].name;
   connected(paired);
   soundPanel.relabel();
+  hostSoundPanel.relabel();
   status(...lastMessage);
 }
 OnigiriLocale.languageOptions($('language'));
@@ -65,12 +78,31 @@ async function request(endpoint, parameters, method, signal, body) {
     return null;
   }
 }
+function updateMediaSession() {
+  if (!('mediaSession' in navigator)) return;
+  const item = queue[index];
+  const hasMedia = !remoteMode && item && !item.youtube && Boolean(media.getAttribute('src'));
+  if (!hasMedia) {
+    navigator.mediaSession.playbackState = 'none';
+    return;
+  }
+  if (typeof MediaMetadata === 'function') {
+    navigator.mediaSession.metadata = new MediaMetadata({title:item.name,artist:'Onigiri Player'});
+  }
+  navigator.mediaSession.playbackState = media.paused || media.ended ? 'paused' : 'playing';
+  if (typeof navigator.mediaSession.setPositionState === 'function' && Number.isFinite(media.duration) && media.duration > 0) {
+    try {
+      navigator.mediaSession.setPositionState({duration:media.duration,playbackRate:media.playbackRate || 1,position:Math.min(media.currentTime,media.duration)});
+    } catch {}
+  }
+}
 function syncTransport() {
   const youtube = Boolean(queue[index]?.youtube);
   const hasMedia = Boolean(media.getAttribute('src'));
   $('togglePlay').textContent = hasMedia && !media.paused && !media.ended ? '⏸' : '▶';
   $('togglePlay').disabled = youtube || !queue.length;
   $('stopLocal').disabled = youtube || !hasMedia;
+  updateMediaSession();
 }
 function clearMedia() {
   media.pause();
@@ -178,7 +210,7 @@ async function select(next, {manual = true,converted = false,position} = {}) {
   $('convertLocal').hidden = Boolean(!conversion || item.youtube || converted);
   $('localTitle').textContent = item.name;
   $('soundPanel').hidden = Boolean(item.youtube);
-  Array.from($('library').children).forEach((li,i) => li.firstElementChild.setAttribute('aria-current',i === index));
+  Array.from($('library').children).forEach(li => li.firstElementChild.setAttribute('aria-current',Number(li.dataset.index) === index));
   if (item.youtube) {
     effects?.setAmbience('off',0);
     $('externalLink').href = 'https://www.youtube.com/watch?v='+item.youtube;
@@ -262,19 +294,43 @@ async function refresh() {
     clearMedia();
     $('localTitle').textContent = '—';
   }
-  $('library').replaceChildren(...queue.map((item,i) => {
+  renderLocalLibrary();
+  if (!queue.length) status('ホストのLAN共有で再生する項目を選択してください。','Choose the items to share on the host.');
+  else status();
+  syncTransport();
+}
+function renderLocalLibrary() {
+  const filter = $('browserFilter').value.trim().toLowerCase();
+  $('library').replaceChildren(...queue.flatMap((item,i) => {
+    if (filter && !item.name.toLowerCase().includes(filter)) return [];
     const li = document.createElement('li'), button = document.createElement('button');
+    li.dataset.index = String(i);
     button.className = 'item-name';
     button.textContent = item.name;
     button.setAttribute('aria-current',i === index);
     button.onclick = () => select(i);
     li.append(button);
-    return li;
+    return [li];
   }));
-  if (!queue.length) status('ホストのLAN共有で再生する項目を選択してください。','Choose the items to share on the host.');
-  else status();
-  syncTransport();
 }
+function advance(step, manual = true) {
+  if (!queue.length) return;
+  if (localShuffle && queue.length > 1) {
+    let pick = index;
+    while (pick === index) pick = Math.floor(Math.random()*queue.length);
+    return select(pick,{manual});
+  }
+  const next = index + step;
+  if (next >= 0 && next < queue.length) return select(next,{manual});
+  if ($('repeatLocal').value === 'all') return select(step > 0 ? 0 : queue.length-1,{manual});
+}
+$('browserFilter').oninput = renderLocalLibrary;
+$('shuffleLocal').onclick = () => {
+  localShuffle = !localShuffle;
+  $('shuffleLocal').setAttribute('aria-pressed',String(localShuffle));
+  savePreferences();
+};
+$('repeatLocal').onchange = () => savePreferences();
 $('pairForm').onsubmit = async event => {
   event.preventDefault();
   const response = await request('/pair',null,'POST',undefined,{code:$('code').value});
@@ -283,8 +339,8 @@ $('pairForm').onsubmit = async event => {
   else if (response) status('ペアリングコードが一致しません。','Pairing code did not match.');
 };
 $('refresh').onclick = refresh;
-$('previous').onclick = () => select(index-1);
-$('next').onclick = () => select(index+1);
+$('previous').onclick = () => advance(-1);
+$('next').onclick = () => advance(1);
 $('togglePlay').onclick = async () => {
   if (queue[index]?.youtube) return;
   if (!media.getAttribute('src')) { if (queue.length) select(index >= 0 ? index : 0); return; }
@@ -302,7 +358,12 @@ $('stopLocal').onclick = () => {
 $('convertLocal').onclick = () => select(index,{converted:true,position:media.currentTime});
 $('speed').onchange = () => { media.playbackRate = Number($('speed').value); savePreferences(); };
 media.onplay = syncTransport;
-media.onended = () => { syncTransport(); savePreferences(true); select(index+1,{manual:false}); };
+media.onended = () => {
+  syncTransport();
+  savePreferences(true);
+  if ($('repeatLocal').value === 'one') select(index,{manual:false,position:0});
+  else advance(1,false);
+};
 media.onpause = () => { syncTransport(); savePreferences(true); };
 media.ontimeupdate = () => {
   const now = Date.now();
@@ -310,8 +371,41 @@ media.ontimeupdate = () => {
 };
 window.addEventListener('pagehide',() => savePreferences(true));
 media.onvolumechange = () => { if (!fade) savePreferences(); };
-for (const id of soundFields.filter(field => field !== 'speed')) {
+for (const id of soundFields.filter(field => field !== 'speed' && field !== 'repeatLocal')) {
   $(id).oninput = () => { savePreferences(); enableEffects().then(applyEffects); };
+}
+let hostLibrarySnapshot = '';
+function renderHostLibrary() {
+  const queueItems = hostState?.queue || [];
+  const lists = hostState?.lists || [];
+  const show = Boolean(hostState?.control && (queueItems.length || lists.length));
+  $('hostLibrary').hidden = !show;
+  if (!show) { hostLibrarySnapshot = ''; return; }
+  const snapshot = JSON.stringify({index:hostState.index,queue:queueItems,lists});
+  if (snapshot === hostLibrarySnapshot) return;
+  hostLibrarySnapshot = snapshot;
+  $('hostQueue').replaceChildren(...queueItems.map(item => {
+    const li = document.createElement('li');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = item.name;
+    if (item.index === hostState.index) btn.setAttribute('aria-current','true');
+    btn.onclick = () => control('selectTrack',item.index);
+    li.append(btn);
+    return li;
+  }));
+  $('hostListsSection').hidden = !lists.length;
+  $('hostLists').replaceChildren(...lists.map(list => {
+    const li = document.createElement('li');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    const count = document.createElement('small');
+    count.textContent = String(list.count);
+    btn.append(list.name,count);
+    btn.onclick = () => control('selectList',list.index);
+    li.append(btn);
+    return li;
+  }));
 }
 async function poll() {
   if (polling || $('content').hidden) return;
@@ -331,7 +425,26 @@ async function poll() {
     $('seek').max = hostState.duration || 1;
     if (document.activeElement !== $('seek')) $('seek').value = hostState.time || 0;
     if (document.activeElement !== $('volume')) $('volume').value = hostState.volume || 0;
-    for (const el of $('host').querySelectorAll('input,button')) el.disabled = !hostState.control || hostState.external;
+    for (const el of $('host').querySelectorAll('input,button,select')) {
+      el.disabled = el.closest('#hostLibrary,#hostSleepPanel') ? !hostState.control : !hostState.control || hostState.external;
+    }
+    if (hostState.sleep) {
+      if (document.activeElement !== $('hostFinishTrack')) $('hostFinishTrack').checked = Boolean(hostState.sleep.finishTrack);
+      $('hostSleepCancel').disabled = !hostState.control || !hostState.sleep.active;
+      $('hostSleepStatus').value = !hostState.sleep.active ? '' :
+        hostState.sleep.waiting ? tr('曲の終了後に停止','Stops after track') : time(hostState.sleep.remaining);
+    }
+    if (hostState.control && Date.now() > hostSoundLock && !$('hostSoundPanel').contains(document.activeElement)) {
+      $('hostTuning').value = String(hostState.tuning ?? 0);
+      $('hostAmbience').value = hostState.ambience || 'off';
+      if (hostState.ambience && hostState.ambience !== 'off') $('hostAmbienceVolume').value = hostState.ambienceVolume ?? .25;
+      const nextSound = JSON.stringify(hostState.sound || {});
+      if (hostState.sound && nextSound !== hostSoundSnapshot) {
+        hostSoundSnapshot = nextSound;
+        hostSoundPanel.replace(hostState.sound);
+      }
+    }
+    renderHostLibrary();
     if (!hostState.control) status('ホスト操作をデスクトップ側で許可してください。','Allow host control on the desktop.');
     else if (hostState.external) status('YouTubeプレイヤーで操作してください。','Use the YouTube player to control playback.');
     else status();
@@ -348,21 +461,48 @@ function changeMode(host) {
     $('browserEmbed').removeAttribute('src');
     $('browserEmbed').hidden = true;
     applyEffects();
+    updateMediaSession();
     poll();
   } else {
     if (queue[index]?.youtube) select(index,{manual:false});
     applyEffects();
+    updateMediaSession();
     status();
   }
 }
 $('remote').onclick = () => changeMode(true);
 $('independent').onclick = () => changeMode(false);
-function control(action,value = 0) {
-  if (hostState?.control && !hostState.external) request('/control',{action,value},'POST');
+function control(action,value = 0,body) {
+  const allowExternal = action === 'selectTrack' || action === 'selectList' || action === 'sleep';
+  if (hostState?.control && (allowExternal || !hostState.external)) request('/control',body ? {action} : {action,value},'POST',undefined,body);
 }
 document.querySelectorAll('[data-action]').forEach(el => { el.onclick = () => control(el.dataset.action); });
+document.querySelectorAll('[data-sleep]').forEach(el => {
+  el.onclick = () => control('sleep',0,{minutes:Number(el.dataset.sleep),finishTrack:$('hostFinishTrack').checked});
+});
 $('seek').onchange = () => control('seek',$('seek').value);
 $('volume').onchange = () => control('volume',$('volume').value);
+$('hostTuning').onchange = () => { hostSoundLock = Date.now() + 900; control('tuning',$('hostTuning').value); };
+const sendHostAmbience = () => {
+  hostSoundLock = Date.now() + 900;
+  const mode = $('hostAmbience').value;
+  if (mode !== 'off' && Number($('hostAmbienceVolume').value) === 0) $('hostAmbienceVolume').value = .25;
+  control('ambience',0,{mode,volume:Number($('hostAmbienceVolume').value)});
+};
+$('hostAmbience').onchange = sendHostAmbience;
+$('hostAmbienceVolume').oninput = sendHostAmbience;
+if ('mediaSession' in navigator) {
+  const actions = {
+    play:() => { if (!remoteMode && media.paused) $('togglePlay').click(); },
+    pause:() => { if (!remoteMode && !media.paused) media.pause(); },
+    previoustrack:() => { if (!remoteMode) select(index-1); },
+    nexttrack:() => { if (!remoteMode) select(index+1); },
+    seekto:details => { if (!remoteMode && media.readyState >= 1 && Number.isFinite(details?.seekTime)) { media.currentTime = details.seekTime; updateMediaSession(); } }
+  };
+  for (const [name,handler] of Object.entries(actions)) {
+    try { navigator.mediaSession.setActionHandler(name,handler); } catch {}
+  }
+}
 renderLanguage();
 async function connect() {
   if (sameComputer && location.hash.startsWith('#connect=')) {

@@ -10,10 +10,10 @@ test('updater compares stable versions by numeric component', () => {
   assert.equal(newer('v0.8.12','0.9.0'),false);
 });
 test('updater requires the matching GitHub asset, architecture and digest', () => {
-  const name = 'Onigiri-Player-0.10.0-macOS-arm64.zip';
-  const release = {tag_name:'v0.10.0',assets:[{name,state:'uploaded',size:100,digest:'sha256:'+'a'.repeat(64),
-    browser_download_url:`https://github.com/${releaseRepository}/releases/download/v0.10.0/${name}`}]};
-  assert.equal(releaseAsset(release,{platform:'darwin',arch:'arm64'}).version,'0.10.0');
+  const name = 'Onigiri-Player-1.1.0-macOS-arm64.zip';
+  const release = {tag_name:'v1.1.0',assets:[{name,state:'uploaded',size:100,digest:'sha256:'+'a'.repeat(64),
+    browser_download_url:`https://github.com/${releaseRepository}/releases/download/v1.1.0/${name}`}]};
+  assert.equal(releaseAsset(release,{platform:'darwin',arch:'arm64'}).version,'1.1.0');
   assert.equal(releaseAsset(release,{platform:'darwin',arch:'x64'}),null);
   assert.equal(releaseAsset({...release,prerelease:true},{platform:'darwin',arch:'arm64'}),null);
   const current = {...release,tag_name:'v0.9.3',assets:[{...release.assets[0],
@@ -44,6 +44,36 @@ test('same-version reinstall checks the exact tagged release', async t => {
   assert.equal(releaseBundle(app),true);
   const updater = createUpdater({app,progress:() => {}});
   assert.deepEqual(await updater.check('current'),{available:true,supported:true,version,size:100,reinstall:true,needsMove:false});
+});
+
+test('updater.info returns release notes, published date, and URL', async t => {
+  const platform = {darwin:'macOS',win32:'Windows'}[process.platform];
+  if (!platform || !['arm64','x64'].includes(process.arch)) return;
+  const nextVer = '99.0.0';
+  const name = `Onigiri-Player-${nextVer}-${platform}-${process.arch}.zip`;
+  const releaseUrl = `https://github.com/${releaseRepository}/releases/tag/v${nextVer}`;
+  t.mock.method(globalThis,'fetch',async url => {
+    assert.equal(url,`https://api.github.com/repos/${releaseRepository}/releases/latest`);
+    return Response.json({
+      tag_name:'v'+nextVer,
+      published_at:'2026-12-03T00:00:00Z',
+      html_url:releaseUrl,
+      body:'### Highlights\n- New update dialog',
+      assets:[{name,state:'uploaded',size:2048,digest:'sha256:'+'b'.repeat(64),
+        browser_download_url:`https://github.com/${releaseRepository}/releases/download/v${nextVer}/${name}`}]
+    });
+  });
+  const app = {isPackaged:false,getPath:() => '/tmp/dev',getAppPath:() => '/tmp/dev/app'};
+  const updater = createUpdater({app,progress:() => {}});
+  const info = await updater.info('latest');
+  assert.equal(info.currentVersion,version);
+  assert.equal(info.latestVersion,nextVer);
+  assert.equal(info.publishedAt,'2026-12-03T00:00:00Z');
+  assert.equal(info.releaseUrl,releaseUrl);
+  assert.equal(info.notes,'### Highlights\n- New update dialog');
+  assert.equal(info.filename,name);
+  assert.equal(info.available,true);
+  assert.equal(info.supported,false);
 });
 
 test('only the release bundle layout can use in-app updates', () => {

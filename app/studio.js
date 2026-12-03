@@ -31,41 +31,228 @@ async function refreshYoutubeGuide() {
       tr('YouTube選曲にはGoogle CloudのAPIキーが必要です。','YouTube selection needs a Google Cloud API key.');
   } catch (error) { reportError(status,error); }
 }
-async function checkUpdate(controls, result, mode = 'latest') {
-  for (const control of controls) control.disabled = true;
-  result.textContent = tr('GitHub Releasesを確認中…','Checking GitHub Releases…');
-  try {
-    const update = await api.updateCheck(mode);
-    if (!update.available) {
-      result.textContent = update.supported ? tr('利用可能な新しいバージョンはありません。','No newer version is available.') :
-        tr('アプリ内更新はmacOS・Windowsの配布版で利用できます。','In-app updates require the packaged macOS or Windows build.');
-      if (update.supported && update.reinstall) result.textContent =
-        tr('このバージョンの再インストール用ファイルが見つかりませんでした。','No reinstall archive was found for this version.');
+let cachedUpdateInfo, cachedUpdateAt = '';
+function renderInlineRelease(parent, text) {
+  const parts = String(text).split(/(`[^`]+`|\*\*[^*]+\*\*)/g);
+  for (const part of parts) {
+    if (!part) continue;
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) parent.append(element('code',part.slice(1,-1)));
+    else if (part.startsWith('**') && part.endsWith('**') && part.length > 4) parent.append(element('strong',part.slice(2,-2)));
+    else parent.append(document.createTextNode(part));
+  }
+}
+function renderReleaseNotes(container, markdown) {
+  container.replaceChildren();
+  const text = String(markdown || '').trim();
+  if (!text) {
+    container.append(element('p',tr('リリースノートはありません。','No release notes available.')));
+    return;
+  }
+  let list;
+  const flushList = () => { if (list) { container.append(list); list = null; } };
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) { flushList(); continue; }
+    const heading = /^(#{1,4})\s+(.*)$/.exec(line);
+    if (heading) {
+      flushList();
+      const h = element(heading[1].length <= 2 ? 'h3' : 'h4');
+      renderInlineRelease(h,heading[2]);
+      container.append(h);
+      continue;
+    }
+    const bullet = /^[-*•]\s+(.*)$/.exec(line);
+    if (bullet) {
+      if (!list) list = document.createElement('ul');
+      const li = document.createElement('li');
+      renderInlineRelease(li,bullet[1]);
+      list.append(li);
+      continue;
+    }
+    flushList();
+    const p = document.createElement('p');
+    renderInlineRelease(p,line);
+    container.append(p);
+  }
+  flushList();
+}
+function createUpdatePanel({onClose} = {}) {
+  const panel = element('div',null,'update-panel');
+  const header = element('div',null,'update-header');
+  const badge = element('span',tr('未確認','Not checked'),'update-badge');
+  header.append(element('strong',tr('アップデートと更新内容','Updates and release notes')),badge);
+
+  const summaryCard = element('div',null,'update-summary-card');
+  const versions = element('div',null,'update-versions');
+  const currentBox = element('div',null,'update-ver-box');
+  currentBox.append(element('small',tr('現在のバージョン','Current version')),element('strong','v'+configVersion));
+  const latestBox = element('div',null,'update-ver-box');
+  const latestVerEl = element('strong','—');
+  latestBox.append(element('small',tr('最新バージョン','Latest version')),latestVerEl);
+  const dateBox = element('div',null,'update-ver-box');
+  const dateEl = element('strong','—');
+  dateBox.append(element('small',tr('公開日','Published')),dateEl);
+  versions.append(currentBox,element('span','→'),latestBox,dateBox);
+
+  const metaRow = element('div',null,'update-meta-row');
+  const checkedEl = element('span',cachedUpdateAt ? tr('最終確認: ','Last checked: ')+cachedUpdateAt : tr('未確認','Not checked'));
+  const checkBtn = button(tr('↻ アップデートを確認','↻ Check for updates'),() => refresh('latest'));
+  const reinstallBtn = button(tr('再インストールを確認','Check reinstall'),() => refresh('current'));
+  const checkGroup = element('div',null,'row');
+  checkGroup.append(checkBtn,reinstallBtn);
+  metaRow.append(checkedEl,checkGroup);
+  summaryCard.append(versions,metaRow);
+
+  const actions = element('div',null,'update-actions');
+  const applyBtn = button(tr('今すぐ適用','Apply update'),() => runInstall(),'primary');
+  const saveBtn = button(tr('⬇ インストーラーを保存','⬇ Save installer'),() => runSave());
+  const openBtn = button(tr('↗ GitHub リリースを開く','↗ Open GitHub Release'),() => api.updateOpenRelease(cachedUpdateInfo?.releaseUrl));
+  const laterBtn = button(tr('🕒 後で通知','🕒 Remind later'),() => { if (onClose) onClose(); });
+  const skipBtn = button(tr('このバージョンをスキップ','Skip this version'),() => toggleSkip());
+  applyBtn.hidden = true;
+  laterBtn.hidden = !onClose;
+  skipBtn.hidden = true;
+  actions.append(applyBtn,saveBtn,openBtn,laterBtn,skipBtn);
+
+  const progress = document.createElement('progress');
+  progress.className = 'update-progress';
+  progress.max = 100;
+  progress.value = 0;
+  progress.hidden = true;
+  const statusText = element('p');
+  statusText.style.margin = '0';
+
+  const notesCard = element('div',null,'update-notes-card');
+  const notesHead = element('div',null,'update-notes-head');
+  const notesTitle = element('strong',tr('リリースノート','Release notes'));
+  const notesGithub = button(tr('↗ GitHub','↗ GitHub'),() => api.updateOpenRelease(cachedUpdateInfo?.releaseUrl));
+  notesHead.append(notesTitle,notesGithub);
+  const notesBody = element('div',null,'update-notes-body');
+  notesCard.append(notesHead,notesBody);
+
+  panel.append(header,summaryCard,actions,progress,statusText,notesCard);
+
+  function renderInfo(info) {
+    if (!info) {
+      renderReleaseNotes(notesBody,'');
+      saveBtn.disabled = true;
       return;
     }
-    if (update.needsMove) {
-      result.textContent = tr('アプリを「アプリケーション」フォルダなどへ移動して再起動し、もう一度お試しください。',
+    cachedUpdateInfo = info;
+    const latest = info.latestVersion || info.currentVersion;
+    latestVerEl.textContent = 'v'+latest;
+    latestBox.classList.toggle('is-new',Boolean(info.available && !info.reinstall));
+    dateEl.textContent = info.publishedAt ? info.publishedAt.slice(0,10) : '—';
+    notesTitle.textContent = tr('リリースノート','Release notes')+` (v${latest})`;
+    renderReleaseNotes(notesBody,info.notes);
+    saveBtn.disabled = !info.filename;
+    const hasNew = Boolean(info.available);
+    badge.textContent = !hasNew ? tr('最新','Up to date')+' v'+info.currentVersion :
+      info.reinstall ? tr('再インストール可能','Reinstall')+' v'+latest : tr('更新あり','Update available')+' v'+latest;
+    applyBtn.hidden = !hasNew;
+    if (hasNew) {
+      applyBtn.textContent = info.reinstall ? tr('🚀 v{version} を再インストール','🚀 Reinstall v{version}',{version:latest}) :
+        tr('🚀 v{version} を今すぐ適用','🚀 Install v{version} now',{version:latest});
+      applyBtn.disabled = !info.supported || info.needsMove;
+    }
+    const showSkip = hasNew && !info.reinstall;
+    skipBtn.hidden = !showSkip;
+    if (showSkip) {
+      const skipped = state.skippedVersion === latest;
+      skipBtn.textContent = skipped ?
+        tr('スキップ中: v{version} (解除)','Skipped: v{version} (Undo)',{version:latest}) :
+        tr('このバージョンをスキップ','Skip this version');
+      skipBtn.classList.toggle('primary',skipped);
+    }
+    if (hasNew && !info.supported) {
+      statusText.textContent = tr('アプリ内適用は配布版（macOS / Windows）で利用できます。「インストーラーを保存」または GitHub リリースから取得できます。',
+        'In-app install requires the packaged macOS or Windows build. Use Save installer or GitHub Release.');
+    } else if (hasNew && info.needsMove) {
+      statusText.textContent = tr('アプリを「アプリケーション」フォルダなどへ移動して再起動してから適用してください。',
         'Move the app to Applications or another writable folder, restart it, then try again.');
-      return;
+    } else if (!hasNew) {
+      statusText.textContent = tr('現在お使いのバージョンは最新です。','You are on the latest version.');
+    } else {
+      statusText.textContent = info.size ? `v${latest} · ${Math.round(info.size/1024/1024)} MB` : '';
     }
-    const install = button(update.reinstall ? tr('再インストールして再起動','Reinstall and restart') : tr('更新して再起動','Update and restart'),async () => {
-      install.disabled = true;
-      const unsubscribe = api.onUpdateProgress(percent => {
-        result.textContent = tr('ダウンロード中 {percent}%','Downloading {percent}%',{percent});
-      });
-      try {
-        await save(true);
-        await api.updateInstall();
-        result.textContent = tr('更新を適用しています…','Applying the update…');
-      } catch (error) {
-        reportError(result,error);
-        install.disabled = false;
-        result.append(' ',install);
-      } finally { unsubscribe(); }
-    },'primary');
-    result.replaceChildren('v'+update.version+' · '+Math.round(update.size/1024/1024)+' MB ',install);
-  } catch (error) { reportError(result,error); }
-  finally { for (const control of controls) control.disabled = false; }
+  }
+
+  async function toggleSkip() {
+    if (!cachedUpdateInfo?.latestVersion) return;
+    const v = cachedUpdateInfo.latestVersion;
+    state.skippedVersion = state.skippedVersion === v ? '' : v;
+    await save(true);
+    renderInfo(cachedUpdateInfo);
+  }
+
+  async function refresh(mode = 'latest') {
+    checkBtn.disabled = reinstallBtn.disabled = true;
+    statusText.textContent = tr('GitHub Releasesを確認中…','Checking GitHub Releases…');
+    try {
+      const info = await api.updateInfo(mode);
+      const now = new Date();
+      cachedUpdateAt = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+      checkedEl.textContent = tr('最終確認: ','Last checked: ')+cachedUpdateAt;
+      renderInfo(info);
+    } catch (error) { reportError(statusText,error); }
+    finally { checkBtn.disabled = reinstallBtn.disabled = false; }
+  }
+
+  async function runInstall() {
+    applyBtn.disabled = saveBtn.disabled = true;
+    progress.hidden = false; progress.value = 0;
+    const unsubscribe = api.onUpdateProgress(percent => {
+      progress.value = percent;
+      statusText.textContent = tr('ダウンロード中 {percent}%','Downloading {percent}%',{percent});
+    });
+    try {
+      await save(true);
+      await api.updateInstall();
+      statusText.textContent = tr('更新を適用しています…','Applying the update…');
+    } catch (error) {
+      reportError(statusText,error);
+      applyBtn.disabled = false;
+      saveBtn.disabled = !cachedUpdateInfo?.filename;
+      progress.hidden = true;
+    } finally { unsubscribe(); }
+  }
+
+  async function runSave() {
+    if (!cachedUpdateInfo?.filename) return;
+    saveBtn.disabled = applyBtn.disabled = true;
+    progress.hidden = false; progress.value = 0;
+    const unsubscribe = api.onUpdateProgress(percent => {
+      progress.value = percent;
+      statusText.textContent = tr('ダウンロード中 {percent}%','Downloading {percent}%',{percent});
+    });
+    try {
+      const savedPath = await api.updateSave(cachedUpdateInfo.filename);
+      statusText.textContent = savedPath ? tr('インストーラーを保存しました: ','Installer saved: ')+savedPath : '';
+    } catch (error) { reportError(statusText,error); }
+    finally {
+      unsubscribe();
+      progress.hidden = true;
+      saveBtn.disabled = !cachedUpdateInfo?.filename;
+      applyBtn.disabled = !cachedUpdateInfo?.available || !cachedUpdateInfo?.supported || cachedUpdateInfo?.needsMove;
+    }
+  }
+
+  renderInfo(cachedUpdateInfo);
+  refresh('latest');
+  return panel;
+}
+function openUpdates() {
+  const panel = createUpdatePanel({onClose:() => $('modal').close()});
+  const body = element('div',null,'settings-body');
+  body.append(panel);
+  const pending = modal(tr('アップデートと更新内容','Updates and release notes'),body);
+  $('modal').classList.add('settings-modal');
+  const closeIcon = button('×',() => $('modal').close(),'settings-close');
+  closeIcon.setAttribute('aria-label',tr('閉じる','Close'));
+  $('dialogTitle').append(closeIcon);
+  const okBtn = $('dialogForm').querySelector('button[value="ok"]');
+  if (okBtn) okBtn.hidden = true;
+  return pending.finally(() => { if (okBtn) okBtn.hidden = false; });
 }
 let playlistAIJob, sceneAIJob;
 function aiError(code) {
@@ -405,12 +592,7 @@ async function openSettings(section = '') {
   ]) setupLinks.append(button(label,() => api.youtubeSetup(page).catch(error => reportError(keyFeedback,error))));
   const google = optionGroup('YouTube',labelled('Data API key',key),labelled(tr('視聴地域','Viewing region'),paths.region),
     accounts,accountButtons,keyFeedback,setupSteps,setupLinks,element('p',tr('検索語はYouTubeに送信されます。非公開リストを作成するときだけ曲の動画IDを送信します。','Search terms go to YouTube. Video IDs are sent when creating a private playlist.')));
-  const check = button(tr('更新を確認','Check for updates'),() => checkUpdate([check,reinstall],updateResult));
-  const reinstall = button(tr('同じバージョンを再インストール','Reinstall this version'),() => checkUpdate([check,reinstall],updateResult,'current'));
-  const updateActions = element('div',null,'row');
-  updateActions.append(check,reinstall);
-  const updateResult = element('p');
-  const update = optionGroup(tr('バージョン更新','App updates'),element('p','Onigiri Player '+configVersion),updateActions,updateResult);
+  const update = createUpdatePanel({onClose:() => $('modal').close()});
   const resetResult = element('p');
   const clearHistoryBtn = button(tr('再生履歴を削除','Clear playback history'),async () => {
     state.history = [];
@@ -455,12 +637,170 @@ async function openSettings(section = '') {
     await save(true);
     resetResult.textContent = tr('再生・表示設定を初期化しました。','App settings reset.');
   });
+  const exportBackupBtn = button(tr('バックアップ書き出し','Export backup (JSON)'),() => {
+    const payload = {
+      app:'Onigiri Player',version:configVersion,exportedAt:new Date().toISOString(),
+      data:{
+        purpose:state.purpose,complexity:state.complexity,theme:state.theme,language:state.language,
+        lists:state.lists,presets:state.presets,notes:state.notes,favorites:state.favorites,
+        trackSettings:state.trackSettings,meditationStats:state.meditationStats,metadata:state.metadata,
+        sound:state.sound,controls:state.controls
+      }
+    };
+    downloadText('onigiri-player-backup.json',JSON.stringify(payload,null,2),'application/json');
+    resetResult.textContent = tr('バックアップを書き出しました。','Backup exported.');
+  });
+  const backupInput = document.createElement('input');
+  backupInput.type = 'file'; backupInput.accept = '.json,application/json'; backupInput.hidden = true;
+  backupInput.onchange = async event => {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    if (file.size > 5*1024*1024) {
+      resetResult.textContent = tr('バックアップファイルが大きすぎます。','Backup file is too large.');
+      return;
+    }
+    const safeKey = key => typeof key === 'string' && key.length > 0 && key.length <= 150 && !['__proto__','constructor','prototype'].includes(key);
+    const cleanText = (val,max = 300) => typeof val === 'string' ? val.slice(0,max) : '';
+    try {
+      const parsed = JSON.parse(await file.text());
+      const data = parsed?.data && typeof parsed.data === 'object' ? parsed.data : parsed;
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error('Invalid backup');
+      if (Array.isArray(data.lists)) {
+        state.lists = data.lists.slice(0,200).filter(item => item && typeof item === 'object').map(item => ({
+          name:cleanText(item.name,200) || tr('プレイリスト','Playlist'),
+          ids:Array.isArray(item.ids) ? item.ids.filter(id => typeof id === 'string' && id.length <= 120).slice(0,1000) : []
+        }));
+      }
+      if (data.presets && typeof data.presets === 'object' && !Array.isArray(data.presets)) {
+        const nextPresets = {};
+        for (const [k,v] of Object.entries(data.presets).slice(0,100)) {
+          if (!safeKey(k) || !v || typeof v !== 'object' || Array.isArray(v)) continue;
+          const entry = {};
+          for (const field of fields) if (Object.hasOwn(v,field) && ['string','number','boolean'].includes(typeof v[field])) entry[field] = v[field];
+          entry.sound = OnigiriSound.settings(v.sound);
+          nextPresets[k] = entry;
+        }
+        state.presets = nextPresets;
+      }
+      if (Array.isArray(data.notes)) {
+        state.notes = data.notes.slice(0,2000).filter(n => n && typeof n.id === 'string' && typeof n.text === 'string').map(n => ({
+          id:cleanText(n.id,120),
+          time:Number.isFinite(Number(n.time)) && Number(n.time) >= 0 ? Number(n.time) : 0,
+          text:cleanText(n.text,2000)
+        })).filter(n => n.id && n.text);
+      }
+      if (Array.isArray(data.favorites)) {
+        state.favorites = data.favorites.filter(id => typeof id === 'string' && id.length <= 120).slice(0,1000);
+      }
+      if (data.trackSettings && typeof data.trackSettings === 'object' && !Array.isArray(data.trackSettings)) {
+        const nextTracks = {};
+        for (const [k,v] of Object.entries(data.trackSettings).slice(0,200)) {
+          if (!safeKey(k) || !v || typeof v !== 'object') continue;
+          const speed = limit(v.speed,.25,3);
+          const seg = Array.isArray(v.segment) && v.segment.length === 2 && v.segment.every(n => Number.isFinite(Number(n)) && Number(n) >= 0) && Number(v.segment[1]) > Number(v.segment[0])
+            ? [Number(v.segment[0]),Number(v.segment[1])] : undefined;
+          nextTracks[k] = {speed,...(seg ? {segment:seg} : {})};
+        }
+        state.trackSettings = nextTracks;
+      }
+      if (data.meditationStats && typeof data.meditationStats === 'object') {
+        state.meditationStats = {
+          sessions:Math.max(0,Math.floor(Number(data.meditationStats.sessions) || 0)),
+          minutes:Math.max(0,Number(data.meditationStats.minutes) || 0)
+        };
+      }
+      if (data.metadata && typeof data.metadata === 'object' && !Array.isArray(data.metadata)) {
+        const nextMeta = {};
+        for (const [k,v] of Object.entries(data.metadata).slice(0,2000)) {
+          if (!safeKey(k) || !v || typeof v !== 'object') continue;
+          nextMeta[k] = {
+            ...(typeof v.title === 'string' ? {title:cleanText(v.title,300)} : {}),
+            ...(typeof v.artist === 'string' ? {artist:cleanText(v.artist,200)} : {}),
+            ...(typeof v.album === 'string' ? {album:cleanText(v.album,200)} : {}),
+            ...(Number.isFinite(Number(v.duration)) && Number(v.duration) >= 0 ? {duration:Number(v.duration)} : {})
+          };
+        }
+        state.metadata = nextMeta;
+      }
+      if (data.sound) state.sound = OnigiriSound.settings(data.sound);
+      if (data.controls && typeof data.controls === 'object' && !Array.isArray(data.controls)) {
+        const safeControls = {};
+        for (const field of fields) {
+          if (Object.hasOwn(data.controls,field) && ['string','number','boolean'].includes(typeof data.controls[field])) {
+            safeControls[field] = data.controls[field];
+          }
+        }
+        useControls(safeControls);
+        $('caption').dataset.size = value('subtitleSize') || 'medium';
+      }
+      if (purposes.includes(data.purpose)) state.purpose = data.purpose;
+      if (complexityLevels.includes(data.complexity)) state.complexity = data.complexity;
+      if (themeOrder.includes(data.theme)) { state.theme = data.theme; theme.value = state.theme; }
+      if (OnigiriLocale.supported(data.language)) { state.language = data.language; languagePicker.value = state.language; }
+      soundPanel.replace(state.sound);
+      syncOutputProfile();
+      syncFavoriteButton();
+      syncVisualizerVisibility();
+      renderTheme(); renderMode(); renderLists(); renderMeditationStats();
+      updateAudio(); updateAmbience(); updateTone(); language();
+      await save(true);
+      resetResult.textContent = tr('バックアップを復元しました。','Backup restored.');
+    } catch {
+      resetResult.textContent = tr('バックアップの読み込みに失敗しました。','Could not read backup file.');
+    }
+  };
+  const importBackupBtn = button(tr('バックアップ復元','Restore backup (JSON)'),() => backupInput.click());
   const resetActions = element('div',null,'row');
-  resetActions.append(clearHistoryBtn,resetSoundBtn,resetAppBtn);
+  resetActions.append(exportBackupBtn,importBackupBtn,backupInput,clearHistoryBtn,resetSoundBtn,resetAppBtn);
   const dataReset = optionGroup(tr('データと初期化','Data and reset'),resetActions,resetResult);
-  const pending = modal(tr('設定','Settings'),labelled(tr('言語','Language'),languagePicker),labelled(tr('テーマ','Theme'),theme),utilities,ai.box,google,dataReset,update);
-  if (section === 'ai') ai.box.open = true;
-  if (section === 'youtube') { google.open = true; key.focus(); }
+  const generalGrid = element('div',null,'settings-grid-2');
+  const langField = labelled(tr('表示言語（メニューバー連動）','Display language'),languagePicker);
+  langField.className = 'settings-field';
+  const themeField = labelled(tr('カラーテーマ','Color theme'),theme);
+  themeField.className = 'settings-field';
+  generalGrid.append(langField,themeField);
+  const generalPane = element('div',null,'settings-pane');
+  generalPane.append(element('div',null,'settings-card'));
+  generalPane.firstElementChild.append(generalGrid);
+  for (const details of [utilities,ai.box,google,dataReset]) details.open = true;
+  const tabs = [
+    {id:'general',icon:'⚙',label:tr('全般・表示','General & display'),node:generalPane},
+    {id:'media',icon:'♫',label:tr('メディアツール','Media tools'),node:utilities},
+    {id:'ai',icon:'✦',label:tr('AI接続','AI connection'),node:ai.box},
+    {id:'youtube',icon:'▶',label:'YouTube',node:google},
+    {id:'data',icon:'⛁',label:tr('データ・管理','Data & backup'),node:dataReset},
+    {id:'updates',icon:'↻',label:tr('バージョン更新','App updates'),node:update}
+  ];
+  const shell = element('div',null,'settings-shell');
+  const nav = element('div',null,'settings-nav');
+  nav.setAttribute('role','tablist');
+  const body = element('div',null,'settings-body');
+  const navButtons = new Map();
+  const selectTab = target => {
+    for (const tab of tabs) {
+      const active = tab.id === target;
+      navButtons.get(tab.id)?.setAttribute('aria-selected',String(active));
+      tab.node.hidden = !active;
+    }
+  };
+  for (const tab of tabs) {
+    const btn = button(`${tab.icon}  ${tab.label}`,() => selectTab(tab.id));
+    btn.setAttribute('role','tab');
+    navButtons.set(tab.id,btn);
+    nav.append(btn);
+    body.append(tab.node);
+  }
+  shell.append(nav,body);
+  const initialTab = tabs.some(tab => tab.id === section) ? section : 'general';
+  selectTab(initialTab);
+  const pending = modal(tr('設定 (Onigiri Player)','Settings (Onigiri Player)'),shell);
+  $('modal').classList.add('settings-modal');
+  const closeIcon = button('×',() => $('modal').close(),'settings-close');
+  closeIcon.setAttribute('aria-label',tr('閉じる','Close'));
+  $('dialogTitle').append(closeIcon);
+  $('dialogForm').lastElementChild.prepend(element('span',tr('設定は上部の言語・テーマ切替とも同期します。','Syncs with header language and theme controls.'),'settings-hint'));
+  if (section === 'youtube') key.focus();
   const accepted = await pending;
   key.value = '';
   ai.close();
@@ -774,6 +1114,64 @@ async function searchScenes(event) {
   if (ticket === sceneRevision && id === current?.id) $('sceneStatus').value = $('results').children.length ?
     tr('{count}件の場面が見つかりました。','{count} scenes found.',{count:$('results').children.length}) : tr('一致する場面がありません。','No matching scenes.');
 }
+async function summarizeTranscript() {
+  if (!current) return;
+  const all = cues();
+  if (!all.length) { $('transcriptStatus').value = tr('字幕を選ぶか、音声を文字起こししてください。','Choose subtitles or transcribe the audio first.'); return; }
+  cancelAIJob(sceneAIJob);
+  const id = current.id, step = Math.max(1,Math.ceil(all.length/200));
+  const sampled = all.filter((_,index) => index % step === 0).slice(0,200);
+  const job = newAIJob('cancelSceneAI');
+  sceneAIJob = job;
+  $('transcriptStatus').value = tr('AIで要約と目次を生成中…','Generating AI summary and chapters…');
+  try {
+    const result = await requestAI(job,'summarize',{
+      language:state.language,
+      cues:sampled.map((cue,index) => ({index,text:cue.text.slice(0,300)}))
+    });
+    if (id !== current?.id) return;
+    if (result.summary) state.notes.push({id,time:sampled[0]?.startTime || 0,text:tr('【要約】','[Summary] ')+result.summary});
+    for (const ch of result.chapters) {
+      const cue = sampled[ch.index];
+      if (cue) state.notes.push({id,time:cue.startTime,text:ch.title});
+    }
+    renderLists(); save();
+    $('transcriptStatus').value = result.summary || tr('目次を時刻付きメモに追加しました。','Chapters added to timestamped notes.');
+  } finally {
+    if (sceneAIJob === job) { sceneAIJob = undefined; $('cancelSceneAI').hidden = true; }
+  }
+}
+async function translateSubtitles() {
+  if (!current) return;
+  const all = cues();
+  if (!all.length) { $('transcriptStatus').value = tr('字幕を選ぶか、音声を文字起こししてください。','Choose subtitles or transcribe the audio first.'); return; }
+  const targetLanguage = await named(tr('字幕を翻訳','Translate subtitles'),tr('翻訳先の言語','Target language'));
+  if (!targetLanguage) return;
+  cancelAIJob(sceneAIJob);
+  const id = current.id;
+  const job = newAIJob('cancelSceneAI');
+  sceneAIJob = job;
+  $('transcriptStatus').value = tr('AIで字幕を翻訳中…','Translating subtitles with AI…');
+  try {
+    const translated = all.map(cue => ({startTime:cue.startTime,endTime:cue.endTime,text:cue.text}));
+    for (let offset = 0; offset < all.length; offset += 100) {
+      if (id !== current?.id) return;
+      const block = all.slice(offset,offset+100);
+      const result = await requestAI(job,'translate',{
+        targetLanguage,
+        cues:block.map((cue,index) => ({index,text:cue.text.slice(0,300)}))
+      });
+      for (const item of result.translations) {
+        if (translated[offset+item.index]) translated[offset+item.index].text = item.text;
+      }
+    }
+    if (id !== current?.id) return;
+    storeSubtitle(id,`AI (${targetLanguage})`,translated,true);
+    $('transcriptStatus').value = tr('翻訳字幕を追加しました。','Translated subtitle track added.');
+  } finally {
+    if (sceneAIJob === job) { sceneAIJob = undefined; $('cancelSceneAI').hidden = true; }
+  }
+}
 function notesMarkdown() {
   if (!state.notes.length) return '';
   const text = state.notes.map(note => '- '+clock(note.time)+' · '+itemName(note.id)+' · '+note.text.replace(/\r?\n/g,' ')).join('\n');
@@ -819,6 +1217,8 @@ function wireStudio() {
       return api.cancelTranscript();
     },
     editCue,
+    summarizeTranscript,
+    translateSubtitles,
     exportNotes:() => { const notes = notesMarkdown(); if (notes) downloadText('onigiri-player-notes.md',notes,'text/markdown'); },
     copyNotes:async () => {
       const notes = notesMarkdown();

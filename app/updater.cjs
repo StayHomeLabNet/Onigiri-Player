@@ -42,7 +42,7 @@ function releaseAsset(release, {platform = process.platform,arch = process.arch,
   if (!asset) return null;
   return {version:next,filename,url,size:asset.size,digest:asset.digest.slice(7).toLowerCase()};
 }
-async function getRelease(mode = 'latest') {
+async function fetchRelease(mode = 'latest') {
   const endpoint = mode === 'current' ? `tags/v${version}` : 'latest';
   const response = await fetch(`https://api.github.com/repos/${releaseRepository}/releases/${endpoint}`,{
     headers:{Accept:'application/vnd.github+json'},redirect:'error',signal:AbortSignal.timeout(15000)
@@ -50,7 +50,11 @@ async function getRelease(mode = 'latest') {
   if (!response.ok) throw Error('GitHub Releases · HTTP '+response.status);
   const release = await response.json();
   if (mode === 'current' && release.tag_name !== 'v'+version) return null;
-  return releaseAsset(release,{allowCurrent:mode === 'current'});
+  return release;
+}
+async function getRelease(mode = 'latest') {
+  const release = await fetchRelease(mode);
+  return release ? releaseAsset(release,{allowCurrent:mode === 'current'}) : null;
 }
 async function downloadUpdate(asset, file, progress) {
   const response = await fetch(asset.url,{signal:AbortSignal.timeout(1000*60*12)});
@@ -81,7 +85,8 @@ function detached(executable,args,log,directory) {
   });
 }
 function createUpdater({app,progress}) {
-  let asset, pending;
+  let asset, downloadableAsset, pending;
+  const fallbackReleaseUrl = `https://github.com/${releaseRepository}/releases`;
   return {
     async check(mode = 'latest') {
       if (!releaseBundle(app)) return {available:false,supported:false};
@@ -91,6 +96,48 @@ function createUpdater({app,progress}) {
       return asset ? {available:true,supported:true,version:asset.version,size:asset.size,reinstall:mode === 'current',
         needsMove:process.platform === 'darwin' && app.getPath('exe').includes('/AppTranslocation/')} :
         {available:false,supported:true,reinstall:mode === 'current'};
+    },
+    async info(mode = 'latest') {
+      if (!['latest','current'].includes(mode)) throw Error('Invalid update mode.');
+      const supported = releaseBundle(app);
+      const release = await fetchRelease(mode);
+      if (!release) {
+        return {currentVersion:version,latestVersion:version,available:false,supported,reinstall:mode === 'current',
+          releaseUrl:fallbackReleaseUrl,notes:'',publishedAt:''};
+      }
+      const latestTuple = versionTuple(release.tag_name);
+      const latestVersion = latestTuple ? latestTuple.join('.') : version;
+      const updateAsset = releaseAsset(release,{allowCurrent:mode === 'current'});
+      downloadableAsset = releaseAsset(release,{allowCurrent:true}) || updateAsset || undefined;
+      if (supported) asset = updateAsset || undefined;
+      const htmlUrl = typeof release.html_url === 'string' && release.html_url.startsWith(fallbackReleaseUrl) ? release.html_url : fallbackReleaseUrl;
+      return {
+        currentVersion:version,
+        latestVersion,
+        publishedAt:typeof release.published_at === 'string' ? release.published_at : '',
+        releaseUrl:htmlUrl,
+        notes:typeof release.body === 'string' ? release.body.slice(0,50000) : '',
+        filename:downloadableAsset?.filename || '',
+        size:downloadableAsset?.size || 0,
+        available:Boolean(updateAsset),
+        supported,
+        reinstall:mode === 'current',
+        needsMove:supported && process.platform === 'darwin' && app.getPath('exe').includes('/AppTranslocation/')
+      };
+    },
+    async saveInstaller(savePath) {
+      if (!downloadableAsset) throw Error('Check for an available update first.');
+      if (pending) throw Error('An update is already downloading.');
+      pending = true;
+      const tmp = savePath + '.part-' + randomUUID();
+      try {
+        await downloadUpdate(downloadableAsset,tmp,progress);
+        await fs.rename(tmp,savePath);
+        return savePath;
+      } catch (error) {
+        await fs.rm(tmp,{force:true}).catch(() => {});
+        throw error;
+      } finally { pending = false; }
     },
     async install(beforeQuit) {
       if (!asset) throw Error('Check for an available update first.');

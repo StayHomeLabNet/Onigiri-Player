@@ -1,6 +1,6 @@
 const {contextBridge,ipcRenderer,webUtils} = require('electron');
 const api = {};
-for (const name of ['initial','persist','files','open','openFolder','copyNotes','browser','share','interfaces','lan','devices','permission','state','fullscreen','mini','awake','youtube','youtubePlaylist','inspect','extract','transcribe','cancelTranscript','updateCheck','updateInstall','integrationStatus','youtubeKey','youtubeSetup','googleClient','googleConnect','googleDisconnect','youtubeSearch','youtubeExport','aiDiscover','aiModels','aiGenerate','aiCancel','aiKey','aiDocs']) {
+for (const name of ['initial','persist','files','open','openFolder','copyNotes','browser','share','interfaces','lan','devices','permission','state','fullscreen','mini','awake','youtube','youtubePlaylist','inspect','extract','transcribe','cancelTranscript','sidecarSubtitles','updateCheck','updateInfo','updateInstall','updateSave','updateOpenRelease','openManual','integrationStatus','youtubeKey','youtubeSetup','googleClient','googleConnect','googleDisconnect','youtubeSearch','youtubeExport','aiDiscover','aiModels','aiGenerate','aiCancel','aiKey','aiDocs']) {
   api[name] = (...args) => ipcRenderer.invoke(name,...args);
 }
 let droppedPaths = [];

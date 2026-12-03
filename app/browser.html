@@ -30,6 +30,8 @@
           <div class="now"><strong id="localTitle">—</strong><a id="externalLink" target="_blank" rel="noopener noreferrer" hidden data-en="Open on YouTube">YouTubeで開く</a></div>
           <div class="row">
             <button id="previous" aria-label="前へ" data-en-aria="Previous">⏮</button><button id="togglePlay" class="primary" aria-label="再生／一時停止" data-en-aria="Play / Pause">▶</button><button id="stopLocal" aria-label="停止" data-en-aria="Stop">⏹</button><button id="next" aria-label="次へ" data-en-aria="Next">⏭</button>
+            <button id="shuffleLocal" type="button" aria-pressed="false" data-en="Shuffle">シャッフル</button>
+            <label><span data-en="Repeat">リピート</span> <select id="repeatLocal"><option value="off" data-en="Off">オフ</option><option value="one" data-en="Track">1曲</option><option value="all" data-en="Queue">全曲</option></select></label>
             <label><span data-en="Speed">速度</span> <select id="speed"><option>.25</option><option>.5</option><option>.75</option><option selected>1</option><option>1.25</option><option>1.5</option><option>2</option><option>3</option></select></label>
             <button id="retryLocal" hidden data-en="Retry">再試行</button>
             <button id="convertLocal" hidden data-en="Play converted version">変換して再生</button>
@@ -37,20 +39,42 @@
           <details id="soundPanel"><summary data-en="Sound controls">音質・環境音</summary>
             <div class="browser-sounds">
               <label><span data-en="Tuning">調律</span><select id="browserTuning"><option value="0" data-en="Original">オリジナル</option><option value="-31.77">A4 = 432 Hz</option><option value="21.31">C5 = 528 Hz</option></select></label>
-              <label><span data-en="Ambience">環境音</span><select id="browserAmbience"><option value="off" data-en="Off">オフ</option><option value="rain" data-en="Rain">雨</option><option value="wind" data-en="Wind">風</option></select></label>
+              <label><span data-en="Ambience">環境音</span><select id="browserAmbience"><option value="off" data-en="Off">オフ</option><option value="rain" data-en="Rain">雨</option><option value="fire" data-en="Fireplace">焚き火</option><option value="wind" data-en="Wind">風</option><option value="ocean" data-en="Ocean">波音</option><option value="brown" data-en="Brown noise">ブラウン</option></select></label>
               <label><span data-en="Ambience level">環境音の音量</span><input id="browserAmbienceVolume" type="range" min="0" max="1" step=".01" value=".25"></label>
             </div>
             <div id="browserSound" class="sound-rack"></div>
           </details>
         </div>
       </div>
-      <section class="panel browser-library"><div class="section-heading"><h2 data-en="Shared library">共有ライブラリ</h2><button id="refresh" data-en="Refresh">更新</button></div><ul id="library" class="items"></ul></section>
+      <section class="panel browser-library"><div class="section-heading"><h2 data-en="Shared library">共有ライブラリ</h2><button id="refresh" data-en="Refresh">更新</button></div><input id="browserFilter" type="search" class="list-filter" placeholder="ライブラリを絞り込み…" data-en-placeholder="Filter library…" aria-label="ライブラリを絞り込み" data-en-aria="Filter library"><ul id="library" class="items"></ul></section>
     </section>
     <section id="host" class="panel host-card" hidden>
       <span class="mark hero-mark" aria-hidden="true"></span><h2 id="title">—</h2>
       <div class="seekline"><output id="hostTime">0:00</output><input id="seek" type="range" aria-label="ホストの再生位置" data-en-aria="Host position" min="0" max="1" value="0" step=".1"><output id="hostDuration">0:00</output></div>
       <div class="row host-controls"><button data-action="previous" aria-label="前へ" data-en-aria="Previous">⏮</button><button data-action="toggle" class="primary" aria-label="再生／一時停止" data-en-aria="Play / Pause">▶</button><button data-action="next" aria-label="次へ" data-en-aria="Next">⏭</button>
       <label><span data-en="Volume">音量</span> <input id="volume" type="range" min="0" max="1" value="0" step=".01"></label></div>
+      <details id="hostSoundPanel"><summary data-en="Sound controls">音質・環境音</summary>
+        <div class="browser-sounds">
+          <label><span data-en="Tuning">調律</span><select id="hostTuning"><option value="0" data-en="Original">オリジナル</option><option value="-31.77">A4 = 432 Hz</option><option value="21.31">C5 = 528 Hz</option></select></label>
+          <label><span data-en="Ambience">環境音</span><select id="hostAmbience"><option value="off" data-en="Off">オフ</option><option value="rain" data-en="Rain">雨</option><option value="fire" data-en="Fireplace">焚き火</option><option value="wind" data-en="Wind">風</option><option value="ocean" data-en="Ocean">波音</option><option value="brown" data-en="Brown noise">ブラウン</option></select></label>
+          <label><span data-en="Ambience level">環境音の音量</span><input id="hostAmbienceVolume" type="range" min="0" max="1" step=".01" value=".25"></label>
+        </div>
+        <div id="hostSound" class="sound-rack"></div>
+      </details>
+      <details id="hostSleepPanel"><summary data-en="Sleep timer">スリープタイマー</summary>
+        <div class="row host-sleep-controls">
+          <button type="button" data-sleep="15">15m</button>
+          <button type="button" data-sleep="30">30m</button>
+          <button type="button" data-sleep="60">60m</button>
+          <button type="button" data-sleep="0" id="hostSleepCancel" data-en="Cancel">解除</button>
+          <label><input id="hostFinishTrack" type="checkbox"> <span data-en="Finish track">曲の終了まで待つ</span></label>
+          <output id="hostSleepStatus"></output>
+        </div>
+      </details>
+      <div id="hostLibrary" class="host-library" hidden>
+        <div class="host-section"><h3 data-en="Queue">キュー</h3><ul id="hostQueue" class="items"></ul></div>
+        <div class="host-section" id="hostListsSection" hidden><h3 data-en="Playlists">プレイリスト</h3><ul id="hostLists" class="items"></ul></div>
+      </div>
     </section>
   </div>
   <p id="message" role="status"></p>

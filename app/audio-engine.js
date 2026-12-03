@@ -125,6 +125,9 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
     const source = context.createMediaElementSource(media), input = context.createGain();
     const tone = createSoundProcessor(context);
     const fade = context.createGain(), volume = context.createGain(), mix = context.createGain();
+    const analyser = context.createAnalyser(), signalAnalyser = context.createAnalyser();
+    analyser.fftSize = 64; analyser.smoothingTimeConstant = .78;
+    signalAnalyser.fftSize = 256;
     const offset = context.createDelay(3), limiter = context.createDynamicsCompressor();
     const directIn = context.createGain(), dspOut = context.createGain();
     const directOut = context.createGain(), limitedOut = context.createGain();
@@ -137,14 +140,16 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
     input.connect(processor).connect(tone.input);
     tone.output.connect(offset).connect(dspOut).connect(fade);
     input.connect(directIn).connect(fade);
+    fade.connect(signalAnalyser);
     fade.connect(volume).connect(mix);
+    mix.connect(analyser);
     mix.connect(limiter).connect(limitedOut).connect(context.destination);
     mix.connect(directOut).connect(context.destination);
     const ambience = new Map();
     function startAmbience(mode) {
-      const buffer = context.createBuffer(1,context.sampleRate*(mode === 'fire' ? 9 : 4),context.sampleRate);
+      const buffer = context.createBuffer(1,context.sampleRate*(mode === 'fire' || mode === 'ocean' ? 9 : 4),context.sampleRate);
       const samples = buffer.getChannelData(0);
-      let crackle = 0, drift = 0;
+      let crackle = 0, drift = 0, brown = 0;
       for (let i=0;i<samples.length;i++) {
         const noise = Math.random()*2-1;
         if (mode === 'fire') {
@@ -152,16 +157,28 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
           crackle *= .991;
           drift = .984*drift + .016*noise;
           samples[i] = noise*(.08+crackle) + drift*.48;
+        } else if (mode === 'brown' || mode === 'ocean') {
+          brown = (brown + .02*noise)/1.02;
+          samples[i] = Math.max(-1,Math.min(1,brown*3.5));
         } else samples[i] = noise;
       }
       const node = context.createBufferSource(), filter = context.createBiquadFilter(), gain = context.createGain();
       node.buffer = buffer;
       node.loop = true;
       filter.type = mode === 'rain' ? 'highpass' : 'lowpass';
-      filter.frequency.value = {rain:410,fire:1450,wind:170}[mode];
+      filter.frequency.value = {rain:410,fire:1450,wind:170,ocean:480,brown:320}[mode];
       gain.gain.value = 0;
+      let lfo, lfoGain;
+      if (mode === 'ocean') {
+        lfo = context.createOscillator();
+        lfoGain = context.createGain();
+        lfo.frequency.value = .11;
+        lfoGain.gain.value = 320;
+        lfo.connect(lfoGain).connect(filter.frequency);
+        lfo.start();
+      }
       node.connect(filter).connect(gain).connect(mix);
-      node.onended = () => { node.disconnect(); filter.disconnect(); gain.disconnect(); };
+      node.onended = () => { try { lfo?.stop(); } catch {} lfo?.disconnect(); lfoGain?.disconnect(); node.disconnect(); filter.disconnect(); gain.disconnect(); };
       node.start();
       const entry = {node,gain};
       ambience.set(mode,entry);
@@ -169,7 +186,7 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
     }
     function setAmbienceMix(levels, transition = .07) {
       const now = context.currentTime;
-      for (const mode of ['rain','fire','wind']) {
+      for (const mode of ['rain','fire','wind','ocean','brown']) {
         const level = Math.min(1,Math.max(0,Number(levels[mode]) || 0));
         let entry = ambience.get(mode);
         if (level && !entry) entry = startAmbience(mode);
@@ -198,7 +215,7 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
       processor.parameters?.get('crossfeed')?.setValueAtTime(activeCrossfeed,now);
     }
     return {
-      context,input,fade,volume,mix,offset,setAmbience,setAmbienceMix,clearReverb:tone.clearReverb,
+      context,input,fade,volume,mix,offset,analyser,signalAnalyser,setAmbience,setAmbienceMix,clearReverb:tone.clearReverb,
       setSound(settings) {
         pureDirect = Boolean(settings.pureDirect);
         exciter = settings.enabled && !pureDirect ? (settings.exciter || 0) / 100 : 0;

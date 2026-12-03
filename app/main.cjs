@@ -163,7 +163,24 @@ app.whenReady().then(async () => {
   loopback = await start('127.0.0.1');
   const updater = createUpdater({app,progress:value => window?.webContents.send('updateProgress',value)});
   handle('updateCheck',mode => updater.check(mode === 'current' ? 'current' : 'latest'));
+  handle('updateInfo',mode => updater.info(mode === 'current' ? 'current' : 'latest'));
   handle('updateInstall',() => updater.install(() => writes));
+  handle('updateSave',async defaultName => {
+    const name = path.basename(String(defaultName || 'Onigiri-Player.zip')).slice(0,120) || 'Onigiri-Player.zip';
+    const selected = await dialog.showSaveDialog(window,{defaultPath:name,filters:[{name:'ZIP Archive',extensions:['zip']}]});
+    if (selected.canceled || !selected.filePath) return null;
+    return updater.saveInstaller(selected.filePath);
+  });
+  handle('updateOpenRelease',url => {
+    const prefix = `https://github.com/${require('./package.json').releaseRepository}/releases`;
+    if (typeof url === 'string' && url.startsWith(prefix)) return shell.openExternal(url);
+    return shell.openExternal(prefix);
+  });
+  handle('openManual',() => {
+    const lang = locale.supported(options.language) ? options.language : 'en';
+    const repo = require('./package.json').releaseRepository;
+    return shell.openExternal(`https://github.com/${repo}/blob/main/docs/MANUAL.${lang}.md`);
+  });
   handle('initial', settings);
   handle('files', async () => { await pruneMissingFiles(); return [...files.values()].map(publicItem); });
   handle('persist', value => {
@@ -174,6 +191,28 @@ app.whenReady().then(async () => {
     if (options.language !== language) setMenu();
     if (previous && !config().convert) converter.abort();
     return persist();
+  });
+  handle('sidecarSubtitles', async id => {
+    const item = files.get(id);
+    if (!item?.path) return [];
+    const dir = path.dirname(item.path);
+    const stem = path.basename(item.path,path.extname(item.path)).toLowerCase();
+    const entries = await fs.readdir(dir,{withFileTypes:true}).catch(() => []);
+    const result = [];
+    for (const entry of entries) {
+      if (result.length >= 12) break;
+      if (!entry.isFile() || entry.isSymbolicLink()) continue;
+      const ext = path.extname(entry.name).toLowerCase();
+      if (!['.srt','.vtt','.lrc'].includes(ext)) continue;
+      const base = entry.name.slice(0,-ext.length).toLowerCase();
+      if (base !== stem && !base.startsWith(stem+'.')) continue;
+      const full = path.join(dir,entry.name);
+      const stat = await fs.lstat(full).catch(() => null);
+      if (!stat?.isFile() || stat.isSymbolicLink() || stat.size > 2*1024*1024) continue;
+      const text = await fs.readFile(full,'utf8').catch(() => '');
+      if (text) result.push({name:entry.name,text});
+    }
+    return result;
   });
   handle('inspect', async id => {
     const file = localFile(id);

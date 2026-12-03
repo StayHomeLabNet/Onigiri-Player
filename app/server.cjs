@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const { pipeline } = require('node:stream');
 const { randomBytes, randomInt } = require('node:crypto');
 const path = require('node:path');
+const OnigiriSound = require('./sound-settings.js');
 const types = {
   mp4:'video/mp4', m4v:'video/mp4', mov:'video/quicktime', webm:'video/webm', ogv:'video/ogg',
   mp3:'audio/mpeg', wav:'audio/wav', ogg:'audio/ogg', opus:'audio/ogg', flac:'audio/flac',
@@ -45,15 +46,27 @@ async function serveMedia(req, res, file) {
   }
   pipeline(handle.createReadStream({start, end}), res, () => {});
 }
-async function readConnectionBody(req) {
+function deviceLabel(ua = '') {
+  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' :
+    /Macintosh|Mac OS X/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : '';
+  const browser = /Edg\//.test(ua) ? 'Edge' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /FxiOS|Firefox\//.test(ua) ? 'Firefox' :
+    /Safari\//.test(ua) ? 'Safari' : '';
+  return [os,browser].filter(Boolean).join(' · ') || 'Browser';
+}
+async function readJsonBody(req, maxBytes = 512) {
   if (req.headers['content-type']?.split(';')[0].toLowerCase() !== 'application/json' ||
-      !/^\d{1,3}$/.test(req.headers['content-length'] || '') || Number(req.headers['content-length']) > 512) {
+      !/^\d{1,4}$/.test(req.headers['content-length'] || '') || Number(req.headers['content-length']) > maxBytes) {
     req.resume();
     return null;
   }
   try {
     const chunks = [];
-    for await (const chunk of req) chunks.push(chunk);
+    let total = 0;
+    for await (const chunk of req) {
+      total += chunk.length;
+      if (total > maxBytes) { req.destroy(); return null; }
+      chunks.push(chunk);
+    }
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } catch {
     return null;
@@ -110,7 +123,7 @@ async function startServer({address, files, shared, state, control, converter, c
           if (Date.now() - attemptWindow > 60000) { attempts = 0; attemptWindow = Date.now(); }
           if (++attempts > 20) return send(429,{});
         }
-        const body = await readConnectionBody(req);
+        const body = await readJsonBody(req);
         if (local) {
           const expires = browserLaunches.get(body?.token);
           if (!browserLaunches.delete(body?.token) || expires <= Date.now()) return send(403,{});
@@ -121,7 +134,7 @@ async function startServer({address, files, shared, state, control, converter, c
           revoke(sessions.keys().next().value);
         }
         const token = randomBytes(24).toString('hex');
-        sessions.set(token, {id:randomBytes(8).toString('hex'), control:local});
+        sessions.set(token, {id:randomBytes(8).toString('hex'), name:deviceLabel(req.headers['user-agent']), control:local});
         res.setHeader('Set-Cookie', `${cookieName}=${token}; HttpOnly; SameSite=Strict; Path=/`);
         return send(200, {});
       }
@@ -131,6 +144,37 @@ async function startServer({address, files, shared, state, control, converter, c
         if (['toggle','previous','next','seek','volume'].includes(action) && Number.isFinite(value)) {
           control({action,value});
           return send(200,{});
+        }
+        if (['selectTrack','selectList'].includes(action) && Number.isInteger(value) && value >= 0 && value < 10000) {
+          control({action,value});
+          return send(200,{});
+        }
+        if (action === 'tuning' && Number.isFinite(value) && value >= -100 && value <= 100) {
+          control({action,value});
+          return send(200,{});
+        }
+        if (action === 'ambience') {
+          const body = await readJsonBody(req, 512);
+          const volume = Number(body?.volume);
+          if (['off','rain','fire','wind','ocean','brown'].includes(body?.mode) && Number.isFinite(volume)) {
+            control({action,value:{mode:body.mode,volume:Math.min(1,Math.max(0,volume))}});
+            return send(200,{});
+          }
+        }
+        if (action === 'sleep') {
+          const body = await readJsonBody(req, 512);
+          const minutes = Number(body?.minutes);
+          if (Number.isFinite(minutes) && (minutes === 0 || (minutes >= 0.1 && minutes <= 720))) {
+            control({action,value:{minutes,finishTrack:Boolean(body?.finishTrack)}});
+            return send(200,{});
+          }
+        }
+        if (action === 'sound') {
+          const body = await readJsonBody(req, 2048);
+          if (body?.sound && typeof body.sound === 'object' && !Array.isArray(body.sound)) {
+            control({action,value:OnigiriSound.settings(body.sound)});
+            return send(200,{});
+          }
         }
       }
       return send(403, {});
