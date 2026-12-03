@@ -62,6 +62,26 @@ build_target() {
     find "$target_dir" -mindepth 1 -maxdepth 1 ! -name 'Onigiri Player' -exec mv {} "$target_dir/Onigiri Player/" \;
     appdir="$target_dir/Onigiri Player"
     mv "$appdir/electron.exe" "$appdir/Onigiri Player.exe"
+    if [[ ! -d "$runtime_dir/resedit/node_modules/resedit" ]]; then
+      npm --prefix "$runtime_dir/resedit" install --no-save --silent resedit@2.0.3
+    fi
+    node -e '
+const fs = require("fs");
+(async () => {
+  const ResEdit = await require(process.argv[1]).load();
+  const exe = ResEdit.NtExecutable.from(fs.readFileSync(process.argv[2]));
+  const res = ResEdit.NtExecutableResource.from(exe);
+  const iconFile = ResEdit.Data.IconFile.from(fs.readFileSync(process.argv[3]));
+  ResEdit.Resource.IconGroupEntry.replaceIconsForResource(
+    res.entries,
+    1,
+    1033,
+    iconFile.icons.map(item => item.data)
+  );
+  res.outputResource(exe);
+  fs.writeFileSync(process.argv[2], Buffer.from(exe.generate()));
+})().catch(e => { console.error(e); process.exit(1); });
+' "$runtime_dir/resedit/node_modules/resedit/cjs.cjs" "$appdir/Onigiri Player.exe" "$source_dir/icon.ico"
     ditto "$source_dir" "$appdir/resources/app"
     archive="$out/Onigiri-Player-$version-Windows-$arch.zip"
     ditto -c -k --keepParent "$appdir" "$archive"
@@ -73,6 +93,8 @@ build_target() {
 Unicode True
 Name "Onigiri Player $version"
 OutFile "$setup"
+Icon "$source_dir/icon.ico"
+UninstallIcon "$source_dir/icon.ico"
 InstallDir "\$LOCALAPPDATA\\Programs\\Onigiri Player"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
