@@ -523,6 +523,24 @@ async function openSettings(section = '') {
   paths.whisperModel.placeholder = '/path/to/ggml-base.bin';
   paths.region.placeholder = 'JP / NZ / US';
   paths.region.maxLength = 2;
+  const toolStatus = element('p',tr('未検出のツールは公式サイトから導入し、「インストール済みを検出」で入力できます。','Install missing tools from the official sites, then use Detect installed tools to fill their paths.'));
+  toolStatus.setAttribute('role','status');
+  const toolActions = element('div',null,'row');
+  const detectTools = button(tr('インストール済みを検出','Detect installed tools'),async () => {
+    const found = await api.mediaToolDetect();
+    for (const [key,value] of Object.entries(found || {})) if (paths[key]) paths[key].value = value;
+    const labels = Object.keys(found || {}).map(key => ({ffmpeg:'FFmpeg',ffprobe:'ffprobe',whisper:'whisper-cli'})[key]).filter(Boolean);
+    toolStatus.textContent = labels.length ?
+      tr('検出しました: {items}','Detected: {items}',{items:labels.join(', ')}) :
+      tr('PATHから実行ファイルを検出できませんでした。公式サイトから導入し、実行ファイルを指定してください。','No executables were found on PATH. Install them from the official sites and choose their files.',{});
+  });
+  const openToolGuide = page => api.mediaToolSetup(page).catch(error => reportError(toolStatus,error));
+  toolActions.append(
+    button(tr('FFmpegの入手先','Get FFmpeg'),() => openToolGuide('ffmpeg')),
+    button(tr('whisper.cppの入手先','Get whisper.cpp'),() => openToolGuide('whisper')),
+    button(tr('モデルの入手先','Get a model'),() => openToolGuide('model')),
+    detectTools
+  );
   const convert = textInput('checkbox');
   convert.checked = Boolean(config.convert);
   const losslessConvert = textInput('checkbox');
@@ -572,7 +590,7 @@ async function openSettings(section = '') {
     labelled(tr('ホストでの変換を許可','Allow host conversion'),convert),
     labelled(tr('ロスレス変換（FLAC）を優先','Prefer lossless conversion (FLAC)'),losslessConvert),
     labelled('FFmpeg',paths.ffmpeg),labelled('ffprobe',paths.ffprobe),
-    labelled('whisper-cli',paths.whisper),labelled(tr('Whisperモデル','Whisper model'),paths.whisperModel));
+    labelled('whisper-cli',paths.whisper),labelled(tr('Whisperモデル','Whisper model'),paths.whisperModel),toolStatus,toolActions);
   const ai = aiSettings(config,async selected => {
     state.integrations = {...state.integrations,ai:structuredClone(selected)};
     await save(true);

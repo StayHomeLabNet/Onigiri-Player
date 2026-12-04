@@ -275,6 +275,15 @@ app.whenReady().then(async () => {
     };
     if (Object.hasOwn(urls,page)) return shell.openExternal(urls[page]);
   });
+  handle('mediaToolDetect',() => tools.detectTools(config()));
+  handle('mediaToolSetup',page => {
+    const urls = {
+      ffmpeg:'https://ffmpeg.org/download.html',
+      whisper:'https://github.com/ggml-org/whisper.cpp/releases',
+      model:'https://github.com/ggml-org/whisper.cpp#quick-start'
+    };
+    if (Object.hasOwn(urls,page)) return shell.openExternal(urls[page]);
+  });
   handle('googleClient',async () => {
     const answer = await dialog.showOpenDialog(window,{properties:['openFile'],filters:[{name:'Google Desktop OAuth JSON',extensions:['json']}]});
     if (answer.canceled) return integrationStatus();

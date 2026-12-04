@@ -1,43 +1,88 @@
 # Onigiri Player
 
-Onigiri Playerは、動画と音楽の再生、字幕・文字起こしを使った場面検索・翻訳、リラクゼーション・瞑想、LAN内のブラウザ再生・ホスト操作をまとめたデスクトップアプリです。日本語、英語、中国語（簡体字・繁体字）、韓国語、スペイン語、フランス語、ドイツ語の8言語UIを備えています。
+[日本語](README.ja.md) · English
 
-[最新版のダウンロード](https://github.com/StayHomeLabNet/Onigiri-Player/releases/latest) · [ユーザーマニュアル（日本語）](docs/MANUAL.ja.md) · [English Manual](docs/MANUAL.en.md) · [リリースノート (v1.0.0)](docs/RELEASE-NOTES-v1.0.0.md)
+Onigiri Player is a desktop app for video and music playback, subtitle and transcript search and translation, relaxation and meditation, and playback and host controls from a browser on your local network. Its interface supports eight languages: Japanese, English, Simplified Chinese, Traditional Chinese, Korean, Spanish, French, and German.
 
-各言語マニュアル: [日本語](docs/MANUAL.ja.md) · [English](docs/MANUAL.en.md) · [简体中文](docs/MANUAL.zh-CN.md) · [繁體中文](docs/MANUAL.zh-TW.md) · [한국어](docs/MANUAL.ko.md) · [Español](docs/MANUAL.es.md) · [Français](docs/MANUAL.fr.md) · [Deutsch](docs/MANUAL.de.md)
+[Download the latest release](https://github.com/StayHomeLabNet/Onigiri-Player/releases/latest) · [English manual](docs/MANUAL.en.md) · [Japanese manual](docs/MANUAL.ja.md) · [Release notes (v1.0.1)](docs/RELEASE-NOTES-v1.0.1.md)
 
-v1.0.0 では、動画・音楽・リラクゼーション・瞑想・学習/AI・LANリモコンのすべてを正式版として統合し、2ペイン構成の設定画面・リリースノート付きのアプリ内アップデート画面・デュアル字幕・AI字幕翻訳・AI要約/目次生成・映像補正・ビジュアライザー・スマートスピード・お気に入り・一括JSONバックアップ・`.m3u8` 連携・多言語オンラインマニュアルを実装しました。
+Manuals in other languages: [简体中文](docs/MANUAL.zh-CN.md) · [繁體中文](docs/MANUAL.zh-TW.md) · [한국어](docs/MANUAL.ko.md) · [Español](docs/MANUAL.es.md) · [Français](docs/MANUAL.fr.md) · [Deutsch](docs/MANUAL.de.md)
 
-## 対応する配布物
+Version 1.0.0 brings video, music, relaxation, meditation, learning/AI, and LAN remote control together in the stable release. It includes a two-pane settings screen, in-app updates with release notes, dual subtitles, AI subtitle translation, AI summaries and chapters, video adjustments, a visualizer, smart speed, favorites, full JSON backup, `.m3u8` support, and online manuals in multiple languages.
 
-| OS | CPU | 配布形式・起動方法 |
+## Downloads
+
+| OS | CPU | Package and launch method |
 | --- | --- | --- |
-| macOS | Apple Silicon（arm64） / Intel（x64） | `.dmg` を開いて `Onigiri Player.app` を Applications へドラッグ、または `.zip` を展開 |
-| Windows | x64 / Arm64 | `-Setup.exe` インストーラーで導入、または `.zip` を展開して `Onigiri Player.exe` を開く |
-| Linux | x64 / Arm64 | `.tar.gz` を展開し、`./onigiri-player` を実行 |
+| macOS | Apple Silicon (arm64) / Intel (x64) | Open the `.dmg` and drag `Onigiri Player.app` to Applications, or extract the `.zip` |
+| Windows | x64 / Arm64 | Install with `-Setup.exe`, or extract the `.zip` and open `Onigiri Player.exe` |
+| Linux | x64 / Arm64 | Extract the `.tar.gz` and run `./onigiri-player` |
 
-Windowsでは実行ファイルと同じフォルダに展開されたランタイムも必要です。macOS版はアドホック署名です。Developer ID署名・公証とWindows Authenticode署名は今回の配布には含まれません。公開した配布物は同じリリースの `SHA256SUMS.txt` と照合できます。
+On Windows, keep the extracted runtime alongside the executable. The macOS build has an ad hoc signature. This release does not include a Developer ID signature, notarization, or a Windows Authenticode signature. You can verify the published packages against `SHA256SUMS.txt` in the same release.
 
-## 主な機能
+## Features
 
-- **動画・音楽再生**：4つのモード（動画・音楽・リラクゼーション・瞑想）を切り替え可能。ピクトインピクチャー（`P`）、スクリーンショット保存（`S`）、左右反転・90°回転・明るさ/コントラスト調整、コマ送り/戻し（`,` / `.`）、ビジュアライザー、無音区間の自動早送り（スマートスピード）、OS メディアキー連携に対応しています。
-- **音響・調律・DSP**：10バンドグラフィックEQ、ハイ/ローカット、コンプレッサー、リバーブ、ステレオ幅、エキサイター、クロスフィード、出力プロファイル（スピーカー / ヘッドホン / 夜間・小音量）、調律（432Hz / 528Hz）、1×ギャップレス再生、曲ごとのA–Bリピート・速度記憶を備えています。
-- **字幕・文字起こし・AI・メモ**：同フォルダ内の同名字幕（`.srt` / `.vtt` / `.lrc`）自動読み込み、デュアル字幕（2言語同時表示）とサイズ変更、ローカル文字起こし、AIによる場面検索・字幕翻訳・要約＆目次生成、ワンキーしおり（`B`）＆時刻付きメモの編集・Markdown書き出し・Onigiri Notes用コピーが可能です。
-- **リラクゼーション・瞑想**：雨音・焚き火・風・波音・ブラウンノイズのリアルタイム合成、12種類のソルフェジオ等のトーン周波数、呼吸ガイド（4-4 / ボックス 4-4-4-4 / 4-7-8）と完了セッション記録、スリープタイマーを搭載しています。
-- **ブラウザ・LAN共有＆スマホリモコン**：QRコードと6桁コードでスマホ等から接続し、この端末での再生（Media Session / 検索 / シャッフル / リピート対応）と、ホスト側の再生・キュー選曲・サウンド調整・スリープタイマー操作が行えます。
-- **プレイリスト・管理・アップデート**：`.m3u8` エクスポート/インポート、お気に入り＆スマートリスト、一括JSONバックアップ/復元、2ペイン設定画面、ヘルプメニューからのオンラインマニュアル表示・リリースノート確認・アプリ内アップデート＆同一バージョン再インストールに対応しています。
+- **Video and music:** Switch between video, music, relaxation, and meditation modes. Picture-in-picture (`P`), screenshots (`S`), flipping and 90° rotation, brightness and contrast, frame stepping (`,` / `.`), a visualizer, automatic skipping of silent sections (smart speed), and OS media keys are supported.
+- **Audio, tuning, and DSP:** Ten-band graphic EQ, high- and low-cut filters, compression, reverb, stereo width, exciter, crossfeed, output profiles (speakers / headphones / night or low volume), 432 Hz / 528 Hz tuning, gapless playback at 1× speed, and per-track A–B repeat and speed memory.
+- **Subtitles, transcripts, AI, and notes:** Automatically load matching `.srt`, `.vtt`, or `.lrc` files from the same folder; show two subtitle languages at once and adjust their size; transcribe locally; search scenes, translate subtitles, and generate summaries and chapters with AI; add one-key bookmarks (`B`) and timestamped notes, export Markdown, or copy notes for Onigiri Notes.
+- **Relaxation and meditation:** Generate rain, fire, wind, waves, and brown noise in real time; play 12 Solfeggio and other tone frequencies; use breathing guides (4-4, box 4-4-4-4, and 4-7-8), completed-session history, and a sleep timer.
+- **Browser and LAN remote:** Connect a phone or other device with a QR code and six-digit code. Play media on that device with Media Session, search, shuffle, and repeat, or remotely control playback, queue selection, sound, and the sleep timer on the host.
+- **Playlists, settings, and updates:** Import and export `.m3u8` playlists, use favorites and smart lists, back up and restore all data as JSON, access two-pane settings and online manuals, view release notes, and update or reinstall the same version in the app.
 
-FFmpeg、ffprobe、whisper.cpp、Whisperモデル、AIのCLIやOllamaモデルは任意の外部ツールです。必要な機能だけ設定できます。
+FFmpeg, ffprobe, whisper.cpp, Whisper models, AI CLIs, and Ollama models are optional external tools. Install and configure only what you need.
 
-## ソースからの起動とビルド
+## Antigravity CLI Integration
 
-Electron 45.5.0で `app/` を起動できます。macOSでは次のコマンドでMac・Windows向けの配布ZIPを作成します。初回はElectronの公式配布物を取得し、公式SHA-256値と照合します。
+Onigiri integrates with the official Google Antigravity CLI (`agy`) through its documented and supported command-line interfaces, including headless mode.
+
+This integration is designed to delegate user-requested tasks to the official, unmodified Antigravity runtime and present the resulting output within Onigiri applications.
+
+### Integration Principles
+
+- **Official CLI:** Onigiri uses the official Antigravity CLI installed on the user's device, without modifying or bypassing the official runtime.
+- **User Authentication:** Users must authenticate with their own Google accounts through Google's official authentication mechanisms.
+- **Subscription and Usage Management:** Authentication, model availability, subscription entitlements, usage quotas, and applicable credit consumption are managed by the official Antigravity runtime and Google services.
+- **Task-Based Integration:** Antigravity CLI is invoked to perform application-specific tasks or tasks explicitly requested by the user, rather than being repurposed as a raw model proxy or a general-purpose inference backend for external agent loops.
+- **Credential Protection:** Onigiri does not extract, intercept, export, or directly reuse Antigravity OAuth tokens or other internal authentication credentials.
+- **Usage Limit Compliance:** Onigiri does not intentionally bypass usage quotas, rate limits, access restrictions, or subscription eligibility requirements imposed by Google.
+- **No Subscription Sharing or Resale:** Onigiri does not pool, share, redistribute, or resell Antigravity subscription entitlements, nor does it provide them as a shared inference service or general-purpose model API.
+- **Data Privacy:** Depending on the requested task, relevant user-provided content may be processed by Google services through the official Antigravity runtime. Users should review Google's applicable privacy and data-handling policies before submitting sensitive or confidential information.
+
+### Terms of Service and Availability
+
+Use of the Antigravity CLI integration is subject to Google's applicable terms of service, additional product-specific terms, usage policies, and subscription conditions.
+
+Users are responsible for ensuring that their use of the integration complies with these requirements.
+
+An eligible Google account or subscription may be required for access to certain models and features. Onigiri does not grant any additional subscription entitlements or guarantee model availability, usage quotas, pricing, or uninterrupted access.
+
+Google may change its terms, supported interfaces, authentication requirements, available models, or usage limits at any time. Accordingly, Onigiri may modify, restrict, suspend, or discontinue this integration when necessary.
+
+### Independence and Disclaimer
+
+Onigiri is an independent third-party software project and is not affiliated with, endorsed by, sponsored by, or officially supported by Google.
+
+The integration does not imply certification or approval by Google.
+
+Google, Google Antigravity, Gemini, and other related names and marks are the property of their respective owners.
+
+### Official References
+
+- [Google Antigravity Additional Terms of Service](https://antigravity.google/terms)
+- [Google Antigravity FAQ](https://antigravity.google/docs/faq)
+- [Antigravity CLI Headless Mode](https://antigravity.google/docs/cli/headless/)
+- [Google Terms of Service](https://policies.google.com/terms)
+- [Google Privacy Policy](https://policies.google.com/privacy)
+
+## Run and build from source
+
+You can run `app/` with Electron 45.5.0. On macOS, the following commands build distribution ZIPs for macOS and Windows. The first build downloads the official Electron packages and verifies their SHA-256 hashes.
 
 ```sh
 ./scripts/build-mac-windows.sh
 node --test scripts/test-*.cjs
 ```
 
-実変換を含めるには、テスト時に `ONIGIRI_TEST_FFMPEG` と `ONIGIRI_TEST_FFPROBE` に各実行ファイルのパスを指定します。LANテストは非ループバックのIPv4インターフェースを一時的に使います。
+To include real media conversions in the tests, set `ONIGIRI_TEST_FFMPEG` and `ONIGIRI_TEST_FFPROBE` to the respective executable paths. The LAN tests temporarily use a non-loopback IPv4 interface.
 
-ElectronとChromiumのライセンス文書は配布物に同梱されています。QRコード生成には Kazuhiko Arase のMITライセンスの実装を使用しています。ライセンスは [同梱文書](app/vendor/QR-LICENSE.txt) を参照してください。
+The packages include Electron and Chromium license documents. QR code generation uses Kazuhiko Arase's MIT-licensed implementation; see the [bundled license](app/vendor/QR-LICENSE.txt).

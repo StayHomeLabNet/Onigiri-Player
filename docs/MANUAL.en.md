@@ -32,7 +32,7 @@ Switch between four modes from the top bar:
 
 ## 4. Subtitles, Transcription, AI & Notes
 - **Sidecar & Dual Subtitles**: Automatically loads matching `.srt` / `.vtt` / `.lrc` files in the same folder. Use the `CC` popover to select primary/secondary subtitles and subtitle size.
-- **Transcription & AI**: Local Whisper transcription, AI semantic scene search, **AI summary & chapters**, and **AI subtitle translation**.
+- **Transcription & AI**: Local Whisper transcription, AI semantic scene search, **AI summary & chapters**, and **AI subtitle translation**. Before using transcription, open Settings → Media tools and set FFmpeg, ffprobe, whisper-cli, and a Whisper model. On Windows, Detect installed tools can fill executables found on PATH, and the official download buttons open setup pages.
 - **Bookmarks & Notes**: Add timestamped notes (`B` or Add), edit (`✎`), export as Markdown, or copy for Onigiri Notes.
 
 ## 5. Browser & LAN Sharing

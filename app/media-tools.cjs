@@ -59,6 +59,22 @@ async function transcribe(file, config, language, signal) {
     await fs.rm(dir,{recursive:true,force:true});
   }
 }
+async function detectExecutable(name) {
+  const command = process.platform === 'win32' ? 'where.exe' : 'which';
+  try {
+    const {stdout} = await exec(command,[name],{windowsHide:true,timeout:5000,maxBuffer:64*1024});
+    return String(stdout).split(/\r?\n/).map(value => value.trim()).find(Boolean) || '';
+  } catch { return ''; }
+}
+async function detectTools(config = {}) {
+  const result = {};
+  for (const [key,name] of [['ffmpeg','ffmpeg'],['ffprobe','ffprobe'],['whisper','whisper-cli']]) {
+    if (config[key]) continue;
+    const found = await detectExecutable(name);
+    if (found) result[key] = found;
+  }
+  return result;
+}
 function createConverter(directory, configuration) {
   const jobs = new Map(), completed = new Map();
   const maximum = 2, cacheSize = 6;
@@ -112,4 +128,4 @@ function createConverter(directory, configuration) {
   }
   return {prepare, abort:() => jobs.forEach(job => job.abort.abort())};
 }
-module.exports = {probe,extract,transcribe,createConverter};
+module.exports = {probe,extract,transcribe,detectTools,createConverter};
