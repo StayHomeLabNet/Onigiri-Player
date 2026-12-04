@@ -280,9 +280,16 @@ app.whenReady().then(async () => {
     const urls = {
       ffmpeg:'https://ffmpeg.org/download.html',
       whisper:'https://github.com/ggml-org/whisper.cpp/releases',
-      model:'https://github.com/ggml-org/whisper.cpp#quick-start'
+      model:'https://github.com/ggml-org/whisper.cpp/blob/master/models/README.md'
     };
     if (Object.hasOwn(urls,page)) return shell.openExternal(urls[page]);
+  });
+  handle('mediaToolPick',async kind => {
+    const filters = kind === 'model' ?
+      [{name:'Whisper model',extensions:['bin']},{name:'All files',extensions:['*']}] :
+      [{name:'Windows executable',extensions:['exe']},{name:'All files',extensions:['*']}];
+    const answer = await dialog.showOpenDialog(window,{properties:['openFile'],filters});
+    return answer.canceled ? '' : answer.filePaths[0] || '';
   });
   handle('googleClient',async () => {
     const answer = await dialog.showOpenDialog(window,{properties:['openFile'],filters:[{name:'Google Desktop OAuth JSON',extensions:['json']}]});

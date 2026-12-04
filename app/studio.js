@@ -525,6 +525,18 @@ async function openSettings(section = '') {
   paths.region.maxLength = 2;
   const toolStatus = element('p',tr('未検出のツールは公式サイトから導入し、「インストール済みを検出」で入力できます。','Install missing tools from the official sites, then use Detect installed tools to fill their paths.'));
   toolStatus.setAttribute('role','status');
+  const toolHelp = element('div',null,'media-tool-help');
+  const toolSteps = document.createElement('ol');
+  toolSteps.append(
+    element('li',tr('FFmpegをダウンロードして展開し、同じbinフォルダにある ffmpeg.exe と ffprobe.exe を指定します。','Download and extract FFmpeg, then choose ffmpeg.exe and ffprobe.exe from its bin folder.')),
+    element('li',tr('whisper.cppのWindows版をダウンロードして展開し、whisper-cli.exe を指定します。','Download the Windows build of whisper.cpp, extract it, then choose whisper-cli.exe.')),
+    element('li',tr('Whisperモデル（.bin）をダウンロードし、そのファイルを指定します。','Download a Whisper model (.bin), then choose that file.'))
+  );
+  toolHelp.append(
+    element('p',tr('Windowsで文字起こしを使う手順','How to set up transcription on Windows')),
+    toolSteps,
+    element('p',tr('入力欄へ直接入力する代わりに、各欄の「ファイルを選択」を使えます。','Use Choose file beside each field instead of typing a path.'))
+  );
   const toolActions = element('div',null,'row');
   const detectTools = button(tr('インストール済みを検出','Detect installed tools'),async () => {
     const found = await api.mediaToolDetect();
@@ -535,6 +547,15 @@ async function openSettings(section = '') {
       tr('PATHから実行ファイルを検出できませんでした。公式サイトから導入し、実行ファイルを指定してください。','No executables were found on PATH. Install them from the official sites and choose their files.',{});
   });
   const openToolGuide = page => api.mediaToolSetup(page).catch(error => reportError(toolStatus,error));
+  const chooseFile = (key,kind) => button(tr('ファイルを選択','Choose file'),async () => {
+    const selected = await api.mediaToolPick(kind);
+    if (selected) paths[key].value = selected;
+  });
+  const toolField = (label,key,kind) => {
+    const controls = element('div',null,'row');
+    controls.append(paths[key],chooseFile(key,kind));
+    return labelled(label,controls);
+  };
   toolActions.append(
     button(tr('FFmpegの入手先','Get FFmpeg'),() => openToolGuide('ffmpeg')),
     button(tr('whisper.cppの入手先','Get whisper.cpp'),() => openToolGuide('whisper')),
@@ -589,8 +610,9 @@ async function openSettings(section = '') {
   const utilities = optionGroup(tr('メディアツール','Media tools'),
     labelled(tr('ホストでの変換を許可','Allow host conversion'),convert),
     labelled(tr('ロスレス変換（FLAC）を優先','Prefer lossless conversion (FLAC)'),losslessConvert),
-    labelled('FFmpeg',paths.ffmpeg),labelled('ffprobe',paths.ffprobe),
-    labelled('whisper-cli',paths.whisper),labelled(tr('Whisperモデル','Whisper model'),paths.whisperModel),toolStatus,toolActions);
+    toolHelp,
+    toolField('FFmpeg','ffmpeg','executable'),toolField('ffprobe','ffprobe','executable'),
+    toolField('whisper-cli','whisper','executable'),toolField(tr('Whisperモデル','Whisper model'),'whisperModel','model'),toolStatus,toolActions);
   const ai = aiSettings(config,async selected => {
     state.integrations = {...state.integrations,ai:structuredClone(selected)};
     await save(true);

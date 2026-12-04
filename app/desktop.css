@@ -369,6 +369,12 @@ dialog.settings-modal #dialogFields {display:block; margin:0; padding:0; flex:1;
 dialog.settings-modal #dialogFields .settings-field {display:grid; gap:.35rem; align-items:stretch}
 dialog.settings-modal #dialogFields .settings-field>span {font-size:.86rem; color:var(--muted)}
 dialog.settings-modal #dialogFields .settings-field :is(select,input) {width:100%; flex:none}
+dialog.settings-modal #dialogFields .settings-field>.row {align-items:stretch; flex-wrap:nowrap}
+dialog.settings-modal #dialogFields .settings-field>.row input {min-width:0; flex:1}
+.media-tool-help {margin:.1rem 0 .35rem; padding:.7rem .8rem; border:1px solid var(--line); border-radius:10px; background:var(--panel); color:var(--muted); font-size:.84rem}
+.media-tool-help p {margin:.2rem 0 .45rem}
+.media-tool-help ol {margin:.2rem 0 .45rem; padding-left:1.35rem}
+.media-tool-help li+li {margin-top:.25rem}
 .settings-card {padding:.8rem .9rem; border:1px solid var(--line); border-radius:11px; background:var(--surface); display:grid; gap:.55rem}
 dialog.settings-modal #dialogFields details {border:0; padding:0}
 dialog.settings-modal #dialogFields details summary {display:none}
