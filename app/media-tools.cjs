@@ -67,7 +67,9 @@ async function detectExecutable(name) {
   } catch { return ''; }
 }
 async function detectTools(config = {}, {home = os.homedir(), platform = process.platform, find = detectExecutable,
-  systemDirectories = platform === 'darwin' ? ['/opt/homebrew/bin','/usr/local/bin','/opt/local/bin'] : []} = {}) {
+  systemDirectories = platform === 'darwin' ? ['/opt/homebrew/bin','/usr/local/bin','/opt/local/bin'] : [],
+  winGetRoots = [process.env.LOCALAPPDATA,process.env.ProgramFiles].filter(Boolean)
+    .map(root => path.join(root,'Microsoft','WinGet'))} = {}) {
   const result = {};
   const roots = [path.join(home,'Onigiri-Tools'),home,path.join(home,'Downloads'),path.join(home,'Desktop'),path.join(home,'Documents')];
   // Inspect only immediate download folders; do not crawl the whole home directory.
@@ -75,14 +77,33 @@ async function detectTools(config = {}, {home = os.homedir(), platform = process
     if (item.isDirectory() && !item.name.startsWith('.')) roots.push(path.join(home,'Downloads',item.name));
     if (roots.length >= 105) break;
   }
+  const winGetBins = [];
+  if (platform === 'win32') {
+    for (const root of winGetRoots) {
+      winGetBins.push(path.join(root,'Links'));
+      const packages = path.join(root,'Packages');
+      for (const entry of await fs.readdir(packages,{withFileTypes:true}).catch(() => [])) {
+        if (!entry.isDirectory() || !/^Gyan\.FFmpeg_/i.test(entry.name)) continue;
+        const folder = path.join(packages,entry.name);
+        winGetBins.push(path.join(folder,'bin'),folder);
+        for (const child of await fs.readdir(folder,{withFileTypes:true}).catch(() => [])) {
+          if (child.isDirectory() && /^ffmpeg-/i.test(child.name)) winGetBins.push(path.join(folder,child.name,'bin'));
+        }
+      }
+    }
+  }
   for (const [key,name] of [['ffmpeg','ffmpeg'],['ffprobe','ffprobe'],['whisper','whisper-cli']]) {
     if (config[key]) continue;
     let found = await find(name);
     if (!found) {
       const file = name+(platform === 'win32' ? '.exe' : '');
       const candidates = systemDirectories.map(dir => path.join(dir,file));
+      if (key !== 'whisper') candidates.push(...winGetBins.map(dir => path.join(dir,file)));
       for (const root of roots) {
         candidates.push(path.join(root,file),path.join(root,'bin',file));
+        if (platform === 'win32' && key === 'whisper') {
+          candidates.push(path.join(root,'Release',file),path.join(root,'whisper-b5907-x64','Release',file));
+        }
         if (key === 'whisper') candidates.push(path.join(root,'whisper.cpp','build','bin',file),path.join(root,'build','bin',file),path.join(root,'whisper-bin-x64',file),path.join(root,'whisper-bin-x64','bin',file));
       }
       for (const candidate of candidates) {

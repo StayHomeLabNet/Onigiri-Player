@@ -4,7 +4,7 @@
 
 Onigiri Player is a desktop app for video and music playback, subtitle and transcript search and translation, relaxation and meditation, and playback and host controls from a browser on your local network. Its interface supports eight languages: Japanese, English, Simplified Chinese, Traditional Chinese, Korean, Spanish, French, and German.
 
-[Download the latest release](https://github.com/StayHomeLabNet/Onigiri-Player/releases/latest) · [English manual](docs/MANUAL.en.md) · [Japanese manual](docs/MANUAL.ja.md) · [Release notes (v1.0.2)](docs/RELEASE-NOTES-v1.0.2.md)
+[Download the latest release](https://github.com/StayHomeLabNet/Onigiri-Player/releases/latest) · [English manual](docs/MANUAL.en.md) · [Japanese manual](docs/MANUAL.ja.md) · [Release notes (v1.0.3)](docs/RELEASE-NOTES-v1.0.3.md)
 
 Manuals in other languages: [简体中文](docs/MANUAL.zh-CN.md) · [繁體中文](docs/MANUAL.zh-TW.md) · [한국어](docs/MANUAL.ko.md) · [Español](docs/MANUAL.es.md) · [Français](docs/MANUAL.fr.md) · [Deutsch](docs/MANUAL.de.md)
 

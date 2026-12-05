@@ -242,16 +242,28 @@
 .calm-view {display:grid; align-items:safe center; padding-block:.2rem}
 .calm-card {width:min(100%,720px); margin-inline:auto; padding:clamp(.74rem,2cqw,1.4rem)}
 .calm-card .section-heading h2 {font-size:clamp(1.02rem,2.6cqw,1.45rem)}
-.mixer-grid {display:grid; grid-template-columns:repeat(7,minmax(52px,1fr)); gap:.45rem; margin:1rem 0}
+.relax-scenes {display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; margin:.8rem 0 .55rem}
+.relax-scenes label {display:flex; align-items:center; gap:.4rem; color:var(--muted)}
+.relax-scenes select {min-width:12rem}
+.relax-scenes button {font-size:.82rem}
+.mixer-master {display:flex; justify-content:center; margin:.35rem 0 .75rem; color:var(--muted)}
+.mixer-master label {display:flex; align-items:center; gap:.55rem; width:min(100%,360px)}
+.mixer-master input {flex:1; min-width:100px}
+.mixer-master output {min-width:3.2em; text-align:right; font-variant-numeric:tabular-nums}
+.mixer-grid {display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); gap:.32rem; margin:.7rem 0}
 .meditation-stats {color:var(--muted); font-size:.86rem}
 .mixer-channel {
-  min-width:0; display:grid; gap:.36rem; justify-items:center; align-content:center; text-align:center; overflow-wrap:anywhere;
-  background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:.6rem .15rem; color:var(--accent)
+  min-width:0; display:grid; gap:.24rem; justify-items:center; align-content:center; text-align:center; overflow-wrap:anywhere;
+  background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:.42rem .12rem; color:var(--accent)
 }
-.mixer-channel>span {font-size:1.2rem}
-.mixer-channel>strong {font-size:.86rem; color:var(--ink)}
-.mixer-channel input {writing-mode:vertical-lr; direction:rtl; height:clamp(56px,24cqh,140px); width:20px; margin:.15rem 0}
-.mixer-channel output {font-size:.9rem; font-variant-numeric:tabular-nums}
+.mixer-channel>span {font-size:1.05rem}
+.mixer-channel>strong {font-size:clamp(.68rem,1.05cqw,.86rem); color:var(--ink)}
+.mixer-channel input {writing-mode:vertical-lr; direction:rtl; height:clamp(72px,15vh,150px); width:18px; margin:.08rem 0}
+.mixer-channel output {font-size:.82rem; font-variant-numeric:tabular-nums}
+.mixer-mute {padding:.14rem .28rem; font-size:.62rem; color:var(--muted)}
+.mixer-mute[aria-pressed="true"] {color:var(--accent); border-color:var(--accent); background:var(--soft)}
+.timer-presets {display:inline-flex; gap:.25rem; flex-wrap:wrap}
+.timer-presets button {padding:.28rem .42rem; font-size:.74rem}
 .tone-picker {display:flex; align-items:center; justify-content:center; gap:.65rem; flex-wrap:wrap; color:var(--muted)}
 .tone-picker select {min-width:8rem; color:var(--ink)}
 .ai-guide {margin:.55rem 0 .8rem; padding:.5rem .7rem; border:1px solid var(--line); border-radius:10px; background:var(--surface)}
@@ -279,6 +291,17 @@
 .timer-strip {display:flex; align-items:center; gap:.65rem; flex-wrap:wrap}
 .timer-strip output {color:var(--muted); font-variant-numeric:tabular-nums}
 .meditation-view {display:flex; flex-direction:column; align-items:center; justify-content:safe center; gap:1.1rem; padding:.6rem; border-radius:16px; background:radial-gradient(ellipse at center,#178d7f23,transparent 62%)}
+.meditation-presets,.meditation-actions {display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:.55rem; max-width:100%}
+.meditation-presets label {display:flex; align-items:center; gap:.4rem}
+.meditation-timeline {color:var(--accent); font-weight:650}
+.meditation-history {width:min(100%,590px); padding:.45rem .7rem}
+#meditationHistory {display:flex; flex-wrap:wrap; gap:.4rem; margin-top:.5rem}
+.meditation-phases {display:grid; gap:.45rem; width:100%; margin:.6rem 0 0; padding:.55rem .7rem; border:1px solid var(--line); border-radius:8px}
+.meditation-phases legend {padding-inline:.25rem; color:var(--muted)}
+.meditation-phases label {justify-content:space-between}
+.meditation-phases input {width:4.5rem}
+.desktop-player.simple .meditation-standard,.desktop-player:not(.advanced-controls) .meditation-advanced {display:none}
+.desktop-player.simple .meditation-actions label {display:none}
 .breath-circle {
   flex:none; position:relative; isolation:isolate; display:grid; align-content:center; justify-items:center;
   width:clamp(114px,42cqh,225px); aspect-ratio:1; border-radius:50%; color:#ecfffb; background:radial-gradient(circle at 28% 20%,#258e85,#214858 55%,#462f62);
@@ -288,6 +311,10 @@
 .breath-circle output {font-size:clamp(1.2rem,3.4cqw,2rem); font-variant-numeric:tabular-nums}
 .meditation-settings {width:min(100%,590px); padding:.5rem .8rem}
 .meditation-settings[open] .row {margin-top:.65rem}
+#customBreathing {min-width:0; margin:.75rem 0 0; padding:.45rem .7rem; border:1px solid var(--line); border-radius:8px}
+#customBreathing .row {margin-top:0}
+#customBreathing input {width:4.5rem}
+#customBreathing p {margin:.4rem 0 0; color:var(--muted); font-size:.82rem}
 .desktop-transport {
   flex:none; z-index:2; display:grid; grid-template-columns:minmax(115px,.9fr) minmax(230px,1.5fr) minmax(245px,1fr);
   align-items:center; gap:.8rem; min-height:82px; padding:.48rem .9rem; color:var(--ink);
@@ -384,8 +411,11 @@
   .music-current {grid-template-columns:1fr; display:flex; flex-direction:column; align-items:stretch; gap:.66rem}
   .music-cover {width:min(110px,63%)}
   .music-lyrics-column h2 {font-size:.95rem}
-  .mixer-grid {gap:.23rem; grid-template-columns:repeat(auto-fit,minmax(56px,1fr))}
+  .mixer-grid {gap:.23rem; grid-template-columns:repeat(6,minmax(0,1fr))}
   .mixer-channel>strong {font-size:.72rem}
+}
+@media (max-width:700px) {
+  .mixer-grid {grid-template-columns:repeat(4,minmax(0,1fr))}
 }
 dialog::backdrop {backdrop-filter:blur(7px); background:#050c08a8}
 dialog.settings-modal {padding:0; width:min(92vw,780px); max-width:780px; overflow:hidden}

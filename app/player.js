@@ -8,7 +8,7 @@ const drawerPages = ['queue','ai','audio'];
 const queueViews = ['queue','lists','history','library'];
 const themes = {light:['ライト','Light'],dark:['ダーク','Dark'],sepia:['セピア','Sepia'],midnight:['ミッドナイト','Midnight']};
 const themeOrder = Object.keys(themes);
-const ambienceModes = ['rain','fire','wind','ocean','brown'];
+const ambienceModes = ['rain','fire','wind','ocean','brown','pink','forest','stream','fan','white'];
 const toneFrequencies = [174,285,396,417,432,528,639,741,777,852,888,963];
 const mixerFields = [...ambienceModes.map(name => name+'Volume'),'toneVolume'];
 const outputProfiles = {
@@ -16,8 +16,26 @@ const outputProfiles = {
   headphones:{crossfeed:35,width:100,compressor:0,reverb:8,lowCut:0},
   night:{crossfeed:40,width:95,compressor:45,reverb:0,lowCut:60}
 };
-const defaults = {purpose:'video',complexity:'standard',drawerOpen:true,tab:'queue',queueView:'queue',language:OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language),theme:'dark',queue:[],index:-1,history:[],positions:{},trackSettings:{},favorites:[],playCounts:{},visualizer:true,meditationStats:{sessions:0,minutes:0},skippedVersion:'',lists:[],notes:[],metadata:{},presets:{},aiPromptHistory:[]};
-const fields = ['volume','fineSpeed','smartSpeed','pitch','subtitleOffset','subtitleSize','audioOffset','fade','fadeMs','normalize','tuning','repeat','gaplessToggle',...mixerFields,'toneFrequency','sleepMinutes','finishTrack','sessionMinutes','bellMinutes','bell','bellTone','breathing','breathingPattern','sessionSound'];
+const defaults = {purpose:'video',complexity:'standard',drawerOpen:true,tab:'queue',queueView:'queue',language:OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language),theme:'dark',queue:[],index:-1,history:[],positions:{},trackSettings:{},favorites:[],playCounts:{},visualizer:true,meditationStats:{sessions:0,minutes:0},meditationPresets:[],meditationHistory:[],skippedVersion:'',lists:[],notes:[],metadata:{},presets:{},relaxScenes:[],mixerMutes:{},aiPromptHistory:[]};
+const customBreathingFields = [
+  ['breathingInhale', 'inhale'], ['breathingHoldIn', 'hold'],
+  ['breathingExhale', 'exhale'], ['breathingHoldOut', 'hold']
+];
+const meditationFields = ['meditationMinutes','bellMinutes','bell','meditationEndBell','meditationFade','meditationGuideMinutes','meditationClosingMinutes','meditationGuideMinutesAdvanced','meditationStillMinutes','meditationClosingMinutesAdvanced','breathing','breathingPattern','breathingCueSound','breathingVoice','sessionSound','meditationScene',...customBreathingFields.map(([id]) => id)];
+const fields = ['volume','fineSpeed','smartSpeed','pitch','subtitleOffset','subtitleSize','audioOffset','fade','fadeMs','normalize','tuning','repeat','gaplessToggle',...mixerFields,'mixerMaster','toneFrequency','sleepMinutes','finishTrack','sleepFadeSeconds','sessionMinutes',...meditationFields,'bellTone'];
+const meditationDefaults = {
+  breath1:{meditationMinutes:1,meditationGuideMinutes:1,meditationClosingMinutes:0,breathing:true,sessionSound:'silent',bell:true,meditationEndBell:true,meditationFade:0},
+  breath5:{meditationMinutes:5,meditationGuideMinutes:5,meditationClosingMinutes:0,breathing:true,sessionSound:'rain',bell:true,meditationEndBell:true,meditationFade:0},
+  still10:{meditationMinutes:10,meditationGuideMinutes:1,meditationClosingMinutes:1,breathing:true,sessionSound:'silent',bell:true,meditationEndBell:true,meditationFade:0},
+  sleep15:{meditationMinutes:15,meditationGuideMinutes:2,meditationClosingMinutes:0,breathing:true,sessionSound:'rain',bell:false,meditationEndBell:false,meditationFade:60}
+};
+const builtInRelaxScenes = {
+  rain:{name:'雨の夜',levels:{rain:.55,brown:.08}},
+  forest:{name:'森の静けさ',levels:{forest:.5,wind:.16}},
+  ocean:{name:'波の呼吸',levels:{ocean:.55,wind:.08}},
+  focus:{name:'集中',levels:{brown:.28,pink:.12,toneVolume:.08}},
+  stream:{name:'小川',levels:{stream:.52,forest:.1}}
+};
 const translatePage = OnigiriLocale.bind(document);
 const items = new Map();
 const subtitleSets = new Map();
@@ -200,6 +218,8 @@ function useControls(saved) {
   }
   if (Object.hasOwn(values,'tone')) values.toneVolume ??= values.tone ? 1 : 0;
   for (const id of fields) if (Object.hasOwn(values,id)) write(id,values[id]);
+  for (const [id] of customBreathingFields) write(id, breathingSeconds(id));
+  syncCustomBreathing();
   syncMixer();
 }
 function renderFullscreen(enabled) {
@@ -458,11 +478,51 @@ function syncMixer() {
   write('mixMusic',value('volume'));
   $('volume').style.setProperty('--fill',(100*Number(value('volume')))+'%');
   for (const id of ['mixMusic',...mixerFields]) $(id+'Level').value = Math.round(Number(value(id))*100)+'%';
+  $('mixerMasterLevel').value = Math.round(Number(value('mixerMaster'))*100)+'%';
+  document.querySelectorAll('[data-mixer-mute]').forEach(button => {
+    const muted = Boolean(state?.mixerMutes?.[button.dataset.mixerMute]);
+    button.setAttribute('aria-pressed',String(muted));
+    button.textContent = muted ? tr('消音中','Muted') : tr('消音','Mute');
+  });
+}
+function renderRelaxScenes() {
+  const select = $('relaxScene');
+  const current = select.value;
+  select.replaceChildren(new Option(tr('手動設定','Manual'),''));
+  const groups = [
+    [tr('内蔵シーン','Built-in scenes'),Object.entries(builtInRelaxScenes).map(([id,scene]) => [id,scene.name])],
+    [tr('保存したシーン','Saved scenes'),(state.relaxScenes || []).map(scene => [scene.id,scene.name])]
+  ];
+  for (const [label,entries] of groups) if (entries.length) {
+    const group = document.createElement('optgroup'); group.label = label;
+    for (const [id,name] of entries) group.append(new Option(name,id));
+    select.append(group);
+  }
+  select.value = [...select.options].some(option => option.value === current) ? current : '';
+  if (state) renderMeditationChoices();
+}
+function applyRelaxScene(id) {
+  const scene = builtInRelaxScenes[id] || (state.relaxScenes || []).find(item => item.id === id);
+  if (!scene) return;
+  for (const name of ambienceModes) write(name+'Volume',scene.levels?.[name] ?? 0);
+  write('toneVolume',scene.levels?.toneVolume ?? 0);
+  state.mixerMutes = {};
+  syncMixer(); updateAmbience(); updateTone(); save();
+  status(tr('シーンを適用しました。','Scene applied.'),1800);
+}
+async function saveRelaxScene() {
+  const name = await named(tr('シーンを保存','Save relaxation scene'),tr('シーン名','Scene name'));
+  if (!name) return;
+  state.relaxScenes ||= [];
+  state.relaxScenes.push({id:'custom-'+Date.now().toString(36),name,levels:Object.fromEntries([...ambienceModes.map(mode => [mode,Number(value(mode+'Volume'))]),['toneVolume',Number(value('toneVolume'))]])});
+  renderRelaxScenes(); save(); status(tr('シーンを保存しました。','Scene saved.'),1800);
 }
 function updateAmbience(fading = .08) {
   const levels = Object.fromEntries(ambienceModes.map(name => {
-    const level = Number(value(name+'Volume'));
-    return [name,(session ? (session.sound === name ? Math.max(level,.38) : 0) : level)*sleepFactor];
+    const level = state?.mixerMutes?.[name] ? 0 : Number(value(name+'Volume')) * Number(value('mixerMaster'));
+    const sessionLevel = session?.levels ? Number(session.levels[name]) || 0 :
+      session ? (session.sound === name ? Math.max(level,.38) : 0) : level;
+    return [name,(session?.pausedAt ? 0 : sessionLevel)*sleepFactor];
   }));
   audio?.setAmbienceMix(levels,fading);
 }
@@ -487,7 +547,7 @@ function sound(frequency, duration) {
 function updateTone() {
   $('toneName').textContent = value('toneFrequency')+' Hz';
   if (!audio) return;
-  const level = session ? 0 : Number(value('toneVolume'));
+  const level = session ? 0 : (state?.mixerMutes?.tone ? 0 : Number(value('toneVolume')) * Number(value('mixerMaster')));
   const frequency = toneFrequencies.includes(Number(value('toneFrequency'))) ? Number(value('toneFrequency')) : 528;
   if (level > 0 && !audio.oscillator) audio.oscillator = sound(frequency);
   if (audio.oscillator) {
@@ -1297,6 +1357,7 @@ function updateTime() {
     api.state({title:current ? itemName(current.id) : '',time:playbackTime(),duration:Number.isFinite(playbackLength()) ? playbackLength() : 0,
       playing:available && !playbackPaused(),volume:Number(value('volume')),external:Boolean(current?.youtube),
       tuning:Number(value('tuning')),ambience,ambienceVolume:topVolume,sound:state.sound,sleep,
+      meditation:session ? {active:true,paused:Boolean(session.pausedAt),remaining:Math.max(0,Math.ceil((session.end-now)/1000)),phase:session.phase || '',name:session.name} : {active:false},
       index:state.index,queue:state.queue.map((id,idx) => ({index:idx,name:itemName(id)})),
       lists:state.lists.map((list,idx) => ({index:idx,name:list.name,count:list.ids.length}))}).catch(console.error);
   }
@@ -1320,35 +1381,105 @@ function renderMeditationStats() {
   $('meditationStats').value = stats.sessions ?
     tr('完了: {count}回 · 累計 {min}分','Completed: {count} · Total {min} min',{count:stats.sessions,min:Math.round(stats.minutes)}) : '';
 }
+function meditationSettings() {
+  return Object.fromEntries(meditationFields.map(id => [id,value(id)]));
+}
+function renderMeditationChoices() {
+  const select = $('savedMeditationPresets');
+  select.replaceChildren(new Option(tr('マイセッション','My sessions'),''));
+  for (const preset of state.meditationPresets || []) select.append(new Option(preset.name,preset.id));
+  const recent = state.meditationHistory?.[0];
+  $('replayMeditation').hidden = !recent;
+  if (recent) $('replayMeditation').textContent = tr('前回をもう一度','Repeat last session') + ' · ' + recent.name;
+  const history = $('meditationHistory');
+  history.replaceChildren();
+  for (const entry of (state.meditationHistory || []).slice(0,5)) {
+    const repeat = button(entry.name + ' · ' + new Date(entry.at).toLocaleDateString(state.language),() => {
+      $('meditationPreset').value = 'custom';
+      applyMeditationSettings(entry.settings);
+      $('sessionStart').click();
+    });
+    repeat.disabled = Boolean(session);
+    history.append(repeat);
+  }
+  const scene = $('meditationScene'), chosen = scene.value;
+  scene.replaceChildren(new Option(tr('なし','No scene'),''));
+  for (const [id,item] of Object.entries(builtInRelaxScenes)) scene.append(new Option(item.name,id));
+  for (const item of state.relaxScenes || []) scene.append(new Option(item.name,item.id));
+  scene.value = [...scene.options].some(option => option.value === chosen) ? chosen : '';
+}
+function applyMeditationSettings(settings) {
+  for (const id of meditationFields) if (Object.hasOwn(settings,id)) write(id,settings[id]);
+  write('sessionMinutes',value('meditationMinutes'));
+  write('meditationGuideMinutesAdvanced',value('meditationGuideMinutes'));
+  write('meditationClosingMinutesAdvanced',value('meditationClosingMinutes'));
+  write('meditationStillMinutes',Math.max(0,Number(value('meditationMinutes'))-Number(value('meditationGuideMinutes'))-Number(value('meditationClosingMinutes'))));
+  syncCustomBreathing();
+  pollTimers();
+  save();
+}
+function renderMeditationSession() {
+  $('sessionStart').hidden = Boolean(session);
+  $('sessionPause').hidden = !session;
+  $('sessionEnd').hidden = !session;
+  $('sessionPause').textContent = session?.pausedAt ? tr('再開','Resume') : tr('一時停止','Pause');
+  $('meditationTimeline').hidden = !session;
+}
 function endSession(completed = false) {
   const ending = session;
   if (!ending) return;
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
   session = null;
+  renderMeditationSession();
+  $('meditationTimeline').textContent = '';
+  sleepFactor = 1;
   if (completed) {
     state.meditationStats ||= {sessions:0,minutes:0};
     state.meditationStats.sessions++;
-    state.meditationStats.minutes += Math.max(.1,(ending.end-ending.start)/60000);
+    state.meditationStats.minutes += ending.duration/60000;
     renderMeditationStats();
-    save();
   }
-  const ring = value('bell');
+  state.meditationHistory ||= [];
+  state.meditationHistory.unshift({name:ending.name,settings:ending.settings,completed,at:Date.now()});
+  state.meditationHistory = state.meditationHistory.slice(0,20);
+  renderMeditationChoices();
+  save();
+  const ring = completed && ending.endBell;
   if (ring) sound(value('bellTone') ? Number(value('toneFrequency')) : 660,1.6);
   updateAmbience(.35);
   updateTone();
   pollTimers();
   if (!timer) api.awake(false);
 }
+const breathingPatterns = new Map([
+  ['equal', [['inhale', 4], ['exhale', 4]]],
+  ['short', [['inhale', 3], ['exhale', 3]]],
+  ['longExhale', [['inhale', 4], ['exhale', 6]]],
+  ['slow', [['inhale', 5], ['exhale', 5]]],
+  ['box', [['inhale', 4], ['hold', 4], ['exhale', 4], ['hold', 4]]],
+  ['relax', [['inhale', 4], ['hold', 7], ['exhale', 8]]],
+  ['longBox', [['inhale', 5], ['hold', 5], ['exhale', 5], ['hold', 5]]],
+  ['longExhaleWithHolds', [['inhale', 4], ['hold', 2], ['exhale', 8], ['hold', 2]]]
+]);
+function breathingSeconds(id) {
+  const input = $(id);
+  const seconds = Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : Number(input.defaultValue);
+  return limit(Math.round(seconds), Number(input.min), Number(input.max));
+}
+function syncCustomBreathing() {
+  $('customBreathing').hidden = value('breathingPattern') !== 'custom';
+}
 function breathingPhase(elapsedMs) {
   const pattern = value('breathingPattern');
-  if (pattern === 'box') {
-    const t = elapsedMs % 16000;
-    return t < 4000 ? 'inhale' : t < 8000 ? 'hold' : t < 12000 ? 'exhale' : 'hold';
+  const phases = pattern === 'custom'
+    ? customBreathingFields.map(([id, phase]) => [phase, breathingSeconds(id)])
+    : breathingPatterns.get(pattern) ?? breathingPatterns.get('equal');
+  const cycleSeconds = phases.reduce((total, [, seconds]) => total + seconds, 0);
+  let remaining = (Math.max(0, elapsedMs) / 1000) % cycleSeconds;
+  for (const [phase, seconds] of phases) {
+    if (remaining < seconds) return phase;
+    remaining -= seconds;
   }
-  if (pattern === 'relax') {
-    const t = elapsedMs % 19000;
-    return t < 4000 ? 'inhale' : t < 11000 ? 'hold' : 'exhale';
-  }
-  return elapsedMs % 8000 < 4000 ? 'inhale' : 'exhale';
 }
 function pollTimers() {
   const now = Date.now();
@@ -1358,24 +1489,48 @@ function pollTimers() {
     if (remaining === 0 && value('finishTrack') && !playbackPaused() && !current?.youtube) { timer.waiting = true; gapless?.schedule(); }
     else if (remaining === 0) finishSleep();
     else if (!value('finishTrack')) {
-      sleepFactor = Math.min(1,remaining/8);
+      const fadeSeconds = limit(value('sleepFadeSeconds'),0,120);
+      sleepFactor = fadeSeconds > 0 ? Math.min(1,remaining/fadeSeconds) : 1;
       updateAudio();
       updateAmbience();
       updateTone();
     }
   }
   if (session) {
+    if (session.pausedAt) return;
+    const fadeStart = session.end - session.fade*1000;
+    const nextFactor = session.fade && now >= fadeStart ? Math.max(0,(session.end-now)/(session.fade*1000)) : 1;
+    if (nextFactor !== sleepFactor) {
+      sleepFactor = nextFactor;
+      updateAmbience();
+    }
     if (now >= session.end) return endSession(true);
     if (session.interval && now >= session.next) {
       session.next += (Math.floor((now-session.next)/session.interval)+1)*session.interval;
       sound(value('bellTone') ? Number(value('toneFrequency')) : 660,1.2);
     }
   }
-  const guided = session && value('breathing');
-  const phase = guided ? breathingPhase(now-session.start) : '';
+  const elapsed = session ? now-session.start : 0;
+  const remaining = session ? session.end-now : 0;
+  const guided = session && value('breathing') && (elapsed < session.guide || (session.closing > 0 && remaining <= session.closing));
+  const phase = guided ? breathingPhase(elapsed) : '';
+  if (session && phase && phase !== session.phase && session.phase) {
+    if (value('breathingCueSound')) sound(phase === 'inhale' ? 660 : 440,.12);
+    if (value('breathingVoice') && 'speechSynthesis' in window) {
+      speechSynthesis.cancel();
+      speechSynthesis.speak(new SpeechSynthesisUtterance(
+        phase === 'inhale' ? tr('吸う','Breathe in') : phase === 'exhale' ? tr('吐く','Breathe out') : tr('止める','Hold')
+      ));
+    }
+  }
+  if (session) {
+    session.phase = phase;
+    $('meditationTimeline').textContent = guided ? tr('呼吸ガイド','Breathing guide') :
+      tr('静坐','Stillness');
+  }
   $('breathCircle').dataset.phase = phase;
-  $('breath').hidden = Boolean(session && !guided);
-  const instruction = !guided ? tr('準備完了','Ready') : phase === 'inhale' ? tr('吸う','Breathe in') : phase === 'hold' ? tr('止める','Hold') : tr('吐く','Breathe out');
+  $('breath').hidden = false;
+  const instruction = session && !guided ? tr('静坐','Stillness') : !guided ? tr('準備完了','Ready') : phase === 'inhale' ? tr('吸う','Breathe in') : phase === 'hold' ? tr('止める','Hold') : tr('吐く','Breathe out');
   if ($('breath').textContent !== instruction) $('breath').textContent = instruction;
   const countdown = clock(session ? (session.end-now)/1000 : limit(value('sessionMinutes'),.1,720)*60);
   if ($('sessionStatus').value !== countdown) $('sessionStatus').value = countdown;
@@ -1813,23 +1968,103 @@ function wire() {
       api.awake(true); pollTimers();
     },
     sessionStart:async () => {
-      if (session) return endSession();
+      if (session) return;
       if (!await awakeAudio()) return;
       if (session) return;
       const start = Date.now(), interval = limit(value('bellMinutes'),0,720)*60000;
       const soundscape = value('sessionSound');
-      session = {start,interval,next:start+interval,end:start+limit(value('sessionMinutes'),.1,720)*60000,sound:soundscape};
+      const duration = limit(value('meditationMinutes'),.1,720)*60000;
+      const settings = meditationSettings();
+      const scene = builtInRelaxScenes[value('meditationScene')] || state.relaxScenes.find(item => item.id === value('meditationScene'));
+      const levels = scene?.levels || null;
+      session = {start,interval,next:start+interval,end:start+duration,duration,sound:soundscape,
+        levels,guide:limit(value('meditationGuideMinutes'),0,720)*60000,
+        closing:limit(value('meditationClosingMinutes'),0,720)*60000,
+        endBell:value('meditationEndBell'),fade:limit(value('meditationFade'),0,120),
+        name:$('meditationPreset').selectedOptions[0]?.textContent || tr('カスタム設定','Custom settings'),settings};
       if (soundscape === 'music') play(); else pausePlayback();
       updateAmbience();
       updateTone();
       if (value('bell')) sound(value('bellTone') ? Number(value('toneFrequency')) : 660,1.4);
+      renderMeditationSession();
       api.awake(true); pollTimers();
-    }
+    },
+    sessionPause:() => {
+      if (!session) return;
+      if (session.pausedAt) {
+        const pause = Date.now()-session.pausedAt;
+        session.start += pause;
+        session.end += pause;
+        session.next += pause;
+        session.pausedAt = 0;
+        if (session.musicWasPlaying) play();
+      } else session.pausedAt = Date.now();
+      if (session.pausedAt) {
+        session.musicWasPlaying = session.sound === 'music' && !playbackPaused();
+        if (session.musicWasPlaying) pausePlayback();
+      }
+      updateAmbience();
+      renderMeditationSession();
+      pollTimers();
+    },
+    sessionExtend:() => {
+      if (!session || session.pausedAt) return;
+      session.end += 60000;
+      status(tr('1分延長しました。','Added one minute.'),1200);
+      pollTimers();
+    },
+    applyMeditationPhases:() => {
+      const guide = limit(value('meditationGuideMinutesAdvanced'),0,720);
+      const still = limit(value('meditationStillMinutes'),0,720);
+      const closing = limit(value('meditationClosingMinutesAdvanced'),0,720);
+      write('meditationGuideMinutes',guide);
+      write('meditationClosingMinutes',closing);
+      write('meditationMinutes',Math.max(.1,guide+still+closing));
+      write('sessionMinutes',value('meditationMinutes'));
+      save();
+      pollTimers();
+    },
+    sessionEnd:() => endSession()
   };
   for (const [id,action] of Object.entries(actions)) $(id).onclick = async () => {
     try { await action(); }
     catch (error) { status(error.message); }
   };
+  $('meditationPreset').onchange = () => {
+    const preset = meditationDefaults[value('meditationPreset')];
+    if (preset) applyMeditationSettings({...preset,breathingPattern:'equal',meditationScene:''});
+  };
+  $('savedMeditationPresets').onchange = () => {
+    const preset = state.meditationPresets.find(item => item.id === value('savedMeditationPresets'));
+    if (preset) {
+      $('meditationPreset').value = 'custom';
+      applyMeditationSettings(preset.settings);
+    }
+  };
+  $('saveMeditationPreset').onclick = async () => {
+    const name = await named(tr('マイセッションを保存','Save my session'),tr('名前','Name'));
+    if (!name) return;
+    state.meditationPresets.push({id:crypto.randomUUID(),name,settings:meditationSettings()});
+    renderMeditationChoices();
+    save();
+  };
+  $('replayMeditation').onclick = () => {
+    const recent = state.meditationHistory?.[0];
+    if (!recent) return;
+    $('meditationPreset').value = 'custom';
+    applyMeditationSettings(recent.settings);
+    $('sessionStart').click();
+  };
+  $('meditationMinutes').oninput = () => { write('sessionMinutes',value('meditationMinutes')); save(); pollTimers(); };
+  $('meditationGuideMinutesAdvanced').oninput = () => write('meditationGuideMinutes',value('meditationGuideMinutesAdvanced'));
+  $('meditationClosingMinutesAdvanced').oninput = () => write('meditationClosingMinutes',value('meditationClosingMinutesAdvanced'));
+  $('meditationStillMinutes').oninput = () => {};
+  document.addEventListener('keydown',event => {
+    if (!session || event.target.matches('input,select,textarea,button')) return;
+    if (event.code === 'Space') { event.preventDefault(); $('sessionPause').click(); }
+    else if (event.key === 'Escape') { event.preventDefault(); $('sessionEnd').click(); }
+    else if (event.key === '+' || event.key === '=') { event.preventDefault(); $('sessionExtend').click(); }
+  });
   const submitStageUrl = () => {
     const input = $('stageUrlInput'), error = $('stageUrlError');
     if (playUrl(input.value)) { input.value = ''; error.textContent = ''; }
@@ -1872,8 +2107,28 @@ function wire() {
   $('themeToggle').onclick = () => { state.theme = nextTheme(); renderTheme(); save(true); };
   $('quickLanguage').onchange = () => { state.language = value('quickLanguage'); language(); save(); };
   $('mixMusic').oninput = () => { write('volume',value('mixMusic')); syncMixer(); updateAudio(); save(); };
+  $('relaxScene').onchange = () => applyRelaxScene(value('relaxScene'));
+  $('relaxSceneSave').onclick = () => saveRelaxScene();
+  const turnMixerOff = includeMusic => {
+    if (includeMusic) write('volume',0);
+    for (const id of mixerFields) write(id,0);
+    state.mixerMutes = {};
+    $('relaxScene').value = '';
+    syncMixer(); updateAudio(); updateAmbience(); updateTone(); save();
+    status(tr('ミキサーをすべてオフにしました。','All mixer channels are off.'),1800);
+  };
+  $('relaxAmbienceOff').onclick = () => turnMixerOff(false);
+  $('relaxAllOff').onclick = () => turnMixerOff(true);
+  document.querySelectorAll('[data-mixer-mute]').forEach(button => button.onclick = () => {
+    state.mixerMutes ||= {};
+    const mode = button.dataset.mixerMute;
+    state.mixerMutes[mode] = !state.mixerMutes[mode];
+    syncMixer(); updateAmbience(); updateTone(); save();
+  });
+  document.querySelectorAll('[data-sleep-preset]').forEach(button => button.onclick = () => { write('sleepMinutes',button.dataset.sleepPreset); save(); });
   document.addEventListener('click',event => { if (!$('fileMenu').contains(event.target)) $('fileMenu').open = false; });
   for (const id of fields) $(id).addEventListener('input',async () => {
+    if (id === 'breathingPattern') syncCustomBreathing();
     if (id === 'gaplessToggle' && gapless?.active && !value(id)) { pausePlayback(); play(); }
     if (id === 'repeat') gapless?.schedule();
     if (id === 'fineSpeed') {
@@ -1887,8 +2142,13 @@ function wire() {
     }
     updateAudio(); showCaption(); save();
   });
+  for (const [id] of customBreathingFields) $(id).addEventListener('change', () => {
+    write(id, breathingSeconds(id));
+    save();
+  });
   for (const btn of document.querySelectorAll('[data-profile]')) btn.onclick = () => applyOutputProfile(btn.dataset.profile);
   $('toneFrequency').addEventListener('input',updateTone);
+  $('mixerMaster').addEventListener('input',() => { updateAmbience(); updateTone(); save(); });
   $('speed').onchange = () => { setSpeed(value('speed')); rememberTrackSettings(); save(); };
   $('seek').oninput = () => seek(value('seek'));
   $('seek').onmousemove = event => {
@@ -2106,6 +2366,12 @@ function wire() {
         api.awake(true); pollTimers();
       }
       save();
+    } else if (action === 'meditation') {
+      const command = argument?.command;
+      if (command === 'start') $('sessionStart').click();
+      else if (command === 'pause') $('sessionPause').click();
+      else if (command === 'extend') $('sessionExtend').click();
+      else if (command === 'end') $('sessionEnd').click();
     }
   });
 }
@@ -2113,6 +2379,10 @@ function wire() {
   config = await api.initial();
   configVersion = config.version || configVersion;
   state = {...defaults,...config.options};
+  state.meditationPresets = Array.isArray(state.meditationPresets) ? state.meditationPresets : [];
+  state.meditationHistory = Array.isArray(state.meditationHistory) ? state.meditationHistory : [];
+  state.mixerMutes = {...defaults.mixerMutes,...(config.options?.mixerMutes || {})};
+  state.relaxScenes = Array.isArray(config.options?.relaxScenes) ? config.options.relaxScenes : [];
   const formerMode = state.mode;
   delete state.mode;
   state.purpose = purposes.includes(config.options?.purpose) ? state.purpose : purposes.includes(formerMode) ? formerMode : defaults.purpose;
@@ -2134,6 +2404,12 @@ function wire() {
   for (const [id,tracks] of Object.entries(state.subtitles || {})) subtitleSets.set(id,tracks);
   for (const item of [...config.files,...Object.values(state.external || {})]) items.set(item.id,item);
   useControls(state.controls);
+  if (!state.controls?.meditationMinutes) {
+    for (const [id,setting] of Object.entries(meditationDefaults.breath1)) write(id,setting);
+    write('sessionMinutes',1);
+  } else $('meditationPreset').value = 'custom';
+  renderMeditationChoices();
+  renderRelaxScenes();
   $('caption').dataset.size = value('subtitleSize') || 'medium';
   if (!toneFrequencies.includes(Number(value('toneFrequency')))) write('toneFrequency',528);
   $('toneName').textContent = value('toneFrequency')+' Hz';

@@ -1,0 +1,10 @@
+c7fe9b00e6be9ae4322c1184283c2a3634003a1c9d78db129962b69175174236  Onigiri-Player-1.0.3-Linux-arm64.tar.gz
+252aa7cfe01b5216713a726ba7471e73258ef6c9ce0bc7791947a75dc8aa775b  Onigiri-Player-1.0.3-Linux-x64.tar.gz
+d44b5febafae1fd5e2206641049458ed2fcb17efc8ef04e0cd50fc6bae1432e4  Onigiri-Player-1.0.3-Windows-arm64-Setup.exe
+3dc5d2b870da3d2abce0298410bc682da580287371f942a59c1ad54c4566647a  Onigiri-Player-1.0.3-Windows-arm64.zip
+df88bdb428920b5aff8ff8da88ceacb29ee4e73261fb22c36d95105e97e58522  Onigiri-Player-1.0.3-Windows-x64-Setup.exe
+60fbb12a411689aa3285ffb2e62ba0e64d13893e98316c41fff1c67d9fe6873a  Onigiri-Player-1.0.3-Windows-x64.zip
+45dec32c840d00035c3736046d74fbb502961a50bcbe24defee9022b768a952f  Onigiri-Player-1.0.3-macOS-arm64.dmg
+a65e8f359740a67e21c66ed8b8142e37bfec8e24aa347e4752a86f505c13747b  Onigiri-Player-1.0.3-macOS-arm64.zip
+d80986970b2bd0f98680c06efeddd8c915e667736728dc5cbf7967bec83c6792  Onigiri-Player-1.0.3-macOS-x64.dmg
+21bf381202fa5fe9712a43862c5946fd238291c8588f2636c4fb16355148480e  Onigiri-Player-1.0.3-macOS-x64.zip

@@ -148,7 +148,7 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
     mix.connect(directOut).connect(context.destination);
     const ambience = new Map();
     function startAmbience(mode) {
-      const buffer = context.createBuffer(1,context.sampleRate*(mode === 'fire' || mode === 'ocean' ? 9 : 4),context.sampleRate);
+      const buffer = context.createBuffer(1,context.sampleRate*(mode === 'fire' || mode === 'ocean' || mode === 'stream' ? 9 : 4),context.sampleRate);
       const samples = buffer.getChannelData(0);
       let crackle = 0, drift = 0, brown = 0;
       for (let i=0;i<samples.length;i++) {
@@ -158,16 +158,26 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
           crackle *= .991;
           drift = .984*drift + .016*noise;
           samples[i] = noise*(.08+crackle) + drift*.48;
-        } else if (mode === 'brown' || mode === 'ocean') {
+        } else if (mode === 'brown' || mode === 'ocean' || mode === 'stream') {
           brown = (brown + .02*noise)/1.02;
-          samples[i] = Math.max(-1,Math.min(1,brown*3.5));
+          const ripple = mode === 'stream' ? Math.sin(i / context.sampleRate * 2.7) * .08 : 0;
+          samples[i] = Math.max(-1,Math.min(1,brown*3.5 + ripple));
+        } else if (mode === 'pink') {
+          brown = .985*brown + .015*noise;
+          samples[i] = Math.max(-1,Math.min(1,(brown*.75 + noise*.22)));
+        } else if (mode === 'forest') {
+          brown = .995*brown + .005*noise;
+          samples[i] = noise*.18 + brown*2.2;
+        } else if (mode === 'fan') {
+          brown = .92*brown + .08*noise;
+          samples[i] = brown*1.8;
         } else samples[i] = noise;
       }
       const node = context.createBufferSource(), filter = context.createBiquadFilter(), gain = context.createGain();
       node.buffer = buffer;
       node.loop = true;
-      filter.type = mode === 'rain' ? 'highpass' : 'lowpass';
-      filter.frequency.value = {rain:410,fire:1450,wind:170,ocean:480,brown:320}[mode];
+      filter.type = mode === 'rain' || mode === 'stream' || mode === 'white' ? 'highpass' : 'lowpass';
+      filter.frequency.value = {rain:410,fire:1450,wind:170,ocean:480,brown:320,pink:900,forest:1200,stream:1800,fan:260,white:20}[mode];
       gain.gain.value = 0;
       let lfo, lfoGain;
       if (mode === 'ocean') {
@@ -187,7 +197,7 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
     }
     function setAmbienceMix(levels, transition = .07) {
       const now = context.currentTime;
-      for (const mode of ['rain','fire','wind','ocean','brown']) {
+      for (const mode of ['rain','fire','wind','ocean','brown','pink','forest','stream','fan','white']) {
         const level = Math.min(1,Math.max(0,Number(levels[mode]) || 0));
         let entry = ambience.get(mode);
         if (level && !entry) entry = startAmbience(mode);

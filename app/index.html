@@ -133,42 +133,106 @@
         <div class="section-heading"><h2><span aria-hidden="true">☾</span> <span data-en="Relaxation mixer">リラクゼーション・ミキサー</span></h2>
           <button id="darken" data-en="Dim screen">画面を暗くする</button>
         </div>
+        <div class="relax-scenes" aria-label="リラクゼーション・シーン" data-en-aria="Relaxation scenes">
+          <label><span data-en="Scene">シーン</span> <select id="relaxScene"><option value="">手動設定</option></select></label>
+          <button id="relaxSceneSave" type="button" data-en="Save scene">シーンを保存</button>
+          <button id="relaxAmbienceOff" type="button" data-en="Off">オフ</button>
+          <button id="relaxAllOff" type="button" data-en="Turn everything off">すべてオフ</button>
+        </div>
+        <div class="mixer-master"><label><span data-en="Ambience master">環境音・トーン全体</span><input id="mixerMaster" type="range" min="0" max="1" step=".01" value="1"><output id="mixerMasterLevel">100%</output></label></div>
         <div class="mixer-grid">
           <label class="mixer-channel"><span aria-hidden="true">♫</span><input id="mixMusic" type="range" min="0" max="1" step=".01" value=".75"><strong data-en="Music">音楽</strong><output id="mixMusicLevel">75%</output></label>
-          <label class="mixer-channel"><span aria-hidden="true">♧</span><input id="rainVolume" type="range" min="0" max="1" step=".01" value="0"><strong data-en="Rain">雨音</strong><output id="rainVolumeLevel">0%</output></label>
-          <label class="mixer-channel"><span aria-hidden="true">♨</span><input id="fireVolume" type="range" min="0" max="1" step=".01" value="0"><strong data-en="Fireplace">焚き火</strong><output id="fireVolumeLevel">0%</output></label>
-          <label class="mixer-channel"><span aria-hidden="true">≈</span><input id="windVolume" type="range" min="0" max="1" step=".01" value="0"><strong data-en="Wind">風</strong><output id="windVolumeLevel">0%</output></label>
-          <label class="mixer-channel"><span aria-hidden="true">〰</span><input id="oceanVolume" type="range" min="0" max="1" step=".01" value="0"><strong data-en="Ocean">波音</strong><output id="oceanVolumeLevel">0%</output></label>
-          <label class="mixer-channel"><span aria-hidden="true">◌</span><input id="brownVolume" type="range" min="0" max="1" step=".01" value="0"><strong data-en="Brown noise">ブラウン</strong><output id="brownVolumeLevel">0%</output></label>
-          <label class="mixer-channel"><span aria-hidden="true">◈</span><input id="toneVolume" type="range" min="0" max="1" step=".01" value="0"><strong id="toneName">528 Hz</strong><output id="toneVolumeLevel">0%</output></label>
+          <label class="mixer-channel"><span aria-hidden="true">♧</span><input id="rainVolume" type="range" min="0" max="1" step=".01" value="0"><strong data-en="Rain">雨音</strong><output id="rainVolumeLevel">0%</output><button class="mixer-mute" data-mixer-mute="rain" type="button" aria-pressed="false">消音</button></label>
+          <label class="mixer-channel"><span aria-hidden="true">♨</span><input id="fireVolume" type="range" min="0" max="1" step=".01" value="0"><strong data-en="Fireplace">焚き火</strong><output id="fireVolumeLevel">0%</output><button class="mixer-mute" data-mixer-mute="fire" type="button" aria-pressed="false">消音</button></label>
+          <label class="mixer-channel"><span aria-hidden="true">≈</span><input id="windVolume" type="range" min="0" max="1" step=".01" value="0"><strong data-en="Wind">風</strong><output id="windVolumeLevel">0%</output><button class="mixer-mute" data-mixer-mute="wind" type="button" aria-pressed="false">消音</button></label>
+          <label class="mixer-channel"><span aria-hidden="true">〰</span><input id="oceanVolume" type="range" min="0" max="1" step=".01" value="0"><strong data-en="Ocean">波音</strong><output id="oceanVolumeLevel">0%</output><button class="mixer-mute" data-mixer-mute="ocean" type="button" aria-pressed="false">消音</button></label>
+          <label class="mixer-channel"><span aria-hidden="true">◌</span><input id="brownVolume" type="range" min="0" max="1" step=".01" value="0"><strong data-en="Brown noise">ブラウン</strong><output id="brownVolumeLevel">0%</output><button class="mixer-mute" data-mixer-mute="brown" type="button" aria-pressed="false">消音</button></label>
+          <label class="mixer-channel"><span aria-hidden="true">✧</span><input id="pinkVolume" type="range" min="0" max="1" step=".01" value="0"><strong data-en="Pink noise">ピンク</strong><output id="pinkVolumeLevel">0%</output><button class="mixer-mute" data-mixer-mute="pink" type="button" aria-pressed="false">消音</button></label>
+          <label class="mixer-channel"><span aria-hidden="true">☘</span><input id="forestVolume" type="range" min="0" max="1" step=".01" value="0"><strong data-en="Forest">森</strong><output id="forestVolumeLevel">0%</output><button class="mixer-mute" data-mixer-mute="forest" type="button" aria-pressed="false">消音</button></label>
+          <label class="mixer-channel"><span aria-hidden="true">∿</span><input id="streamVolume" type="range" min="0" max="1" step=".01" value="0"><strong data-en="Stream">小川</strong><output id="streamVolumeLevel">0%</output><button class="mixer-mute" data-mixer-mute="stream" type="button" aria-pressed="false">消音</button></label>
+          <label class="mixer-channel"><span aria-hidden="true">▥</span><input id="fanVolume" type="range" min="0" max="1" step=".01" value="0"><strong data-en="Fan">換気扇</strong><output id="fanVolumeLevel">0%</output><button class="mixer-mute" data-mixer-mute="fan" type="button" aria-pressed="false">消音</button></label>
+          <label class="mixer-channel"><span aria-hidden="true">❄</span><input id="whiteVolume" type="range" min="0" max="1" step=".01" value="0"><strong data-en="White noise">ホワイト</strong><output id="whiteVolumeLevel">0%</output><button class="mixer-mute" data-mixer-mute="white" type="button" aria-pressed="false">消音</button></label>
+          <label class="mixer-channel"><span aria-hidden="true">◈</span><input id="toneVolume" type="range" min="0" max="1" step=".01" value="0"><strong id="toneName">528 Hz</strong><output id="toneVolumeLevel">0%</output><button class="mixer-mute" data-mixer-mute="tone" type="button" aria-pressed="false">消音</button></label>
         </div>
         <label class="tone-picker"><span data-en="Tone frequency">トーンの周波数</span><select id="toneFrequency"><option value="174">174 Hz</option><option value="285">285 Hz</option><option value="396">396 Hz</option><option value="417">417 Hz</option><option value="432">432 Hz</option><option value="528" selected>528 Hz</option><option value="639">639 Hz</option><option value="741">741 Hz</option><option value="777">777 Hz</option><option value="852">852 Hz</option><option value="888">888 Hz</option><option value="963">963 Hz</option></select></label>
         <div id="sleepHome"><div id="sleepControls" class="timer-strip">
           <label><span data-en="Sleep timer (min)">スリープタイマー (分)</span> <input id="sleepMinutes" type="number" min=".1" max="720" step=".1" value="30"></label>
+          <span class="timer-presets"><button type="button" data-sleep-preset="15">15分</button><button type="button" data-sleep-preset="30">30分</button><button type="button" data-sleep-preset="60">60分</button><button type="button" data-sleep-preset="90">90分</button></span>
           <label><input id="finishTrack" type="checkbox"> <span data-en="Finish track">曲の終了まで待つ</span></label>
+          <label><span data-en="Fade out (sec)">フェードアウト (秒)</span> <input id="sleepFadeSeconds" type="number" min="0" max="120" step="1" value="8"></label>
           <button id="sleepStart" class="indigo-button" data-en="Start / cancel">開始・解除</button><output id="sleepStatus"></output>
         </div></div>
       </div>
     </section>
 
     <section id="meditation" class="meditation-view" hidden>
+      <div class="meditation-presets">
+        <label><span data-en="Session">セッション</span> <select id="meditationPreset"><option value="breath1" data-en="One-minute reset">1分のひと息</option><option value="breath5" data-en="Five-minute breathing">5分の呼吸</option><option value="still10" data-en="Ten-minute stillness">10分の静坐</option><option value="sleep15" data-en="Fifteen-minute wind-down">15分の就寝前</option><option value="custom" data-en="Custom settings">カスタム設定</option></select></label>
+        <button id="saveMeditationPreset" class="meditation-standard" type="button" data-en="Save my session">マイセッションに保存</button>
+        <select id="savedMeditationPresets" class="meditation-standard" aria-label="My sessions" data-en-aria="My sessions"><option value="" data-en="My sessions">マイセッション</option></select>
+        <button id="replayMeditation" type="button" hidden data-en="Repeat recent session">最近のセッションを再開</button>
+      </div>
+      <div id="meditationTimeline" class="meditation-timeline" hidden></div>
+      <label class="meditation-simple"><span data-en="Session (min)">セッション (分)</span> <input id="meditationMinutes" type="number" min=".1" max="720" step=".1" value="1"></label>
       <div class="breath-circle" id="breathCircle">
         <strong id="breath" data-en="Ready">準備完了</strong>
         <output id="sessionStatus">10:00</output>
       </div>
-      <button id="sessionStart" class="teal-button" data-en="Start / end">開始・終了</button>
-      <output id="meditationStats" class="meditation-stats"></output>
-      <details class="meditation-settings desktop-card">
+      <div class="meditation-actions">
+        <button id="sessionPause" type="button" hidden data-en="Pause">一時停止</button>
+        <button id="sessionStart" class="teal-button" data-en="Start session">セッション開始</button>
+        <button id="sessionEnd" type="button" hidden data-en="End session">終了</button>
+        <button id="sessionExtend" class="meditation-standard" type="button" data-en="Add one minute">+1分</button>
+        <label class="meditation-standard"><input id="breathingCueSound" type="checkbox"> <span data-en="Sound cue for breathing">呼吸の切り替え音</span></label>
+        <label class="meditation-advanced"><input id="breathingVoice" type="checkbox"> <span data-en="Voice cue for breathing">呼吸の音声ガイド</span></label>
+      </div>
+      <output id="meditationStats" class="meditation-stats meditation-standard"></output>
+      <details class="meditation-history desktop-card meditation-standard"><summary data-en="Recent sessions">最近のセッション</summary><div id="meditationHistory"></div></details>
+      <details class="meditation-settings desktop-card meditation-advanced">
         <summary data-en="Session settings">セッション設定</summary>
         <div class="row">
-          <label><span data-en="Session (min)">セッション (分)</span> <input id="sessionMinutes" type="number" min=".1" max="720" step=".1" value="10"></label>
+          <input id="sessionMinutes" type="number" min=".1" max="720" step=".1" value="1" hidden>
           <label><span data-en="Interval bell (min)">途中ベル (分)</span> <input id="bellMinutes" type="number" min="0" max="720" step=".1" value="0"></label>
           <label><input id="bell" type="checkbox" checked> <span data-en="Start / end bell">開始・終了ベル</span></label>
+          <label><input id="meditationEndBell" type="checkbox" checked> 終了ベル</label>
+          <label><span data-en="Fade out (sec)">フェードアウト (秒)</span> <input id="meditationFade" type="number" min="0" max="120" step="1" value="0"></label>
+          <label><span data-en="Breathing guide (min)">呼吸ガイド（分）</span> <input id="meditationGuideMinutes" type="number" min="0" max="720" step=".1" value="0"></label>
+          <label><span data-en="Closing guide (min)">終了ガイド（分）</span> <input id="meditationClosingMinutes" type="number" min="0" max="720" step=".1" value="0"></label>
+          <label><span data-en="Relaxation scene">リラクゼーションのシーン</span> <select id="meditationScene"><option value="" data-en="No scene">なし</option></select></label>
+          <fieldset class="meditation-phases">
+            <legend data-en="Session phases">セッションの段階</legend>
+            <label><span data-en="Opening guide (min)">開始ガイド（分）</span> <input id="meditationGuideMinutesAdvanced" type="number" min="0" max="720" step=".1" value="0"></label>
+            <label><span data-en="Stillness (min)">静坐（分）</span> <input id="meditationStillMinutes" type="number" min="0" max="720" step=".1" value="1"></label>
+            <label><span data-en="Closing guide (min)">終了ガイド（分）</span> <input id="meditationClosingMinutesAdvanced" type="number" min="0" max="720" step=".1" value="0"></label>
+            <button id="applyMeditationPhases" type="button" data-en="Apply phase times">段階を反映</button>
+          </fieldset>
           <label><input id="bellTone" type="checkbox"> <span data-en="Use selected tone for bells">ベルに選択中のトーンを使う</span></label>
           <label><input id="breathing" type="checkbox" checked> <span data-en="Breathing guide">呼吸ガイド</span></label>
-          <label><span data-en="Breathing pattern">呼吸パターン</span> <select id="breathingPattern"><option value="equal" data-en="4-4 (Balanced)">4-4（基本）</option><option value="box" data-en="4-4-4-4 (Box)">4-4-4-4（ボックス）</option><option value="relax" data-en="4-7-8 (Relax)">4-7-8（リラックス）</option></select></label>
+          <label><span data-en="Breathing pattern">呼吸パターン</span>
+            <select id="breathingPattern">
+              <option value="equal" data-en="4-4 (Balanced)">4-4（基本）</option>
+              <option value="short" data-en="Inhale 3 s / Exhale 3 s">吸う3秒／吐く3秒</option>
+              <option value="longExhale" data-en="Inhale 4 s / Exhale 6 s">吸う4秒／吐く6秒</option>
+              <option value="slow" data-en="Inhale 5 s / Exhale 5 s">吸う5秒／吐く5秒</option>
+              <option value="box" data-en="4-4-4-4 (Box)">4-4-4-4（ボックス）</option>
+              <option value="relax" data-en="4-7-8 (Relax)">4-7-8（リラックス）</option>
+              <option value="longBox" data-en="5-5-5-5 (Slow box)">5-5-5-5（ゆっくりボックス）</option>
+              <option value="longExhaleWithHolds" data-en="4-2-8-2 (Extended exhale with holds)">4-2-8-2（長い吐息と息止め）</option>
+              <option value="custom" data-en="Custom">カスタム</option>
+            </select>
+          </label>
           <select id="sessionSound" aria-label="セッション音源" data-en-aria="Session sound"><option value="silent" data-en="Silence">無音</option><option value="rain" data-en="Rain">雨</option><option value="fire" data-en="Fireplace">焚き火</option><option value="wind" data-en="Wind">風</option><option value="ocean" data-en="Ocean">波音</option><option value="brown" data-en="Brown noise">ブラウン</option><option value="music" data-en="Current track">再生中の曲</option></select>
         </div>
+        <fieldset id="customBreathing" hidden>
+          <legend data-en="Custom breathing (seconds)">カスタム呼吸（秒）</legend>
+          <div class="row">
+            <label><span data-en="Inhale">吸う</span> <input id="breathingInhale" type="number" min="1" max="10" step="1" value="4" required></label>
+            <label><span data-en="Hold after inhaling">吸った後に止める</span> <input id="breathingHoldIn" type="number" min="0" max="8" step="1" value="0" required></label>
+            <label><span data-en="Exhale">吐く</span> <input id="breathingExhale" type="number" min="1" max="10" step="1" value="6" required></label>
+            <label><span data-en="Hold after exhaling">吐いた後に止める</span> <input id="breathingHoldOut" type="number" min="0" max="8" step="1" value="0" required></label>
+          </div>
+          <p data-en="Set a hold to 0 seconds to skip it.">息止めを0秒にすると、その区間を省きます。</p>
+        </fieldset>
       </details>
     </section>
 

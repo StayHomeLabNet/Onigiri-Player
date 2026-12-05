@@ -291,7 +291,7 @@ app.whenReady().then(async () => {
   handle('mediaToolSetup',page => {
     const urls = {
       ffmpeg:'https://ffmpeg.org/download.html',
-      whisper:'https://github.com/ggml-org/whisper.cpp/releases',
+      whisper:process.platform === 'win32' ? 'https://github.com/ggml-org/whisper.cpp/releases/tag/b5907' : 'https://github.com/ggml-org/whisper.cpp/releases',
       model:'https://huggingface.co/ggerganov/whisper.cpp/tree/main'
     };
     if (Object.hasOwn(urls,page)) return shell.openExternal(urls[page]);

@@ -434,6 +434,13 @@ async function poll() {
       $('hostSleepStatus').value = !hostState.sleep.active ? '' :
         hostState.sleep.waiting ? tr('曲の終了後に停止','Stops after track') : time(hostState.sleep.remaining);
     }
+    const meditationPanel = $('hostMeditationPanel');
+    if (hostState.meditation) {
+      $('hostMeditationStatus').value = !hostState.meditation.active ? '' :
+        (hostState.meditation.paused ? tr('一時停止中','Paused') : tr(hostState.meditation.phase === 'inhale' ? '吸う' : hostState.meditation.phase === 'exhale' ? '吐く' : '静坐','Meditation')) +
+        ' · ' + time(hostState.meditation.remaining);
+      meditationPanel.querySelectorAll('[data-meditation]').forEach(button => { button.disabled = !hostState.control; });
+    }
     if (hostState.control && Date.now() > hostSoundLock && !$('hostSoundPanel').contains(document.activeElement)) {
       $('hostTuning').value = String(hostState.tuning ?? 0);
       $('hostAmbience').value = hostState.ambience || 'off';
@@ -477,6 +484,9 @@ function control(action,value = 0,body) {
   if (hostState?.control && (allowExternal || !hostState.external)) request('/control',body ? {action} : {action,value},'POST',undefined,body);
 }
 document.querySelectorAll('[data-action]').forEach(el => { el.onclick = () => control(el.dataset.action); });
+document.querySelectorAll('[data-meditation]').forEach(el => {
+  el.onclick = () => control('meditation',0,{command:el.dataset.meditation});
+});
 document.querySelectorAll('[data-sleep]').forEach(el => {
   el.onclick = () => control('sleep',0,{minutes:Number(el.dataset.sleep),finishTrack:$('hostFinishTrack').checked});
 });

@@ -44,3 +44,23 @@ test('finds Windows ZIP executables and Linux builds in downloaded folders', asy
   await fs.writeFile(linux,'test');
   assert.equal((await detectTools({},{...options,platform:'linux'})).whisper,linux);
 });
+
+test('finds the official Windows Whisper ZIP Release layout', async t => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(),'onigiri-detect-test-'));
+  t.after(() => fs.rm(home,{recursive:true,force:true}));
+  const whisper = path.join(home,'Downloads','whisper-b5907-x64','Release','whisper-cli.exe');
+  await fs.mkdir(path.dirname(whisper),{recursive:true});
+  await fs.writeFile(whisper,'test');
+  assert.deepEqual(await detectTools({},{home,platform:'win32',find:async () => ''}),{whisper});
+});
+
+test('finds both WinGet FFmpeg tools without a refreshed PATH', async t => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(),'onigiri-detect-test-'));
+  t.after(() => fs.rm(home,{recursive:true,force:true}));
+  const winGet = path.join(home,'WinGet');
+  const bin = path.join(winGet,'Packages','Gyan.FFmpeg_Microsoft.Winget.Source_test','ffmpeg-9.1-full_build','bin');
+  const ffmpeg = path.join(bin,'ffmpeg.exe'), ffprobe = path.join(bin,'ffprobe.exe');
+  await fs.mkdir(bin,{recursive:true});
+  await Promise.all([fs.writeFile(ffmpeg,'test'),fs.writeFile(ffprobe,'test')]);
+  assert.deepEqual(await detectTools({},{home,platform:'win32',winGetRoots:[winGet],find:async () => ''}),{ffmpeg,ffprobe});
+});

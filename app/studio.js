@@ -715,7 +715,7 @@ async function openSettings(section = '') {
   const renderToolMethod = () => {
     const selected = toolMethod.value;
     const steps = selected === 'command' ? [
-      isWindows ? tr('PowerShellで下のコマンドを順番に実行します。Windows x64を想定しています。','Run the commands below in PowerShell. These steps assume Windows x64.') :
+      isWindows ? tr('Windows x64向けです。「コマンドをコピー」を押し、新しいPowerShellにまとめて貼り付けて実行します。完了後はOnigiri Playerを再起動してください。','For Windows x64, select Copy commands and paste the entire command into a new PowerShell window. Restart Onigiri Player when it finishes.') :
         isMac ? tr('ターミナルで下のコマンドを実行します。Homebrewが必要です。','Run these commands in Terminal. Homebrew is required.') :
           tr('Ubuntu系Linuxのターミナルで下のコマンドを実行します。','Run these commands in a terminal on Ubuntu-based Linux.'),
       tr('導入後「インストール済みを検出」を押します。見つからない場合はファイルを選択します。','After installation select Detect installed tools. If a tool is not found, choose its file.'),
@@ -727,7 +727,7 @@ async function openSettings(section = '') {
     ] : [
       isWindows ? tr('FFmpegを展開し、binフォルダの ffmpeg.exe と ffprobe.exe を選びます。','Extract FFmpeg; choose ffmpeg.exe and ffprobe.exe in its bin folder.') :
         tr('FFmpegを導入し、ffmpeg と ffprobe の実行ファイルを選びます。','Install FFmpeg, then choose its ffmpeg and ffprobe executables.'),
-      isWindows ? tr('通常のWindows x64 PCでは whisper-bin-x64.zip を展開し、whisper-cli.exe を選びます。','On a typical Windows x64 PC, extract whisper-bin-x64.zip and choose whisper-cli.exe.') :
+      isWindows ? tr('whisper.cppのビルド b5907 にある whisper-bin-x64.zip（Windows x64）を展開し、whisper-cli.exe を選びます。','Extract whisper-bin-x64.zip (Windows x64) from whisper.cpp build b5907 and choose whisper-cli.exe.') :
         tr('whisper.cppを導入し、whisper-cli の実行ファイルを選びます。','Install whisper.cpp and choose the whisper-cli executable.'),
       tr('whisper.cpp用の ggml-base.bin をダウンロードし、モデル欄で選びます。OpenAIのPyTorch形式は使えません。','Download ggml-base.bin for whisper.cpp and choose it as the model. OpenAI PyTorch files are not compatible.')
     ];
@@ -735,14 +735,17 @@ async function openSettings(section = '') {
     commandBox.hidden = selected !== 'command';
     copyCommands.hidden = selected !== 'command';
   };
-  commandBox.textContent = isWindows ? 'winget install --id Gyan.FFmpeg --exact\n' +
-    '$release = Invoke-RestMethod "https://api.github.com/repos/ggml-org/whisper.cpp/releases/latest"\n' +
-    '$asset = $release.assets | Where-Object name -eq "whisper-bin-x64.zip" | Select-Object -First 1\n' +
-    'if (-not $asset) { throw "whisper-bin-x64.zip was not found in the latest release" }\n' +
-    '$zip = Join-Path $env:USERPROFILE "Downloads\\whisper-bin-x64.zip"\n' +
-    'Invoke-WebRequest $asset.browser_download_url -OutFile $zip\n' +
-    'Expand-Archive $zip (Join-Path $env:USERPROFILE "Downloads\\whisper-bin-x64") -Force\n' +
-    'Invoke-WebRequest "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin" -OutFile (Join-Path $env:USERPROFILE "Downloads\\ggml-base.bin")' :
+  commandBox.textContent = isWindows ? '& { ' + [
+    '$ErrorActionPreference = "Stop"',
+    '$downloads = Join-Path $env:USERPROFILE "Downloads"',
+    '$zip = Join-Path $downloads "whisper-b5907-x64.zip"',
+    'Invoke-WebRequest -UseBasicParsing "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip" -OutFile $zip',
+    'if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b") { throw "Whisper ZIP SHA-256 verification failed." }',
+    'Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $downloads "whisper-b5907-x64") -Force',
+    '$model = Join-Path $downloads "ggml-base.bin"',
+    'if (-not (Test-Path -LiteralPath $model -PathType Leaf)) { Invoke-WebRequest -UseBasicParsing "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin" -OutFile $model }',
+    'if (-not ((Get-Command ffmpeg.exe -ErrorAction SilentlyContinue) -and (Get-Command ffprobe.exe -ErrorAction SilentlyContinue))) { winget install --id Gyan.FFmpeg --exact; if ($LASTEXITCODE -ne 0) { throw "WinGet failed to install FFmpeg (exit code $LASTEXITCODE). See the output above." } }'
+  ].join('; ') + ' }' :
     (isMac ? 'brew install ffmpeg cmake git\n' : 'sudo apt update && sudo apt install ffmpeg cmake git build-essential\n') +
     'mkdir -p "$HOME/Onigiri-Tools"\n' +
     'test -d "$HOME/Onigiri-Tools/whisper.cpp" || git clone https://github.com/ggml-org/whisper.cpp.git "$HOME/Onigiri-Tools/whisper.cpp"\n' +
@@ -770,7 +773,11 @@ async function openSettings(section = '') {
   const openToolGuide = page => api.mediaToolSetup(page).catch(error => reportError(toolStatus,error));
   const chooseFile = (key,kind) => button(tr('ファイルを選択','Choose file'),async () => {
     const selected = await api.mediaToolPick(kind);
-    if (selected) { paths[key].value = selected; checkTools(); }
+    if (selected) {
+      paths[key].value = selected;
+      toolStatus.textContent = tr('ファイルを選択しました。画面下の「決定」で保存してください。','File selected. Select OK below to save.');
+      checkTools();
+    }
   });
   const toolField = (label,key,kind) => {
     const controls = element('div',null,'row');

@@ -156,7 +156,7 @@ async function startServer({address, files, shared, state, control, converter, c
         if (action === 'ambience') {
           const body = await readJsonBody(req, 512);
           const volume = Number(body?.volume);
-          if (['off','rain','fire','wind','ocean','brown'].includes(body?.mode) && Number.isFinite(volume)) {
+          if (['off','rain','fire','wind','ocean','brown','pink','forest','stream','fan','white'].includes(body?.mode) && Number.isFinite(volume)) {
             control({action,value:{mode:body.mode,volume:Math.min(1,Math.max(0,volume))}});
             return send(200,{});
           }
@@ -166,6 +166,13 @@ async function startServer({address, files, shared, state, control, converter, c
           const minutes = Number(body?.minutes);
           if (Number.isFinite(minutes) && (minutes === 0 || (minutes >= 0.1 && minutes <= 720))) {
             control({action,value:{minutes,finishTrack:Boolean(body?.finishTrack)}});
+            return send(200,{});
+          }
+        }
+        if (action === 'meditation') {
+          const body = await readJsonBody(req, 512);
+          if (['start','pause','end','extend'].includes(body?.command)) {
+            control({action,value:{command:body.command}});
             return send(200,{});
           }
         }
