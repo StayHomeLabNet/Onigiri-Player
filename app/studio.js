@@ -1,6 +1,14 @@
 'use strict';
 let draft = [], draftToken = '', draftLimit = 0, draftSource = 'local', draftSearch = false;
 let sceneRevision = 0, transcriptRevision = 0;
+let aiResultMarkdown = '';
+const transcriptionLanguages = [
+  ['ja','日本語','Japanese'],['en','英語','English'],['zh','中国語','Chinese'],['ko','韓国語','Korean'],
+  ['es','スペイン語','Spanish'],['fr','フランス語','French'],['de','ドイツ語','German'],['it','イタリア語','Italian'],
+  ['pt','ポルトガル語','Portuguese'],['ru','ロシア語','Russian'],['ar','アラビア語','Arabic'],['hi','ヒンディー語','Hindi'],
+  ['nl','オランダ語','Dutch'],['tr','トルコ語','Turkish'],['pl','ポーランド語','Polish'],['id','インドネシア語','Indonesian'],
+  ['vi','ベトナム語','Vietnamese'],['uk','ウクライナ語','Ukrainian'],['th','タイ語','Thai']
+];
 function element(tag, text, className) {
   const node = document.createElement(tag);
   if (text) node.textContent = text;
@@ -11,6 +19,14 @@ function optionGroup(title,...nodes) {
   const details = element('details');
   details.append(element('summary',title),...nodes);
   return details;
+}
+function setupStatus(label, status, tone = 'pending', detail = '') {
+  const row = element('div',null,'setup-overview-row');
+  const text = element('div',null,'setup-status-label');
+  text.append(element('strong',label));
+  if (detail) text.append(element('span',detail));
+  row.append(text,element('span',status,'setup-state '+tone));
+  return row;
 }
 function reportError(target, error) {
   target.textContent = error.message.includes('Add a YouTube Data API key in Settings.') ?
@@ -23,7 +39,7 @@ async function refreshYoutubeGuide() {
   hint.hidden = value('playlistSource') !== 'youtube';
   if (hint.hidden) return;
   const status = $('youtubeKeyStatus');
-  status.textContent = tr('検索キーを確認中…','Checking search key…');
+  status.textContent = tr('APIキーを確認中…','Checking API key…');
   try {
     const flags = await api.integrationStatus();
     status.textContent = flags.storageUnavailable ? aiError('storage') : flags.key ?
@@ -255,6 +271,7 @@ function openUpdates() {
   return pending.finally(() => { if (okBtn) okBtn.hidden = false; });
 }
 let playlistAIJob, sceneAIJob;
+const verifiedAIConnections = new Map();
 function aiError(code) {
   const errors = {
     provider:tr('設定で利用するAIを選んでください。','Choose an AI provider in Settings.'),
@@ -265,9 +282,13 @@ function aiError(code) {
     binaryPath:tr('公式CLIの実行ファイルをフルパスで指定してください。','Enter the full path to the official CLI executable.'),
     binaryMissing:tr('公式CLIが見つかりません。インストール先を設定してください。','The official CLI was not found. Set its installation path.'),
     cliVersion:tr('公式CLIを最新版に更新してください。','Update the official CLI to a current version.'),
-    auth:tr('ログインまたはAPIキーを確認してください。','Check your sign-in or API key.'),
-    quota:tr('利用上限に達しました。プランまたはAPIの利用状況を確認してください。','Usage limit reached. Check your plan or API usage.'),
-    model:tr('設定のモデル名と利用権限を確認してください。','Check the model name and access in Settings.'),
+    auth:tr('認証できませんでした。APIキー、公式CLIのログイン、対象プロジェクトの権限を確認してください。','Authentication failed. Check the API key, CLI sign-in, and project permissions.'),
+    quota:tr('提供元の利用上限または残高不足です。提供元の請求・利用枠を確認し、時間をおいて再試行してください。','Provider quota or credit limit reached. Check provider billing and usage, then retry later.'),
+    cloudProject:tr('Google CloudのプロジェクトIDを入力してください。','Enter a valid Google Cloud project ID.'),
+    cloudLocation:tr('Google Cloudのリージョンを確認してください。','Check the Google Cloud location.'),
+    gcloudMissing:tr('Google Cloud CLIが見つかりません。インストール後、アプリを再起動してください。','Google Cloud CLI was not found. Install it and restart the app.'),
+    adcAuth:tr('Google Cloudの認証情報を取得できません。ターミナルで gcloud auth application-default login を実行してください。','Could not obtain Google Cloud credentials. Run gcloud auth application-default login in a terminal.'),
+    model:tr('選択したモデルまたはリクエストを提供元が受け付けませんでした。モデル一覧を更新して選び直してください。','The provider rejected the model or request. Refresh the model list and choose a model again.'),
     timeout:tr('AIの応答がタイムアウトしました。','The AI request timed out.'),
     connection:tr('AIに接続できませんでした。','Could not connect to the AI provider.'),
     format:tr('AIから有効な結果を取得できませんでした。','The AI did not return a valid result.'),
@@ -295,7 +316,7 @@ async function requestAI(job,task,input,override) {
   if (job.cancelled || (task !== 'test' && job.provider !== currentProvider())) throw Error(aiError('cancelled'));
   const result = await api.aiGenerate(job.id,task,input,override);
   if (job.cancelled || (task !== 'test' && job.provider !== currentProvider())) throw Error(aiError('cancelled'));
-  if (!result.ok) throw Error(aiError(result.code));
+  if (!result.ok) throw Error(aiError(result.code)+(result.httpStatus ? ` (HTTP ${result.httpStatus})` : ''));
   return result.value;
 }
 function cancelAIJob(job) {
@@ -313,11 +334,58 @@ function aiSettings(saved,onConnected) {
   const provider = element('select'), model = textInput(), modelSelect = element('select'), executable = textInput(), secret = textInput('password');
   const profiles = Object.fromEntries(Object.keys(available).map(id => {
     const profile = saved.ai?.profiles?.[id] || {};
-    return [id,{model:profile.model ?? (id === 'ollama' ? saved.ollama || '' : ''),executable:profile.executable || ''}];
+    return [id,{model:profile.model ?? (id === 'ollama' ? saved.ollama || '' : ''),executable:profile.executable || '',...(available[id].kind === 'cloud' ? {project:profile.project || '',location:profile.location || 'global'} : {}),...(available[id].localEndpoint ? {endpoint:profile.endpoint || available[id].localEndpoint} : {})}];
   }));
   provider.replaceChildren(...Object.entries(available).map(([id,item]) => option(item.label,id)));
   provider.value = Object.hasOwn(available,saved.ai?.provider || '') ? saved.ai.provider : 'ollama';
+  let activeProvider = provider.value;
+  const method = element('select');
+  method.replaceChildren(option(tr('このPCで動かす（ローカルAI）','Run on this PC (local AI)'),'local'),
+    option(tr('公式CLIでログイン','Sign in with an official CLI'),'cli'),
+    option(tr('APIキーで接続','Connect with an API key'),'api'),
+    option(tr('Google Cloud（ADC認証）','Google Cloud (ADC)'),'cloud'));
+  const cloudProject = textInput(), cloudLocation = textInput();
+  const localEndpoint = textInput();
+  localEndpoint.placeholder = 'http://127.0.0.1:1234/v1';
+  localEndpoint.maxLength = 2048;
+  cloudProject.placeholder = 'my-google-cloud-project';
+  cloudLocation.placeholder = 'global / us-central1';
+  cloudProject.maxLength = 63; cloudLocation.maxLength = 40;
+  const projectRow = labelled(tr('Google Cloud プロジェクトID','Google Cloud project ID'),cloudProject);
+  const locationRow = labelled(tr('リージョン','Location'),cloudLocation);
+  const endpointRow = labelled(tr('ローカルAIサーバーURL','Local AI server URL'),localEndpoint);
+  const methodGuide = element('div',null,'setup-guide');
+  const methodText = element('p');
+  const methodSteps = element('ol');
+  methodGuide.append(methodText,methodSteps);
+  const showMethod = () => {
+    const kind = available[shown].kind;
+    method.value = kind;
+    provider.replaceChildren(...Object.entries(available).filter(([,item]) => item.kind === kind).map(([id,item]) => option(item.label,id)));
+    provider.value = shown;
+    methodText.textContent = kind === 'cloud' ? tr('Google Cloud CLIとADCを使います。GeminiまたはClaudeを選べます。利用にはGoogle Cloudの課金・モデル権限が必要です。','Uses Google Cloud CLI and ADC for Gemini or Claude. Google Cloud billing and model access are required.') : shown === 'vertex' ? tr('Express mode専用APIキーを使います。通常のGoogle Cloud構成は「Google Cloud（ADC認証）」を選んでください。','Use an express mode API key. For a standard project select Google Cloud (ADC).') : available[shown].localEndpoint ? tr('LM Studioやllama.cppなどのOpenAI互換ローカルサーバーに接続します。外部APIキーやサブスクリプションは不要です。','Connect to an OpenAI-compatible local server such as LM Studio or llama.cpp. No external API key or subscription is required.') : kind === 'local' ? tr('外部APIキーは不要です。Ollamaをインストールして起動し、モデルを取得します。','No API key is needed. Install and start Ollama, then download a model.') :
+      kind === 'cli' ? tr('ChatGPT・Claude・Antigravityなど、公式サービスのサブスクリプション枠を使う場合は「公式CLIでログイン」を選択してください。APIキー方式とは別の接続方法です。','To use a subscription plan from services such as ChatGPT, Claude, or Antigravity, choose “Sign in with an official CLI”. This is separate from API-key access.') :
+        tr('提供元で発行したAPIキーを保存します。APIの利用枠や料金はサブスクリプションとは別の場合があります。','Save an API key issued by the provider. API quotas and charges may differ from subscriptions.');
+    const steps = kind === 'cloud' ? [tr('Google Cloud CLIを導入し、ターミナルで gcloud auth application-default login を実行します。','Install Google Cloud CLI and run gcloud auth application-default login in a terminal.'),
+      tr('Google Cloudで対象プロジェクトのVertex AI APIと課金を有効化し、使用するモデルのアクセス権を確認します。','Enable the Vertex AI API and billing in your project, and check model access.'),
+      tr('プロジェクトIDとモデルが利用可能なリージョンを入力し、「接続して使用」を押します。','Enter the project ID and a supported location, then select Connect and use.')] : kind === 'local' && available[shown].localEndpoint ? [tr('LM Studio、llama.cpp Serverなどを起動し、OpenAI互換APIを有効にします。','Start LM Studio, llama.cpp Server, or another OpenAI-compatible server.'),
+      tr('サーバーURLを確認し、「モデルを更新」でモデルを選びます。','Check the server URL, then select Refresh models to choose a model.'),
+      tr('「接続して使用」で接続を確認します。','Select Connect and use to verify the connection.')] : kind === 'local' ? [tr('「公式セットアップ」からOllamaを導入して起動します。','Install and start Ollama from Official setup.'),
+      tr('ターミナルで ollama pull qwen3:4b を実行し、「再検出」を押します。','Run ollama pull qwen3:4b in a terminal, then select Detect again.')] :
+      kind === 'cli' ? [tr('「公式セットアップ」で導入方法を確認します。','Follow the install guide in Official setup.'),
+        tr('ターミナルで公式CLIにログインします。「ログイン手順をコピー」が利用できる場合は使えます。','Sign in with the official CLI in a terminal. Use Copy sign-in command when available.'),
+        tr('「再検出」を押してから「接続して使用」で確認します。','Select Detect again, then Connect and use to verify.')] :
+        [tr('「公式セットアップ」でAPIキーを発行します。','Create an API key through Official setup.'),
+          tr('キーを貼り付けて「キーを保存」を押します。','Paste the key and select Save key.'),
+          tr('「接続して使用」で確認します。','Select Connect and use to verify.')];
+    methodSteps.replaceChildren(...steps.map(step => element('li',step)));
+  };
+  method.onchange = () => {
+    const first = Object.keys(available).find(id => available[id].kind === method.value);
+    if (first) { stash(); shown = first; render(); if (box.open) refreshModelOptions(); }
+  };
   let shown = provider.value, flags = {}, discovery = {}, catalogs = {}, modelRequest = 0, storageUnavailable = false, testJob;
+  const connectionFailures = new Map();
   model.maxLength = 180;
   executable.maxLength = 4096;
   secret.maxLength = 2048;
@@ -325,6 +393,12 @@ function aiSettings(saved,onConnected) {
   const scope = element('p',null,'ai-scope');
   const keyStatus = element('p'), feedback = element('p');
   const connection = element('p',null,'ai-connection');
+  const aiOverview = element('div',null,'setup-overview');
+  const selectedStatus = element('div',null,'setup-overview');
+  const otherConnections = optionGroup(tr('ほかの接続先の状態','Other provider status'),aiOverview);
+  otherConnections.className = 'setup-details';
+  const activeConnection = element('p',null,'ai-connection');
+  activeConnection.setAttribute('role','status');
   connection.setAttribute('role','status');
   keyStatus.setAttribute('aria-live','polite');
   feedback.setAttribute('role','status');
@@ -333,14 +407,14 @@ function aiSettings(saved,onConnected) {
   const modelRow = labelled(tr('モデル','Model'),modelSelect);
   const customRow = labelled(tr('カスタムモデル','Custom model'),model);
   const modelHelp = element('p',null,'ai-model-help');
-  const advanced = optionGroup(tr('詳細設定','Advanced settings'),pathRow);
   const actions = element('div',null,'row');
-  const stash = () => { profiles[shown] = {model:(modelSelect.value === '__custom__' ? model.value : modelSelect.value).trim(),executable:executable.value.trim()}; };
+  const stash = () => { profiles[shown] = {model:(modelSelect.value === '__custom__' ? model.value : modelSelect.value).trim(),executable:executable.value.trim(),...(available[shown].kind === 'cloud' ? {project:cloudProject.value.trim(),location:cloudLocation.value.trim() || 'global'} : {}),...(available[shown].localEndpoint ? {endpoint:localEndpoint.value.trim()} : {})}; };
   const showKeyStatus = () => {
     keyStatus.textContent = storageUnavailable ? aiError('storage') : flags[shown] ? tr('APIキー保存済み','API key saved') : tr('APIキー未設定','API key missing');
   };
   const updateKey = async value => {
     const target = shown;
+    verifiedAIConnections.delete(target);
     secret.value = '';
     feedback.textContent = '';
     saveKey.disabled = forgetKey.disabled = true;
@@ -374,18 +448,30 @@ function aiSettings(saved,onConnected) {
   const test = button(tr('接続して使用','Connect and use'),async () => {
     stash();
     const target = shown, job = newAIJob();
+    connectionFailures.delete(target);
     testJob = job;
     test.disabled = true;
     provider.disabled = true;
+    method.disabled = true;
     stop.hidden = false;
     feedback.textContent = tr('テスト用の短いリクエストを送信中…','Sending a short test request…');
     try {
+      if (available[target].kind === 'api' && secret.value.trim()) {
+        const saved = await api.aiKey(target,secret.value.trim());
+        if (!saved.ok) throw Error(aiError(saved.code));
+        secret.value = '';
+        flags[target] = true;
+        verifiedAIConnections.delete(target);
+        showKeyStatus();
+      }
       await requestAI(job,'test',{}, {provider:target,...profiles[target]});
       await onConnected({provider:target,profiles});
+      activeProvider = target;
+      verifiedAIConnections.set(target,JSON.stringify(profiles[target]));
       feedback.textContent = tr('接続しました。このAIを使用します。','Connected. This AI is now active.');
       await refreshDiscovery();
-    } catch (error) { reportError(feedback,error); }
-    finally { testJob = undefined; provider.disabled = false; stop.hidden = true; renderStatus(); }
+    } catch (error) { verifiedAIConnections.delete(target); connectionFailures.set(target,error.message); reportError(feedback,error); }
+    finally { testJob = undefined; provider.disabled = method.disabled = false; stop.hidden = true; renderStatus(); }
   });
   actions.append(saveKey,forgetKey,test,stop);
   const guidance = element('p',null,'ai-guidance');
@@ -423,7 +509,9 @@ function aiSettings(saved,onConnected) {
       const customSelected = modelSelect.value === '__custom__';
       const customValue = model.value;
       stash();
-      if (target === 'ollama' && !customSelected && result.models.length && !result.models.includes(profiles[target].model))
+      if (available[target].kind === 'local' && !customSelected && result.models.length && !result.models.includes(profiles[target].model))
+        profiles[target].model = result.models[0];
+      if (target === 'gemini' && !profiles[target].model && result.source === 'live' && result.models.length && !result.models.includes(available[target].defaultModel))
         profiles[target].model = result.models[0];
       renderModelChoices();
       if (customSelected) {
@@ -446,8 +534,41 @@ function aiSettings(saved,onConnected) {
   };
   const renderStatus = () => {
     const state = discovery[shown]?.state;
+    const active = activeProvider;
+    const activeVerified = ['ready','installed','cloud'].includes(discovery[active]?.state) && verifiedAIConnections.get(active) === JSON.stringify(profiles[active]);
+    activeConnection.textContent = tr('現在の接続先: {name} · {status}','Current provider: {name} · {status}',{
+      name:available[active]?.label || 'Ollama',
+      status:activeVerified ? tr('接続確認済み','Connection verified') :
+        ['ready','installed','cloud'].includes(discovery[active]?.state) ? tr('接続テストが必要','Test connection') :
+          discovery[active] ? tr('要設定','Setup needed') : tr('確認中','Checking')
+    });
+    const statusFor = id => {
+      const itemState = discovery[id]?.state;
+      if (connectionFailures.has(id)) return {label:tr('接続失敗','Connection failed'),tone:'error',detail:connectionFailures.get(id)};
+      if (verifiedAIConnections.get(id) === JSON.stringify(profiles[id]) && ['ready','installed','cloud'].includes(itemState))
+        return {label:tr('接続確認済み','Connection verified'),tone:'ready',detail:tr('この起動中にテストが成功しました。','A connection test succeeded during this session.')};
+      const messages = {
+        ready:tr('接続テストを実行してください。','Run a connection test.'),installed:tr('CLIが見つかりました。接続テストでログインを確認します。','CLI found. Test the connection to check sign-in.'),
+        key:tr('APIキーを入力して「接続して使用」を押してください。','Enter an API key, then select Connect and use.'),
+        auth:tr('公式CLIでログインし直してください。','Sign in again with the official CLI.'),binary:tr('公式CLIを導入するか、その実行ファイルを指定してください。','Install the official CLI or specify its executable.'),
+        cloud:tr('プロジェクトID・リージョンを入力し、接続をテストしてください。','Enter a project ID and location, then test the connection.'),
+        service:tr('Ollamaを起動してください。','Start Ollama.'),models:tr('Ollamaのモデルをダウンロードしてください。','Download an Ollama model.'),storage:aiError('storage')
+      };
+      return {label:!itemState ? tr('確認中','Checking') : ['ready','installed'].includes(itemState) ? tr('未確認','Not tested') : tr('設定が必要','Setup needed'),
+        tone:!itemState || ['ready','installed'].includes(itemState) ? 'pending' : 'missing',detail:messages[itemState] || tr('接続先を確認しています。','Checking the provider.')};
+    };
+    const selected = statusFor(shown);
+    selectedStatus.replaceChildren(setupStatus(available[shown].label,selected.label,selected.tone,selected.detail));
+    aiOverview.replaceChildren(...Object.entries(available).map(([id,item]) => {
+      const itemState = discovery[id]?.state;
+      const ready = itemState === 'ready';
+      const tested = (ready || itemState === 'installed' || itemState === 'cloud') && verifiedAIConnections.get(id) === JSON.stringify(profiles[id]);
+      return setupStatus(item.label,tested ? tr('接続確認済み','Connection verified') : ready || itemState === 'installed' ? tr('接続テストが必要','Test connection') :
+        !itemState ? tr('確認中','Checking') : tr('設定が必要','Setup needed'),
+      tested ? 'ready' : !itemState || ready || itemState === 'installed' ? 'pending' : 'missing');
+    }));
     const labels = {
-      ready:tr('利用できます','Ready to use'),
+      ready:tr('設定を確認しました。「接続して使用」でテストしてください。','Settings found. Select Connect and use to test.'),
       installed:tr('CLIを検出しました。接続して確認してください','CLI found. Connect to verify'),
       key:tr('APIキーを保存してください','Save an API key'),
       storage:aiError('storage'),
@@ -459,10 +580,9 @@ function aiSettings(saved,onConnected) {
     connection.textContent = state ? labels[state] : tr('「再検出」で接続先を確認できます','Detect available connections');
     connection.dataset.state = state || 'unknown';
     const item = available[shown];
-    test.disabled = Boolean(testJob) || (!['ready','installed'].includes(state) &&
-      !(item.kind === 'cli' && /^(?:\/|[A-Za-z]:[\\/])/.test(executable.value.trim())));
+    test.disabled = Boolean(testJob);
     copyLogin.hidden = item.kind !== 'cli' || !['auth','installed'].includes(state);
-    guidance.textContent = item.kind === 'local' ?
+    guidance.textContent = item.kind === 'cloud' ? tr('接続テストはGoogle Cloudの利用枠と料金の対象です。','Connection tests use Google Cloud quota and may incur charges.') : item.kind === 'local' ?
       (state === 'models' ? tr('Ollamaでモデルを取得した後、再検出してください。','Get a model in Ollama, then detect again.') :
         tr('ローカルモデルは自動で選択します。ドロップダウンで変更できます。','A local model is selected automatically. Change it in the dropdown.')) :
       item.kind === 'cli' ? tr('公式CLIでのログインを使います。APIキーの入力は不要です。','Use the official CLI sign-in. No API key is needed.') :
@@ -473,24 +593,37 @@ function aiSettings(saved,onConnected) {
     model.placeholder = defaultModel || (kind === 'local' ? 'qwen3:4b' : tr('CLIの既定モデル','CLI default model'));
     renderModelChoices();
     executable.value = profiles[shown].executable;
+    projectRow.hidden = locationRow.hidden = kind !== 'cloud';
+    endpointRow.hidden = !available[shown].localEndpoint;
+    cloudProject.value = profiles[shown].project || '';
+    cloudLocation.value = profiles[shown].location || 'global';
+    localEndpoint.value = profiles[shown].endpoint || available[shown].localEndpoint || '';
     executable.placeholder = binary || '';
     secret.value = '';
     keyRow.hidden = keyStatus.hidden = saveKey.hidden = forgetKey.hidden = kind !== 'api';
     pathRow.hidden = kind !== 'cli';
-    if (kind === 'local') scope.textContent = tr('選曲の曲情報と場面検索の字幕テキストをこのPCのOllamaに渡します。','Track metadata and subtitle text go to Ollama on this computer.');
+    if (kind === 'cloud') scope.textContent = tr('検索語、曲情報または字幕テキストがGoogle Cloudの選択したモデルに送信されます。','Queries, track metadata or subtitles are sent to the selected Google Cloud model.');
+    else if (available[shown].localEndpoint) scope.textContent = tr('入力データは指定したローカルAIサーバーに送信されます。外部APIキーは不要です。','Input data is sent to the specified local AI server. No external API key is required.');
+    else if (kind === 'local') scope.textContent = tr('選曲の曲情報と場面検索の字幕テキストをこのPCのOllamaに渡します。','Track metadata and subtitle text go to Ollama on this computer.');
     else if (kind === 'cli') scope.textContent = tr('公式CLIで先に自分のアカウントにログインしてください。AI実行時に検索語、曲情報または字幕テキストが提供元に送信されます。','Sign in to your own account in the official CLI first. AI requests send your query and track metadata or subtitle text to the provider.');
     else scope.textContent = tr('検索語、曲情報または字幕テキストを選択したAPIに送信します。APIの利用枠・料金が適用されます。','Your query and track metadata or subtitle text go to this API. API quotas and billing apply.');
     feedback.textContent = '';
+    showMethod();
     showKeyStatus();
     renderStatus();
   };
   provider.onchange = () => { stash(); shown = provider.value; render(); if (box.open) refreshModelOptions(); };
   modelSelect.onchange = () => { customRow.hidden = modelSelect.value !== '__custom__'; stash(); if (!customRow.hidden) model.focus(); };
   model.oninput = stash;
+  localEndpoint.oninput = stash;
   executable.oninput = renderStatus;
   render();
-  const box = optionGroup(tr('AIプロバイダー','AI provider'),labelled(tr('接続方式','Connection'),provider),
-    connection,guidance,modelPicker,modelHelp,customRow,keyRow,keyStatus,actions,advanced,setup,scope,feedback);
+  const box = optionGroup(tr('AIプロバイダー','AI provider'),element('h2',tr('AI接続','AI connection'),'setup-title'),
+    element('p',tr('使いたい接続方法と接続先を選び、接続テストを行います。','Choose a connection method and provider, then test the connection.'),'setup-intro'),
+    activeConnection,labelled(tr('1. 接続方法','1. Connection method'),method),
+    methodGuide,labelled(tr('2. 接続先','2. Provider'),provider),selectedStatus,
+    element('h3',tr('3. モデル・認証を設定して接続する','3. Set model and authentication, then connect'),'setup-title'),
+    projectRow,locationRow,endpointRow,guidance,modelPicker,modelHelp,customRow,keyRow,keyStatus,feedback,actions,pathRow,setup,scope,otherConnections);
   box.addEventListener('toggle',async () => {
     if (!box.open) return;
     try {
@@ -525,37 +658,125 @@ async function openSettings(section = '') {
   paths.region.maxLength = 2;
   const toolStatus = element('p',tr('未検出のツールは公式サイトから導入し、「インストール済みを検出」で入力できます。','Install missing tools from the official sites, then use Detect installed tools to fill their paths.'));
   toolStatus.setAttribute('role','status');
+  const configuredToolKeys = () => ['ffmpeg','ffprobe','whisper','whisperModel'].filter(key => paths[key].value.trim());
+  const toolOverview = element('div',null,'setup-overview');
+  const toolCards = new Map();
+  let toolStates = {}, toolCheckRevision = 0, toolCheckTimer;
+  const renderToolOverview = () => {
+    for (const [key,label] of [['ffmpeg','FFmpeg'],['ffprobe','ffprobe'],['whisper','whisper-cli'],['whisperModel',tr('Whisperモデル','Whisper model')]]) {
+      const state = toolStates[key] || 'pending';
+      const descriptions = {ready:tr('起動確認済み','Launch verified'),path:tr('起動確認済み · 自動検出','Launch verified · auto detected'),file:tr('ファイル確認済み','File found'),pending:tr('確認中','Checking'),missing:tr('未設定','Not configured'),error:tr('ファイルを確認してください','Check file')};
+      const details = {ffmpeg:tr('音声の変換','Audio conversion'),ffprobe:tr('メディア情報の取得','Media information'),whisper:tr('音声認識','Speech recognition'),whisperModel:tr('音声認識に使うデータ','Speech recognition data')};
+      if (!toolCards.has(key)) {
+        const card = element('div',null,'media-setup-card');
+        card.append(setupStatus(label,descriptions[state],state,details[key]));
+        toolCards.set(key,card);
+        toolOverview.append(card);
+      } else {
+        const badge = toolCards.get(key).querySelector('.setup-state');
+        badge.textContent = descriptions[state];
+        badge.className = 'setup-state '+state;
+      }
+    }
+  };
+  const checkTools = () => {
+    const revision = ++toolCheckRevision;
+    clearTimeout(toolCheckTimer);
+    toolStates = {};
+    renderToolOverview();
+    toolCheckTimer = setTimeout(async () => {
+      try {
+        const found = await api.mediaToolDetect();
+        if (revision !== toolCheckRevision) return;
+        for (const [key,value] of Object.entries(found || {})) if (paths[key] && !paths[key].value.trim()) paths[key].value = value;
+        const values = Object.fromEntries(['ffmpeg','ffprobe','whisper','whisperModel'].map(key => [key,paths[key].value.trim()]));
+        const result = await api.mediaToolStatus(values);
+        if (revision === toolCheckRevision) { toolStates = result; renderToolOverview(); }
+      } catch (error) { if (revision === toolCheckRevision) reportError(toolStatus,error); }
+    },250);
+  };
+  for (const key of ['ffmpeg','ffprobe','whisper','whisperModel']) paths[key].addEventListener('input',checkTools);
+  checkTools();
+  if (configuredToolKeys().length) {
+    toolStatus.textContent = tr('実行ファイルまたはモデルが設定されています。PATH外にある場合も、この設定を使用します。','Executables or a model are configured. These paths are used even when they are outside PATH.');
+  }
   const toolHelp = element('div',null,'media-tool-help');
+  const toolPlatform = /Windows/i.test(navigator.userAgent) ? 'win32' : /Macintosh|Mac OS X/i.test(navigator.userAgent) ? 'darwin' : 'linux';
+  const isWindows = toolPlatform === 'win32', isMac = toolPlatform === 'darwin';
+  const toolMethod = element('select');
+  toolMethod.replaceChildren(option(tr('画面からダウンロードして選ぶ','Download and choose files'),'manual'),
+    option(tr('コマンドで導入する','Install with commands'),'command'),
+    option(tr('導入済みのファイルを使う','Use files already installed'),'existing'));
   const toolSteps = document.createElement('ol');
-  toolSteps.append(
-    element('li',tr('FFmpegをダウンロードして展開し、同じbinフォルダにある ffmpeg.exe と ffprobe.exe を指定します。','Download and extract FFmpeg, then choose ffmpeg.exe and ffprobe.exe from its bin folder.')),
-    element('li',tr('whisper.cppのWindows版をダウンロードして展開し、whisper-cli.exe を指定します。','Download the Windows build of whisper.cpp, extract it, then choose whisper-cli.exe.')),
-    element('li',tr('Whisperモデル（.bin）をダウンロードし、そのファイルを指定します。','Download a Whisper model (.bin), then choose that file.'))
-  );
+  const commandBox = element('pre',null,'setup-command');
+  const copyCommands = button(tr('コマンドをコピー','Copy commands'),() => api.copyNotes(commandBox.textContent));
+  const renderToolMethod = () => {
+    const selected = toolMethod.value;
+    const steps = selected === 'command' ? [
+      isWindows ? tr('PowerShellで下のコマンドを順番に実行します。Windows x64を想定しています。','Run the commands below in PowerShell. These steps assume Windows x64.') :
+        isMac ? tr('ターミナルで下のコマンドを実行します。Homebrewが必要です。','Run these commands in Terminal. Homebrew is required.') :
+          tr('Ubuntu系Linuxのターミナルで下のコマンドを実行します。','Run these commands in a terminal on Ubuntu-based Linux.'),
+      tr('導入後「インストール済みを検出」を押します。見つからない場合はファイルを選択します。','After installation select Detect installed tools. If a tool is not found, choose its file.'),
+      isWindows ? tr('ダウンロードした ggml-base.bin をモデル欄の「ファイルを選択」で指定します。','Choose the downloaded ggml-base.bin in the model field.') :
+        tr('検出結果を確認し、画面下の「決定」で保存します。見つからない場合は ~/Onigiri-Tools 内のファイルを選択します。','Review the detected paths and save with OK. If needed, choose the files in ~/Onigiri-Tools.')
+    ] : selected === 'existing' ? [
+      tr('各欄で実行ファイルまたはモデルを選びます。PATHへの登録は不要です。','Choose each executable or model. Adding them to PATH is optional.'),
+      tr('FFmpegとffprobeは別々のファイルです。Whisperモデルはggml-*.binを指定します。','FFmpeg and ffprobe are separate files. Select a ggml-*.bin Whisper model.')
+    ] : [
+      isWindows ? tr('FFmpegを展開し、binフォルダの ffmpeg.exe と ffprobe.exe を選びます。','Extract FFmpeg; choose ffmpeg.exe and ffprobe.exe in its bin folder.') :
+        tr('FFmpegを導入し、ffmpeg と ffprobe の実行ファイルを選びます。','Install FFmpeg, then choose its ffmpeg and ffprobe executables.'),
+      isWindows ? tr('通常のWindows x64 PCでは whisper-bin-x64.zip を展開し、whisper-cli.exe を選びます。','On a typical Windows x64 PC, extract whisper-bin-x64.zip and choose whisper-cli.exe.') :
+        tr('whisper.cppを導入し、whisper-cli の実行ファイルを選びます。','Install whisper.cpp and choose the whisper-cli executable.'),
+      tr('whisper.cpp用の ggml-base.bin をダウンロードし、モデル欄で選びます。OpenAIのPyTorch形式は使えません。','Download ggml-base.bin for whisper.cpp and choose it as the model. OpenAI PyTorch files are not compatible.')
+    ];
+    toolSteps.replaceChildren(...steps.map(step => element('li',step)));
+    commandBox.hidden = selected !== 'command';
+    copyCommands.hidden = selected !== 'command';
+  };
+  commandBox.textContent = isWindows ? 'winget install --id Gyan.FFmpeg --exact\n' +
+    '$release = Invoke-RestMethod "https://api.github.com/repos/ggml-org/whisper.cpp/releases/latest"\n' +
+    '$asset = $release.assets | Where-Object name -eq "whisper-bin-x64.zip" | Select-Object -First 1\n' +
+    'if (-not $asset) { throw "whisper-bin-x64.zip was not found in the latest release" }\n' +
+    '$zip = Join-Path $env:USERPROFILE "Downloads\\whisper-bin-x64.zip"\n' +
+    'Invoke-WebRequest $asset.browser_download_url -OutFile $zip\n' +
+    'Expand-Archive $zip (Join-Path $env:USERPROFILE "Downloads\\whisper-bin-x64") -Force\n' +
+    'Invoke-WebRequest "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin" -OutFile (Join-Path $env:USERPROFILE "Downloads\\ggml-base.bin")' :
+    (isMac ? 'brew install ffmpeg cmake git\n' : 'sudo apt update && sudo apt install ffmpeg cmake git build-essential\n') +
+    'mkdir -p "$HOME/Onigiri-Tools"\n' +
+    'test -d "$HOME/Onigiri-Tools/whisper.cpp" || git clone https://github.com/ggml-org/whisper.cpp.git "$HOME/Onigiri-Tools/whisper.cpp"\n' +
+    'cmake -S "$HOME/Onigiri-Tools/whisper.cpp" -B "$HOME/Onigiri-Tools/whisper.cpp/build" && cmake --build "$HOME/Onigiri-Tools/whisper.cpp/build" --config Release -j 2\n' +
+    'curl -fL -o "$HOME/Onigiri-Tools/ggml-base.bin" https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin';
+  toolMethod.onchange = renderToolMethod;
+  renderToolMethod();
   toolHelp.append(
-    element('p',tr('Windowsで文字起こしを使う手順','How to set up transcription on Windows')),
-    toolSteps,
+    element('p',tr('文字起こしの導入方法を選ぶ','Choose how to set up transcription')),
+    toolMethod,toolSteps,commandBox,copyCommands,
     element('p',tr('入力欄へ直接入力する代わりに、各欄の「ファイルを選択」を使えます。','Use Choose file beside each field instead of typing a path.'))
   );
   const toolActions = element('div',null,'row');
   const detectTools = button(tr('インストール済みを検出','Detect installed tools'),async () => {
     const found = await api.mediaToolDetect();
-    for (const [key,value] of Object.entries(found || {})) if (paths[key]) paths[key].value = value;
-    const labels = Object.keys(found || {}).map(key => ({ffmpeg:'FFmpeg',ffprobe:'ffprobe',whisper:'whisper-cli'})[key]).filter(Boolean);
+    for (const [key,value] of Object.entries(found || {})) if (paths[key] && !paths[key].value.trim()) paths[key].value = value;
+    checkTools();
+    const labels = Object.keys(found || {}).filter(key => paths[key]?.value === found[key]).map(key => ({ffmpeg:'FFmpeg',ffprobe:'ffprobe',whisper:'whisper-cli',whisperModel:tr('Whisperモデル','Whisper model')})[key]).filter(Boolean);
     toolStatus.textContent = labels.length ?
-      tr('検出しました: {items}','Detected: {items}',{items:labels.join(', ')}) :
-      tr('PATHから実行ファイルを検出できませんでした。公式サイトから導入し、実行ファイルを指定してください。','No executables were found on PATH. Install them from the official sites and choose their files.',{});
+      tr('検出しました: {items}。画面下の「決定」で保存してください。','Detected: {items}. Select OK below to save.',{items:labels.join(', ')}) :
+      configuredToolKeys().length ?
+        tr('追加できるツールは見つかりませんでした。入力済みのパスは変更していません。','No additional tools were found. Entered paths were left unchanged.') :
+        tr('PATHから実行ファイルを検出できませんでした。公式サイトから導入し、実行ファイルを指定してください。','No executables were found on PATH. Install them from the official sites and choose their files.',{});
   });
   const openToolGuide = page => api.mediaToolSetup(page).catch(error => reportError(toolStatus,error));
   const chooseFile = (key,kind) => button(tr('ファイルを選択','Choose file'),async () => {
     const selected = await api.mediaToolPick(kind);
-    if (selected) paths[key].value = selected;
+    if (selected) { paths[key].value = selected; checkTools(); }
   });
   const toolField = (label,key,kind) => {
     const controls = element('div',null,'row');
     controls.append(paths[key],chooseFile(key,kind));
     return labelled(label,controls);
   };
+  for (const key of ['ffmpeg','ffprobe','whisper','whisperModel']) toolCards.get(key).append(toolField(
+    key === 'whisperModel' ? tr('モデルファイル（.bin）','Model file (.bin)') : tr('実行ファイルの場所','Executable location'),key,key === 'whisperModel' ? 'model' : 'executable'));
   toolActions.append(
     button(tr('FFmpegの入手先','Get FFmpeg'),() => openToolGuide('ffmpeg')),
     button(tr('whisper.cppの入手先','Get whisper.cpp'),() => openToolGuide('whisper')),
@@ -569,26 +790,28 @@ async function openSettings(section = '') {
   const key = textInput('password');
   key.autocomplete = 'new-password';
   key.maxLength = 200;
-  const accounts = element('p');
+  const searchAccount = element('div',null,'setup-overview');
+  const exportAccount = element('div',null,'setup-overview');
+  searchAccount.setAttribute('role','status');
+  exportAccount.setAttribute('role','status');
   const keyFeedback = element('p',null,'key-feedback');
   keyFeedback.setAttribute('role','status');
-  const accountButtons = element('div',null,'row');
+  const searchButtons = element('div',null,'row'), accountButtons = element('div',null,'row');
   const refresh = async () => {
     const flags = await api.integrationStatus();
-    if (flags.storageUnavailable) { accounts.textContent = aiError('storage'); return; }
-    accounts.textContent = [
-      flags.key ? tr('検索キー設定済み','Search key stored') : tr('検索キー未設定','Search key missing'),
-      flags.client ? tr('OAuth設定済み','OAuth client imported') : tr('OAuth未設定','OAuth client missing'),
-      flags.connected ? tr('Google連携済み','Google connected') : tr('Google未連携','Google disconnected')
-    ].join(' · ');
+    if (flags.storageUnavailable) { searchAccount.textContent = aiError('storage'); exportAccount.textContent = aiError('storage'); return; }
+    searchAccount.replaceChildren(setupStatus(tr('YouTube APIキー','YouTube API key'),flags.key ? tr('保存済み','Saved') : tr('未設定','Not set'),flags.key ? 'ready' : 'missing',tr('検索用。保存状態のみ確認しています。','For search. Only storage is checked.')));
+    exportAccount.replaceChildren(
+      setupStatus(tr('1. OAuthクライアント','1. OAuth client'),flags.client ? tr('読み込み済み','Imported') : tr('未設定','Not set'),flags.client ? 'ready' : 'pending',tr('Googleログインに使うアプリの設定ファイルです。','The app configuration file used for Google sign-in.')),
+      setupStatus(tr('2. Googleアカウント','2. Google account'),flags.connected ? tr('連携済み','Connected') : tr('未連携','Not connected'),flags.connected ? 'ready' : 'pending',tr('プレイリストの保存先として許可したアカウントです。','The account authorized to receive the playlist.')));
   };
-  const accountAction = (label,callback) => {
+  const accountAction = (container,label,callback) => {
     const control = button(label,async () => {
-      for (const item of accountButtons.querySelectorAll('button')) item.disabled = true;
+      for (const item of [...accountButtons.querySelectorAll('button'),...searchButtons.querySelectorAll('button')]) item.disabled = true;
       try { await callback(); await refresh(); } catch (error) { reportError(keyFeedback,error); }
-      finally { for (const item of accountButtons.querySelectorAll('button')) item.disabled = false; }
+      finally { for (const item of [...accountButtons.querySelectorAll('button'),...searchButtons.querySelectorAll('button')]) item.disabled = false; }
     });
-    accountButtons.append(control);
+    container.append(control);
   };
   const updateSearchKey = async value => {
     keyFeedback.textContent = tr('OSの資格情報ストアに保存中です。確認画面が開いた場合は許可してください。','Saving to the OS credential store. Approve the prompt if one appears.');
@@ -596,23 +819,25 @@ async function openSettings(section = '') {
     const result = await api.youtubeKey(value);
     if (!result.ok) throw Error(aiError(result.code));
     key.value = '';
-    keyFeedback.textContent = value ? tr('検索キーを保存しました。','Search key saved.') : tr('検索キーを削除しました。','Search key removed.');
+    keyFeedback.textContent = value ? tr('APIキーを保存しました。','API key saved.') : tr('APIキーを削除しました。','API key removed.');
   };
-  accountAction(tr('検索キーを保存','Save search key'),() => { if (key.value.trim()) return updateSearchKey(key.value); });
-  accountAction(tr('検索キーを削除','Remove search key'),() => updateSearchKey(''));
-  accountAction(tr('OAuth設定を読み込む','Import OAuth client'),() => api.googleClient());
-  accountAction(tr('Googleに接続','Connect Google'),async () => {
-    accounts.textContent = tr('システムブラウザでGoogle認証を完了してください。','Finish Google authorization in your system browser.');
+  accountAction(searchButtons,tr('APIキーを保存','Save API key'),() => { if (key.value.trim()) return updateSearchKey(key.value); });
+  accountAction(searchButtons,tr('APIキーを削除','Remove API key'),() => updateSearchKey(''));
+  accountAction(accountButtons,tr('1. OAuthファイルを読み込む','1. Import OAuth file'),() => api.googleClient());
+  accountAction(accountButtons,tr('2. Googleに接続','2. Connect Google'),async () => {
+    keyFeedback.textContent = tr('ブラウザでGoogle認証を完了してください。','Finish Google authorization in your browser.');
     await api.googleConnect();
+    keyFeedback.textContent = tr('Googleアカウントを連携しました。','Google account connected.');
   });
-  accountAction(tr('連携を解除','Disconnect'),() => api.googleDisconnect());
-  refresh().catch(error => reportError(accounts,error));
+  accountAction(accountButtons,tr('連携を解除','Disconnect'),() => api.googleDisconnect());
+  refresh().catch(error => reportError(keyFeedback,error));
   const utilities = optionGroup(tr('メディアツール','Media tools'),
+    element('h2',tr('文字起こしの準備','Transcription setup'),'setup-title'),
+    element('p',tr('文字起こしには次の4つが必要です。状態を確認し、必要なものを導入してください。','Transcription needs the four items below. Check their status and install what is missing.'),'setup-intro'),
+    toolOverview,toolStatus,toolActions,toolHelp,
+    element('h3',tr('変換の設定','Conversion settings'),'setup-title'),
     labelled(tr('ホストでの変換を許可','Allow host conversion'),convert),
-    labelled(tr('ロスレス変換（FLAC）を優先','Prefer lossless conversion (FLAC)'),losslessConvert),
-    toolHelp,
-    toolField('FFmpeg','ffmpeg','executable'),toolField('ffprobe','ffprobe','executable'),
-    toolField('whisper-cli','whisper','executable'),toolField(tr('Whisperモデル','Whisper model'),'whisperModel','model'),toolStatus,toolActions);
+    labelled(tr('ロスレス変換（FLAC）を優先','Prefer lossless conversion (FLAC)'),losslessConvert));
   const ai = aiSettings(config,async selected => {
     state.integrations = {...state.integrations,ai:structuredClone(selected)};
     await save(true);
@@ -630,19 +855,78 @@ async function openSettings(section = '') {
     [tr('APIを有効化','Enable API'),'api'],
     [tr('APIキーを作成','Create API key'),'credentials']
   ]) setupLinks.append(button(label,() => api.youtubeSetup(page).catch(error => reportError(keyFeedback,error))));
-  const google = optionGroup('YouTube',labelled('Data API key',key),labelled(tr('視聴地域','Viewing region'),paths.region),
-    accounts,accountButtons,keyFeedback,setupSteps,setupLinks,element('p',tr('検索語はYouTubeに送信されます。非公開リストを作成するときだけ曲の動画IDを送信します。','Search terms go to YouTube. Video IDs are sent when creating a private playlist.')));
+  const searchSection = element('section',null,'youtube-purpose-card');
+  searchSection.append(element('h3',tr('① アプリ内で動画を検索する','1. Search videos in the app')),
+    element('p',tr('必要なのはYouTube Data APIキーだけです。Googleアカウントの連携は不要です。','Only a YouTube Data API key is needed. Connecting a Google account is not required.')),
+    searchAccount,labelled(tr('YouTube Data APIキー','YouTube Data API key'),key),searchButtons,labelled(tr('検索する地域','Search region'),paths.region),setupSteps,setupLinks);
+  const exportSection = element('section',null,'youtube-purpose-card');
+  exportSection.append(element('h3',tr('② 非公開プレイリストをYouTubeに作成する','2. Create a private playlist on YouTube')),
+    element('p',tr('両方必要です。OAuthクライアントはアプリを識別する設定ファイル、Google連携は保存先のアカウントへの許可です。','Both are required. The OAuth client is the app configuration; Google connection authorizes the account that receives the playlist.')),
+    exportAccount,element('p',tr('Google Cloudで「デスクトップアプリ」用のOAuthクライアントを作成し、JSONファイルを読み込んでからGoogleに接続します。','Create a Desktop app OAuth client in Google Cloud, import its JSON file, then connect Google.')),
+    accountButtons,element('p',tr('アプリ内で動画を探してから作成する場合は、上のAPIキーも必要です。','If you search for videos in the app before creating a playlist, the API key above is also needed.')));
+  const google = optionGroup('YouTube',element('h2',tr('YouTubeの設定','YouTube setup'),'setup-title'),
+    element('p',tr('使いたい機能だけ設定してください。YouTubeのURLを直接開いて再生するだけなら、以下の設定は不要です。','Set up only the features you use. No settings below are needed to play a YouTube URL directly.'),'setup-intro'),
+    searchSection,exportSection,keyFeedback,element('p',tr('検索時は検索語をYouTubeに送信します。プレイリストの作成時は動画IDを送信します。','Search terms are sent to YouTube when searching. Video IDs are sent when creating a playlist.')));
   const update = createUpdatePanel({onClose:() => $('modal').close()});
   const resetResult = element('p');
-  const clearHistoryBtn = button(tr('再生履歴を削除','Clear playback history'),async () => {
+  resetResult.setAttribute('role','status');
+  const promptHistoryList = element('div',null,'ai-prompt-history');
+  const renderPromptHistory = () => {
+    const entries = Array.isArray(state.aiPromptHistory) ? state.aiPromptHistory : [];
+    promptHistoryList.replaceChildren();
+    if (!entries.length) {
+      promptHistoryList.append(element('p',tr('AIへの指示履歴はありません。','No AI instruction history.'),'empty-list'));
+      return;
+    }
+    entries.forEach((entry,index) => {
+      const card = element('article',null,'ai-prompt-history-entry');
+      const heading = element('div',null,'ai-prompt-history-heading');
+      heading.append(element('time',dateLabel(entry.createdAt)),element('span',entry.source === 'youtube' ? 'YouTube' : tr('ローカル','Local'),'history-source'));
+      const remove = button('×',async () => {
+        state.aiPromptHistory.splice(index,1);
+        renderPromptHistory();
+        await save(true);
+      },'small-button');
+      controlHint(remove,tr('この履歴を削除','Delete this history entry'),'Delete this history entry');
+      heading.append(remove);
+      const prompt = element('p',entry.prompt,'ai-prompt-history-text');
+      const result = element('small',tr('{status} · {count}件の結果','{status} · {count} results',{
+        status:entry.status === 'failed' ? tr('失敗','Failed') : entry.status === 'completed' ? tr('完了','Completed') : entry.status === 'no-results' ? tr('結果なし','No results') : tr('実行中','Running'),count:entry.resultCount || 0
+      }));
+      card.append(heading,prompt,result);
+      promptHistoryList.append(card);
+    });
+  };
+  const confirmRemoval = (description,action) => async () => {
+    if (!confirm(description)) return;
+    try { await action(); }
+    catch (error) { reportError(resetResult,error); }
+  };
+  const clearAIBtn = button(tr('AIの接続情報を削除','Remove AI connection data'),confirmRemoval(
+    tr('Onigiriに保存された全AIプロバイダーのAPIキー、モデル・パス・プロジェクト設定を削除します。生成したメモや字幕は残ります。続けますか？','Remove all AI API keys and model, path and project settings stored by Onigiri? Generated notes and subtitles remain.'),async () => {
+      cancelAIJob(playlistAIJob); cancelSceneSearch(); ai.close();
+      await api.clearPersonalCredentials('ai');
+      verifiedAIConnections.clear();
+      state.integrations = {...state.integrations}; delete state.integrations.ai; delete state.integrations.ollama;
+      await save(true); showAIProvider();
+      $('modal').close(); status(tr('AIの接続情報を削除しました。','AI connection data removed.'));
+    }));
+  const clearYouTubeBtn = button(tr('YouTubeの接続情報を削除','Remove YouTube connection data'),confirmRemoval(
+    tr('Onigiriに保存されたYouTube APIキー、OAuthクライアント、Google連携、書き出し管理情報を削除します。Google側のプレイリストや連携許可は削除しません。続けますか？','Remove the YouTube API key, OAuth client, Google connection and export records from Onigiri? Playlists and permissions on Google are not removed.'),async () => {
+      await api.clearPersonalCredentials('youtube');
+      state.integrations = {...state.integrations}; delete state.integrations.region;
+      await save(true); refreshYoutubeGuide();
+      $('modal').close(); status(tr('YouTubeの接続情報を削除しました。','YouTube connection data removed.'));
+    }));
+  const clearHistoryBtn = button(tr('再生履歴を削除','Clear playback history'),confirmRemoval(tr('再生履歴と再生位置を削除します。続けますか？','Delete playback history and saved positions?'),async () => {
     state.history = [];
     state.positions = {};
     await syncLibraryFiles();
     renderLists();
     await save(true);
     resetResult.textContent = tr('再生履歴を削除しました。','Playback history cleared.');
-  });
-  const clearLibraryBtn = button(tr('ライブラリを消去','Clear library'),async () => {
+  }));
+  const clearLibraryBtn = button(tr('ライブラリを消去','Clear library'),confirmRemoval(tr('ライブラリの登録と再生キューを消去します。元の動画・音声ファイルは削除しません。続けますか？','Clear library registrations and the playback queue? Original media files are not deleted.'),async () => {
     await api.clearLibrary();
     items.clear();
     state.queue = [];
@@ -656,15 +940,34 @@ async function openSettings(section = '') {
     renderLists();
     await save(true);
     resetResult.textContent = tr('ライブラリを消去しました。','Library cleared.');
-  });
-  const resetSoundBtn = button(tr('音質・EQ設定を初期化','Reset sound settings'),async () => {
+  }));
+  const clearNotesBtn = button(tr('メモ・字幕を削除','Remove notes and subtitles'),confirmRemoval(
+    tr('保存したメモ、しおり、文字起こし、編集・翻訳字幕を削除します。元の字幕ファイルは削除しません。続けますか？','Delete saved notes, bookmarks, transcripts and edited or translated subtitles? Original subtitle files are not deleted.'),async () => {
+      state.notes = []; state.subtitles = {}; subtitleSets.clear();
+      renderLists(); trackControls(); await save(true);
+      resetResult.textContent = tr('メモとアプリ内の字幕を削除しました。','Notes and in-app subtitles removed.');
+    }));
+  const clearListsBtn = button(tr('プレイリスト・お気に入りを削除','Remove playlists and favorites'),confirmRemoval(
+    tr('アプリ内プレイリスト、お気に入り、再生回数を削除します。YouTube上のプレイリストは残ります。続けますか？','Delete in-app playlists, favorites and play counts? YouTube playlists remain.'),async () => {
+      state.lists = []; state.favorites = []; state.playCounts = {}; draft = []; draftLimit = 0; state.draft = undefined;
+      renderDraft(); renderLists(); await save(true);
+      resetResult.textContent = tr('プレイリストとお気に入りを削除しました。','Playlists and favorites removed.');
+    }));
+  const clearPromptHistoryBtn = button(tr('AI指示履歴を削除','Clear AI instruction history'),confirmRemoval(
+    tr('保存されたAIへの指示履歴をすべて削除します。生成済みのプレイリストやメモは削除されません。続けますか？','Delete all saved AI instruction history? Generated playlists and notes will remain.'),async () => {
+      state.aiPromptHistory = [];
+      renderPromptHistory();
+      await save(true);
+      resetResult.textContent = tr('AI指示履歴を削除しました。','AI instruction history cleared.');
+    }));
+  const resetSoundBtn = button(tr('音質・EQ設定を初期化','Reset sound settings'),confirmRemoval(tr('音質・EQ設定を初期状態に戻します。続けますか？','Reset sound and EQ settings?'),async () => {
     state.sound = OnigiriSound.settings();
     soundPanel.replace(state.sound);
     updateAudio();
     await save(true);
     resetResult.textContent = tr('音質・EQ設定を初期化しました。','Sound settings reset.');
-  });
-  const resetAppBtn = button(tr('再生・表示設定を初期化','Reset app settings'),async () => {
+  }));
+  const resetAppBtn = button(tr('再生・表示設定を初期化','Reset app settings'),confirmRemoval(tr('再生・表示・音質設定を初期状態に戻します。続けますか？','Reset playback, display and sound settings?'),async () => {
     state.purpose = defaults.purpose;
     state.complexity = defaults.complexity;
     state.drawerOpen = defaults.drawerOpen;
@@ -692,13 +995,13 @@ async function openSettings(section = '') {
     language();
     await save(true);
     resetResult.textContent = tr('再生・表示設定を初期化しました。','App settings reset.');
-  });
+  }));
   const exportBackupBtn = button(tr('バックアップ書き出し','Export backup (JSON)'),() => {
     const payload = {
       app:'Onigiri Player',version:configVersion,exportedAt:new Date().toISOString(),
       data:{
         purpose:state.purpose,complexity:state.complexity,theme:state.theme,language:state.language,
-        lists:state.lists,presets:state.presets,notes:state.notes,favorites:state.favorites,
+        lists:state.lists,presets:state.presets,notes:state.notes,favorites:state.favorites,aiPromptHistory:state.aiPromptHistory,
         trackSettings:state.trackSettings,meditationStats:state.meditationStats,metadata:state.metadata,
         sound:state.sound,controls:state.controls
       }
@@ -748,6 +1051,13 @@ async function openSettings(section = '') {
       }
       if (Array.isArray(data.favorites)) {
         state.favorites = data.favorites.filter(id => typeof id === 'string' && id.length <= 120).slice(0,1000);
+      }
+      if (Array.isArray(data.aiPromptHistory)) {
+        state.aiPromptHistory = data.aiPromptHistory.slice(0,100).filter(entry => entry && typeof entry.prompt === 'string').map(entry => ({
+          id:cleanText(entry.id,120) || crypto.randomUUID(),prompt:cleanText(entry.prompt,4000),
+          source:entry.source === 'youtube' ? 'youtube' : 'local',createdAt:typeof entry.createdAt === 'string' ? entry.createdAt : new Date().toISOString(),
+          status:['failed','completed','no-results'].includes(entry.status) ? entry.status : 'running',resultCount:Math.max(0,Math.min(1000,Math.floor(Number(entry.resultCount) || 0)))
+        })).filter(entry => entry.prompt);
       }
       if (data.trackSettings && typeof data.trackSettings === 'object' && !Array.isArray(data.trackSettings)) {
         const nextTracks = {};
@@ -807,9 +1117,49 @@ async function openSettings(section = '') {
     }
   };
   const importBackupBtn = button(tr('バックアップ復元','Restore backup (JSON)'),() => backupInput.click());
-  const resetActions = element('div',null,'row');
-  resetActions.append(exportBackupBtn,importBackupBtn,backupInput,clearHistoryBtn,clearLibraryBtn,resetSoundBtn,resetAppBtn);
-  const dataReset = optionGroup(tr('データと初期化','Data and reset'),resetActions,resetResult);
+  const clearAllBtn = button(tr('Onigiriのデータを一括削除','Remove all Onigiri data'),confirmRemoval(
+    tr('Onigiri内のライブラリ登録、履歴、メモ、字幕、プレイリスト、すべての設定、AI・YouTubeの認証情報を削除します。再生は停止し、LAN共有も終了します。元ファイル、ダウンロード済みモデル、外部CLIやGoogle側のデータ・認可は削除しません。バックアップに認証情報は含まれません。続けますか？','Remove Onigiri library registrations, history, notes, subtitles, playlists, settings and AI/YouTube credentials? Playback and LAN sharing will stop. Original files, downloaded models, external CLI credentials and Google data/authorizations remain. Backups do not include credentials.'),async () => {
+      cancelAIJob(playlistAIJob); cancelSceneSearch(); ai.close();
+      transcriptRevision++; await api.cancelTranscript();
+      await api.clearPersonalCredentials('all');
+      await api.lan(null); activeLan = null;
+      await api.clearLibrary();
+      clearTimeout(saveTimeout); clearCurrent(); clearTimeout(saveTimeout);
+      items.clear(); subtitleSets.clear(); trackInfo.clear();
+      for (const url of art.values()) URL.revokeObjectURL(url);
+      art.clear(); draft = []; draftToken = ''; draftLimit = 0; draftSource = 'local';
+      verifiedAIConnections.clear(); timer = null; session = null; sleepFactor = 1;
+      state = structuredClone(defaults);
+      state.sound = OnigiriSound.settings();
+      for (const id of fields) {
+        const el = $(id);
+        if (el.type === 'checkbox') el.checked = el.defaultChecked;
+        else if (el.tagName === 'SELECT') { const index = Array.from(el.options).findIndex(option => option.defaultSelected); el.selectedIndex = Math.max(0,index); }
+        else el.value = el.defaultValue;
+      }
+      soundPanel.replace(state.sound); syncMixer(); syncOutputProfile();
+      renderTheme(); renderMode(); renderLists(); renderDraft(); renderMeditationStats(); renderPromptHistory();
+      updateAudio(); updateAmbience(); updateTone(); language();
+      await api.awake(false); await save(true);
+      $('modal').close(); status(tr('Onigiri内のデータと接続情報を削除しました。','Onigiri data and connection information removed.'));
+    }));
+  const dataCard = (title,description,...controls) => {
+    const card = element('section',null,'data-management-card');
+    const actions = element('div',null,'row'); actions.append(...controls);
+    card.append(element('h3',title),element('p',description),actions);
+    return card;
+  };
+  const dataReset = optionGroup(tr('データと初期化','Data and reset'),
+    element('h2',tr('データ・管理','Data and management'),'setup-title'),
+    element('p',tr('削除したい項目を選んでください。削除前に内容を確認します。','Choose what to remove. You will be asked to confirm.'),'setup-intro'),
+    resetResult,
+    dataCard(tr('バックアップ','Backup'),tr('設定・メモなどをJSONで保存・復元します。APIキー、認証情報、元のファイルは含まれません。','Save or restore settings and notes as JSON. API keys, credentials and original files are excluded.'),exportBackupBtn,importBackupBtn,backupInput),
+    dataCard(tr('AI・YouTubeの接続','AI and YouTube connections'),tr('Onigiriに保存したキー・接続設定を個別に削除します。外部サービス側のアカウントや権限は残ります。','Remove keys and connection settings stored by Onigiri. External accounts and permissions remain.'),clearAIBtn,clearYouTubeBtn),
+    dataCard(tr('AI指示履歴','AI instruction history'),tr('「プレイリストを作る」で入力した指示の履歴を確認できます。履歴はこの端末内に保存されます。','Review instructions entered in Playlist builder. History is stored on this device.'),promptHistoryList,clearPromptHistoryBtn),
+    dataCard(tr('再生・コンテンツ','Playback and content'),tr('履歴、登録、メモやプレイリストを選んで削除できます。元ファイルは削除しません。','Remove selected history, registrations, notes or playlists. Original files are not deleted.'),clearHistoryBtn,clearLibraryBtn,clearNotesBtn,clearListsBtn),
+    dataCard(tr('設定','Settings'),tr('音質または再生・表示の設定を初期状態に戻します。','Reset sound or playback and display settings.'),resetSoundBtn,resetAppBtn),
+    dataCard(tr('一括削除','Remove all'),tr('Onigiriの設定・登録データと接続情報を削除します。外部CLIの認証、Google側のデータ、ブラウザーのキャッシュ、元のメディア・モデルは対象外です。','Remove Onigiri settings, registrations and connections. External CLI credentials, Google data, browser cache, and original media and models are excluded.'),clearAllBtn));
+  renderPromptHistory();
   const generalGrid = element('div',null,'settings-grid-2');
   const langField = labelled(tr('表示言語（メニューバー連動）','Display language'),languagePicker);
   langField.className = 'settings-field';
@@ -872,12 +1222,25 @@ async function openSettings(section = '') {
   refreshYoutubeGuide();
 }
 function combineDuration(entries) { return entries.reduce((seconds,entry) => seconds+(entry.item.duration || 0),0); }
+function rememberAIPrompt(prompt,source) {
+  const entry = {id:crypto.randomUUID(),prompt:prompt.slice(0,4000),source:source === 'youtube' ? 'youtube' : 'local',createdAt:new Date().toISOString(),status:'running',resultCount:0};
+  state.aiPromptHistory = [entry,...(Array.isArray(state.aiPromptHistory) ? state.aiPromptHistory : [])].slice(0,100);
+  save();
+  return entry;
+}
+function finishAIPrompt(entry,status,resultCount = 0) {
+  if (!entry) return;
+  entry.status = status;
+  entry.resultCount = Math.max(0,Math.min(1000,Number(resultCount) || 0));
+  save();
+}
 function setSearchBusy(form,statusOutput,busy,message = '') {
   form.setAttribute('aria-busy',String(busy));
   const submit = form.querySelector('button:not([type]),button[type=submit]');
   if (submit) submit.disabled = busy;
   statusOutput.classList.toggle('busy-status',busy);
   if (message) statusOutput.value = message;
+  if (!busy && statusOutput.id === 'selectionBusy') statusOutput.value = '';
 }
 function dateLabel(value) {
   if (!value) return '';
@@ -935,19 +1298,37 @@ function renderDraft() {
       registerExternal([item]);
       enqueue([item],true);
     },[controlBar]);
+    const titleButton = li.firstElementChild;
+    titleButton.replaceChildren(element('span',item.name,'result-title'));
+    const durationMeta = element('span',null,'item-meta');
+    durationMeta.append(metaChip(tr('時間','Duration'),item.duration ? clock(item.duration) : tr('不明','Unknown')));
     const metadata = element('span',null,'item-meta');
     metadata.append(...[
-      metaChip(tr('時間','Duration'),item.duration ? clock(item.duration) : tr('不明','Unknown')),
       metaChip(tr('チャンネル','Channel'),item.channel),
       metaChip(tr('公開日','Published'),dateLabel(item.publishedAt)),
       metaChip(tr('視聴回数','Views'),countLabel(item.views)),
       metaChip(tr('分類','Category'),item.category)
     ].filter(Boolean));
-    li.firstElementChild.append(metadata);
+    const content = element('div',null,'draft-result-content');
+    content.append(titleButton,durationMeta);
     const detail = [
       item.officialHint ? tr('公式表記あり','Official wording') : '',item.available === false ? tr('地域制限','Restricted in region') : '',
       item.embeddable === false ? tr('外部再生のみ','External playback only') : '',entry.reason].filter(Boolean).join(' · ');
-    if (detail) li.firstElementChild.append(element('small',detail,'item-detail'));
+    const detailBox = element('div',null,'draft-result-details');
+    detailBox.hidden = true;
+    detailBox.append(metadata);
+    if (detail) detailBox.append(element('small',detail,'item-detail'));
+    const detailToggle = controlHint(button('ⓘ',() => {
+      detailBox.hidden = !detailBox.hidden;
+      detailToggle.setAttribute('aria-expanded',String(!detailBox.hidden));
+      detailToggle.dataset.tooltipJa = detailBox.hidden ? '詳細情報を表示' : '詳細情報を隠す';
+      detailToggle.dataset.tooltipEn = detailBox.hidden ? 'Show details' : 'Hide details';
+      detailToggle.setAttribute('aria-label',tr(detailToggle.dataset.tooltipJa,detailToggle.dataset.tooltipEn));
+    },'draft-control'), '詳細情報を表示','Show details');
+    detailToggle.setAttribute('aria-expanded','false');
+    controlBar.prepend(detailToggle);
+    content.append(detailBox);
+    li.replaceChildren(content,controlBar);
   });
 }
 function moveDraft(index,delta) {
@@ -965,7 +1346,7 @@ function registerExternal(list) {
 }
 function picker(items, label, format) {
   const select = element('select');
-  items.forEach((item,index) => select.append(option(format(item),index)));
+  items.forEach((item,index) => select.append(option(format(item),Array.isArray(item) ? item[0] : index)));
   return {select,field:labelled(label,select)};
 }
 async function replaceVideo(index) {
@@ -1002,13 +1383,14 @@ async function buildDraft(event) {
   if (!prompt) return;
   draftSearch = true;
   const source = value('playlistSource'), ai = value('playlistAI'), original = draft;
+  const promptHistoryEntry = ai ? rememberAIPrompt(prompt,source) : null;
   const job = ai ? newAIJob('cancelPlaylistAI') : null;
   playlistAIJob = job;
   const explicitLimit = Number(prompt.match(/(\d+)\s*(?:分(?:以内)?|minutes?\b|min\b)/i)?.[1] || 0)*60;
   const category = /\bED\b|エンディング/i.test(prompt) && !/\bOP\b|オープニング/i.test(prompt) ? 'ED' :
     /\bOP\b|オープニング/i.test(prompt) && !/\bED\b|エンディング/i.test(prompt) ? 'OP' : '';
   try {
-    setSearchBusy($('selectTracks'),$('selectionStatus'),true,tr('候補を準備中…','Preparing candidates…'));
+    setSearchBusy($('selectTracks'),$('selectionBusy'),true,tr('候補を準備中…','Preparing candidates…'));
     let candidates, interpreted;
     if (source === 'youtube') {
       const credentials = await api.integrationStatus();
@@ -1054,6 +1436,7 @@ async function buildDraft(event) {
       result.push({item,reason:suggestion.reason || tr('検索条件に一致','Matches search filters')});
     }
     if (!result.length) {
+      finishAIPrompt(promptHistoryEntry,'no-results');
       $('selectionStatus').value = interpreted?.message || tr('条件に合う曲がありません。','No tracks matched the request.');
       return;
     }
@@ -1061,10 +1444,11 @@ async function buildDraft(event) {
     draftSource = source;
     draftToken = crypto.randomUUID();
     renderDraft(); save();
+    finishAIPrompt(promptHistoryEntry,'completed',result.length);
     const shortage = draftLimit && elapsed > draftLimit ? tr('固定曲だけで指定時間を超えています。','Locked tracks alone exceed the time limit.') : '';
     $('selectionStatus').value = [shortage,interpreted?.message, tr('{count}曲','{count} tracks',{count:result.length})].filter(Boolean).join(' · ');
-  } catch (error) { reportError($('selectionStatus'),error); }
-  finally { setSearchBusy($('selectTracks'),$('selectionStatus'),false); draftSearch = false; playlistAIJob = undefined; $('cancelPlaylistAI').hidden = true; }
+  } catch (error) { finishAIPrompt(promptHistoryEntry,'failed'); reportError($('selectionStatus'),error); }
+  finally { setSearchBusy($('selectTracks'),$('selectionBusy'),false); draftSearch = false; playlistAIJob = undefined; $('cancelPlaylistAI').hidden = true; }
 }
 function downloadText(filename, content, type = 'text/plain') {
   const url = URL.createObjectURL(new Blob([content],{type:type+';charset=utf-8'}));
@@ -1073,6 +1457,16 @@ function downloadText(filename, content, type = 'text/plain') {
   link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url),2000);
+}
+function showAIResult(markdown = '') {
+  aiResultMarkdown = String(markdown).trim();
+  $('aiResultPanel').hidden = !aiResultMarkdown;
+  $('aiResultText').textContent = aiResultMarkdown;
+  $('copyAIResult').disabled = !aiResultMarkdown;
+  $('exportAIResult').disabled = !aiResultMarkdown;
+}
+function aiResultTitle() {
+  return itemName(current?.id) || 'onigiri-player-result';
 }
 function storeSubtitle(id, name, cueList, replace = false) {
   const tracks = subtitleSets.get(id) || [];
@@ -1089,16 +1483,33 @@ function storeSubtitle(id, name, cueList, replace = false) {
   }
 }
 async function transcribeTrack() {
-  if (!current || current.youtube || current.url) return;
-  const pick = picker(['auto','ja','en'],tr('音声の言語','Audio language'),lang => ({auto:tr('自動判定','Auto'),ja:'日本語',en:'English'})[lang]);
+  if (!current || current.youtube || current.url) {
+    $('transcriptStatus').value = tr('文字起こしには、この端末に保存された動画または音声ファイルを開いてください。','Open a video or audio file on this device to transcribe it.');
+    return;
+  }
+  const pick = picker([['auto','自動判定','Auto'],...transcriptionLanguages],tr('音声の言語','Audio language'),entry => `${tr(entry[1],entry[2])} (${entry[0]})`);
+  pick.select.append(option(tr('その他（ISOコード入力）','Other (enter ISO code)'), 'custom'));
+  const custom = textInput('text');
+  custom.placeholder = tr('例: sv、cs、el','e.g. sv, cs, el');
+  custom.maxLength = 3;
+  custom.autocomplete = 'off';
+  custom.hidden = true;
+  const languageFields = element('div',null,'language-picker');
+  languageFields.append(pick.field,labelled(tr('ISO言語コード（その他）','ISO language code (other)'),custom));
+  pick.select.onchange = () => { custom.hidden = pick.select.value !== 'custom'; };
   const selected = current;
-  if (!await modal(tr('音声をローカルで文字起こし','Transcribe audio locally'),pick.field)) return;
+  if (!await modal(tr('音声をローカルで文字起こし','Transcribe audio locally'),languageFields)) return;
+  const language = pick.select.value === 'auto' ? 'auto' : pick.select.value === 'custom' ? custom.value.trim().toLowerCase() : transcriptionLanguages[Number(pick.select.value)-1]?.[0];
+  if (!/^(auto|[a-z]{2,3})$/.test(language || '')) {
+    $('transcriptStatus').value = tr('ISO 639-1/639-2形式の言語コードを入力してください（例: sv、cs、el）。','Enter an ISO 639-1/639-2 language code, for example sv, cs, or el.');
+    return;
+  }
   const ticket = ++transcriptRevision;
   $('cancelTranscript').hidden = false;
   $('transcribe').disabled = true;
   $('transcriptStatus').value = tr('文字起こし中…','Transcribing…');
   try {
-    const srt = await api.transcribe(selected.id,['auto','ja','en'][Number(pick.select.value)]);
+    const srt = await api.transcribe(selected.id,language);
     if (ticket !== transcriptRevision) return;
     const generated = parseSubtitles(srt,'transcript.srt');
     storeSubtitle(selected.id,'Whisper · '+tr('自動文字起こし','Automatic transcription'),generated,true);
@@ -1132,7 +1543,8 @@ async function editCue() {
 async function searchScenes(event) {
   event.preventDefault();
   const query = value('scene').trim();
-  if (!query || !current) return;
+  if (!query) return;
+  if (!current) { $('sceneStatus').value = tr('先に動画または音声を開いてください。','Open a video or audio file first.'); return; }
   cancelAIJob(sceneAIJob);
   const id = current.id, ticket = ++sceneRevision;
   const all = cues();
@@ -1171,7 +1583,7 @@ async function searchScenes(event) {
     tr('{count}件の場面が見つかりました。','{count} scenes found.',{count:$('results').children.length}) : tr('一致する場面がありません。','No matching scenes.');
 }
 async function summarizeTranscript() {
-  if (!current) return;
+  if (!current) { $('transcriptStatus').value = tr('先に動画または音声を開いてください。','Open a video or audio file first.'); return; }
   const all = cues();
   if (!all.length) { $('transcriptStatus').value = tr('字幕を選ぶか、音声を文字起こししてください。','Choose subtitles or transcribe the audio first.'); return; }
   cancelAIJob(sceneAIJob);
@@ -1179,6 +1591,7 @@ async function summarizeTranscript() {
   const sampled = all.filter((_,index) => index % step === 0).slice(0,200);
   const job = newAIJob('cancelSceneAI');
   sceneAIJob = job;
+  showAIResult();
   $('transcriptStatus').value = tr('AIで要約と目次を生成中…','Generating AI summary and chapters…');
   try {
     const result = await requestAI(job,'summarize',{
@@ -1187,10 +1600,24 @@ async function summarizeTranscript() {
     });
     if (id !== current?.id) return;
     if (result.summary) state.notes.push({id,time:sampled[0]?.startTime || 0,text:tr('【要約】','[Summary] ')+result.summary});
-    for (const ch of result.chapters) {
+    for (const ch of result.chapters || []) {
       const cue = sampled[ch.index];
       if (cue) state.notes.push({id,time:cue.startTime,text:ch.title});
     }
+    const chapters = (result.chapters || []).map(ch => {
+      const cue = sampled[ch.index];
+      return cue ? `- ${clock(cue.startTime)} · ${ch.title}` : `- ${ch.title}`;
+    });
+    showAIResult([
+      `# ${aiResultTitle()}`,
+      '',
+      '## '+tr('要約','Summary'),
+      result.summary || tr('要約はありません。','No summary was returned.'),
+      '',
+      '## '+tr('目次','Chapters'),
+      chapters.length ? chapters.join('\n') : tr('目次はありません。','No chapters were returned.'),
+      ''
+    ].join('\n'));
     renderLists(); save();
     $('transcriptStatus').value = result.summary || tr('目次を時刻付きメモに追加しました。','Chapters added to timestamped notes.');
   } finally {
@@ -1198,7 +1625,7 @@ async function summarizeTranscript() {
   }
 }
 async function translateSubtitles() {
-  if (!current) return;
+  if (!current) { $('transcriptStatus').value = tr('先に動画または音声を開いてください。','Open a video or audio file first.'); return; }
   const all = cues();
   if (!all.length) { $('transcriptStatus').value = tr('字幕を選ぶか、音声を文字起こししてください。','Choose subtitles or transcribe the audio first.'); return; }
   const targetLanguage = await named(tr('字幕を翻訳','Translate subtitles'),tr('翻訳先の言語','Target language'));
@@ -1223,6 +1650,14 @@ async function translateSubtitles() {
     }
     if (id !== current?.id) return;
     storeSubtitle(id,`AI (${targetLanguage})`,translated,true);
+    showAIResult([
+      `# ${aiResultTitle()}`,
+      '',
+      `## ${tr('AI翻訳','AI translation')} · ${targetLanguage}`,
+      '',
+      ...translated.map(cue => `- ${clock(cue.startTime)} · ${cue.text}`),
+      ''
+    ].join('\n'));
     $('transcriptStatus').value = tr('翻訳字幕を追加しました。','Translated subtitle track added.');
   } finally {
     if (sceneAIJob === job) { sceneAIJob = undefined; $('cancelSceneAI').hidden = true; }
@@ -1234,6 +1669,14 @@ function notesMarkdown() {
   return '# Onigiri Player\n\n'+text+'\n';
 }
 function wireStudio() {
+  const taskButtons = [...document.querySelectorAll('[data-ai-task]')];
+  const setTask = task => {
+    for (const button of taskButtons) button.setAttribute('aria-pressed',String(button.dataset.aiTask === task));
+    for (const panel of document.querySelectorAll('[data-ai-panel]')) panel.hidden = panel.dataset.aiPanel !== task;
+    $('notes').hidden = task === 'playlist';
+  };
+  for (const control of taskButtons) control.onclick = () => setTask(control.dataset.aiTask);
+  setTask('playlist');
   $('selectTracks').onsubmit = buildDraft;
   $('playlistSource').onchange = refreshYoutubeGuide;
   $('youtubeKeySettings').onclick = () => openSettings('youtube');
@@ -1281,6 +1724,16 @@ function wireStudio() {
       if (!notes) return;
       await api.copyNotes(notes);
       $('transcriptStatus').value = tr('Onigiri Notesに貼り付けられます。','Ready to paste into Onigiri Notes.');
+    },
+    copyAIResult:async () => {
+      if (!aiResultMarkdown) return;
+      await api.copyNotes(aiResultMarkdown);
+      $('transcriptStatus').value = tr('AI結果をコピーしました。','AI result copied.');
+    },
+    exportAIResult:() => {
+      if (!aiResultMarkdown) return;
+      downloadText('onigiri-player-ai-result.md',aiResultMarkdown,'text/markdown');
+      $('transcriptStatus').value = tr('AI結果をMarkdownとして保存しました。','AI result saved as Markdown.');
     }
   };
   for (const [id,task] of Object.entries(tasks)) $(id).onclick = () => Promise.resolve().then(task).catch(error =>

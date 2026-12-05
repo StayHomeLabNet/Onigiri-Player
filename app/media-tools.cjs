@@ -66,14 +66,65 @@ async function detectExecutable(name) {
     return String(stdout).split(/\r?\n/).map(value => value.trim()).find(Boolean) || '';
   } catch { return ''; }
 }
-async function detectTools(config = {}) {
+async function detectTools(config = {}, {home = os.homedir(), platform = process.platform, find = detectExecutable,
+  systemDirectories = platform === 'darwin' ? ['/opt/homebrew/bin','/usr/local/bin','/opt/local/bin'] : []} = {}) {
   const result = {};
+  const roots = [path.join(home,'Onigiri-Tools'),home,path.join(home,'Downloads'),path.join(home,'Desktop'),path.join(home,'Documents')];
+  // Inspect only immediate download folders; do not crawl the whole home directory.
+  for (const item of await fs.readdir(path.join(home,'Downloads'),{withFileTypes:true}).catch(() => [])) {
+    if (item.isDirectory() && !item.name.startsWith('.')) roots.push(path.join(home,'Downloads',item.name));
+    if (roots.length >= 105) break;
+  }
   for (const [key,name] of [['ffmpeg','ffmpeg'],['ffprobe','ffprobe'],['whisper','whisper-cli']]) {
     if (config[key]) continue;
-    const found = await detectExecutable(name);
+    let found = await find(name);
+    if (!found) {
+      const file = name+(platform === 'win32' ? '.exe' : '');
+      const candidates = systemDirectories.map(dir => path.join(dir,file));
+      for (const root of roots) {
+        candidates.push(path.join(root,file),path.join(root,'bin',file));
+        if (key === 'whisper') candidates.push(path.join(root,'whisper.cpp','build','bin',file),path.join(root,'build','bin',file),path.join(root,'whisper-bin-x64',file),path.join(root,'whisper-bin-x64','bin',file));
+      }
+      for (const candidate of candidates) {
+        if ((await fs.stat(candidate).catch(() => null))?.isFile()) { found = candidate; break; }
+      }
+    }
     if (found) result[key] = found;
   }
+  if (!config.whisperModel) {
+    for (const root of roots) {
+      for (const candidate of [path.join(root,'ggml-base.bin'),path.join(root,'models','ggml-base.bin'),path.join(root,'whisper.cpp','models','ggml-base.bin')]) {
+        if ((await fs.stat(candidate).catch(() => null))?.isFile()) { result.whisperModel = candidate; break; }
+      }
+      if (result.whisperModel) break;
+    }
+  }
   return result;
+}
+async function toolStatus(config = {}) {
+  const status = {};
+  for (const [key,name] of [['ffmpeg','ffmpeg'],['ffprobe','ffprobe'],['whisper','whisper-cli']]) {
+    let file = config[key];
+    if (!file) {
+      file = await detectExecutable(name);
+      if (!file && process.platform === 'darwin') {
+        for (const candidate of executable(name)) {
+          if (candidate === name) continue;
+          if ((await fs.stat(candidate).catch(() => null))?.isFile()) { file = candidate; break; }
+        }
+      }
+    }
+    if (!file) { status[key] = 'missing'; continue; }
+    try {
+      await exec(file,[key === 'whisper' ? '--help' : '-version'],{windowsHide:true,timeout:5000,maxBuffer:1024*1024});
+      status[key] = config[key] ? 'ready' : 'path';
+    } catch (error) {
+      status[key] = 'error';
+    }
+  }
+  status.whisperModel = !config.whisperModel ? 'missing' :
+    (await fs.stat(config.whisperModel).catch(() => null))?.isFile() ? 'file' : 'error';
+  return status;
 }
 function createConverter(directory, configuration) {
   const jobs = new Map(), completed = new Map();
@@ -128,4 +179,4 @@ function createConverter(directory, configuration) {
   }
   return {prepare, abort:() => jobs.forEach(job => job.abort.abort())};
 }
-module.exports = {probe,extract,transcribe,detectTools,createConverter};
+module.exports = {probe,extract,transcribe,detectTools,toolStatus,createConverter};

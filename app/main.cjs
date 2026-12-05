@@ -132,7 +132,7 @@ async function createWindow() {
   await window.loadFile(mainPage);
 }
 let smokeDirectory;
-if (process.env.ONIGIRI_SMOKE === '1') {
+if (process.env.ONIGIRI_SMOKE === '1' || process.env.ONIGIRI_SETTINGS_SMOKE === '1') {
   smokeDirectory = require('node:fs').mkdtempSync(path.join(os.tmpdir(),'onigiri-smoke-'));
   app.setPath('userData',smokeDirectory);
 }
@@ -140,7 +140,7 @@ app.whenReady().then(async () => {
   const dir = app.getPath('userData');
   await fs.mkdir(dir,{recursive:true});
   saveFile = path.join(dir,'library.json');
-  const {read:readCredentials,write:writeCredentials} = createCredentialStore(path.join(dir,'credentials.enc'),safeStorage);
+  const {read:readCredentials,write:writeCredentials,clearKeys:clearCredentialKeys} = createCredentialStore(path.join(dir,'credentials.enc'),safeStorage);
   async function integrationStatus() {
     const result = await readCredentials().catch(() => null);
     if (!result) return {storageUnavailable:true};
@@ -245,7 +245,8 @@ app.whenReady().then(async () => {
   handle('extract', (id,stream,artwork) => tools.extract(localFile(id),config(),stream,artwork));
   handle('transcribe', async (id,language) => {
     if (transcript) throw Error('A transcription is already in progress.');
-    if (!['auto','ja','en'].includes(language)) throw Error('Invalid language.');
+    if (!/^(auto|[a-z]{2,3})$/.test(String(language || '').toLowerCase())) throw Error('Invalid ISO language code.');
+    language = String(language).toLowerCase();
     const abort = new AbortController();
     transcript = abort;
     try { return await tools.transcribe(localFile(id),config(),language,abort.signal); }
@@ -253,9 +254,19 @@ app.whenReady().then(async () => {
   });
   handle('cancelTranscript', () => transcript?.abort());
   handle('integrationStatus',integrationStatus);
+  handle('clearPersonalCredentials',async scope => {
+    if (!['ai','youtube','all'].includes(scope)) throw Error('Invalid data category');
+    const aiKeys = Object.keys(aiSupport.providers).filter(id => aiSupport.providers[id].kind === 'api').map(id => 'ai:'+id);
+    const keys = scope === 'ai' ? aiKeys : scope === 'youtube' ? ['key','client','refresh'] : [...aiKeys,'key','client','refresh'];
+    if (scope !== 'youtube') ai?.close();
+    await clearCredentialKeys(keys);
+    if (scope !== 'ai') { exportsById.clear(); options.youtubeExports = {}; await persist(); }
+    return true;
+  });
   handle('aiDiscover',() => aiSupport.discoverAI({configuration:config,readCredentials}));
   handle('aiModels',(provider,overrideExecutable) => aiSupport.listAIModels(provider,{
-    configuration:config,overrideExecutable:typeof overrideExecutable === 'string' && overrideExecutable.length <= 4096 ? overrideExecutable : '',readCredentials
+    configuration:config,overrideExecutable:typeof overrideExecutable === 'string' && overrideExecutable.length <= 4096 ? overrideExecutable : '',readCredentials,
+    tokenProvider:signal => aiSupport.cloudToken(signal)
   }));
   handle('youtubeKey',async value => {
     if (typeof value !== 'string' || !/^[\w-]{0,200}$/.test(value.trim())) return {ok:false,code:'invalidKey'};
@@ -275,19 +286,21 @@ app.whenReady().then(async () => {
     };
     if (Object.hasOwn(urls,page)) return shell.openExternal(urls[page]);
   });
-  handle('mediaToolDetect',() => tools.detectTools(config()));
+  handle('mediaToolDetect',() => tools.detectTools({}));
+  handle('mediaToolStatus',paths => tools.toolStatus(paths));
   handle('mediaToolSetup',page => {
     const urls = {
       ffmpeg:'https://ffmpeg.org/download.html',
       whisper:'https://github.com/ggml-org/whisper.cpp/releases',
-      model:'https://github.com/ggml-org/whisper.cpp/blob/master/models/README.md'
+      model:'https://huggingface.co/ggerganov/whisper.cpp/tree/main'
     };
     if (Object.hasOwn(urls,page)) return shell.openExternal(urls[page]);
   });
   handle('mediaToolPick',async kind => {
     const filters = kind === 'model' ?
       [{name:'Whisper model',extensions:['bin']},{name:'All files',extensions:['*']}] :
-      [{name:'Windows executable',extensions:['exe']},{name:'All files',extensions:['*']}];
+      process.platform === 'win32' ? [{name:'Windows executable',extensions:['exe']},{name:'All files',extensions:['*']}] :
+      [{name:'All files',extensions:['*']}];
     const answer = await dialog.showOpenDialog(window,{properties:['openFile'],filters});
     return answer.canceled ? '' : answer.filePaths[0] || '';
   });
@@ -389,7 +402,7 @@ app.whenReady().then(async () => {
   });
   setMenu();
   let smokeInfo;
-  if (smokeDirectory) {
+  if (smokeDirectory && process.env.ONIGIRI_SETTINGS_SMOKE !== '1') {
     const [item,video] = await register([process.env.ONIGIRI_SMOKE_FILE,process.env.ONIGIRI_SMOKE_VIDEO].filter(Boolean));
     options = {queue:[item.id,item.id],index:0,language:options.language};
     shared.add(item.id);
@@ -406,7 +419,8 @@ app.whenReady().then(async () => {
   }
   await createWindow();
   if (smokeDirectory) {
-    await require('./smoke.cjs')({window,settings,smokeInfo,browserUrl:loopback.browserUrl,sleepBlocked:() => blocker !== undefined});
+    if (process.env.ONIGIRI_SETTINGS_SMOKE === '1') await require('../scripts/smoke-settings.cjs')({window});
+    else await require('./smoke.cjs')({window,settings,smokeInfo,browserUrl:loopback.browserUrl,sleepBlocked:() => blocker !== undefined});
     await writes;
     app.quit();
   }

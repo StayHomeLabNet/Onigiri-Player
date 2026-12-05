@@ -3,6 +3,90 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const {createAI,discoverAI,listAIModels,keyFlags,keyChanges,cliEnvironment} = require('../app/ai.cjs');
 
+test('Google Cloud ADC sends Gemini and Claude to their correct project endpoints', async () => {
+  for (const [provider,location,url,result] of [
+    ['vertex_gemini','us-central1','https://us-central1-aiplatform.googleapis.com/v1/projects/test-project/locations/us-central1/publishers/google/models/gemini-2.5-flash:generateContent', {candidates:[{finishReason:'STOP',content:{parts:[{text:'{"connected":true}'}]}}]}],
+    ['vertex_claude','global','https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/publishers/anthropic/models/claude-sonnet-4-5:rawPredict',{stop_reason:'end_turn',content:[{type:'text',text:'{"connected":true}'}]}]
+  ]) {
+    const ai = createAI({configuration:() => ({ai:{provider,profiles:{[provider]:{project:'test-project',location}}}}),
+      readCredentials:async () => ({}),tokenProvider:async () => 'fake-token',fetcher:async (actual,request) => {
+        assert.equal(actual,url); assert.equal(request.headers.Authorization,'Bearer fake-token');
+        assert.equal(request.headers['x-goog-user-project'],'test-project');
+        if (provider === 'vertex_claude') assert.equal(JSON.parse(request.body).anthropic_version,'vertex-2023-10-16');
+        return response(result);
+      }});
+    assert.deepEqual(await ai.generate('cloud-test','test',{}),{ok:true,value:{connected:true}});
+    ai.close();
+  }
+});
+
+test('Google Cloud rejects an invalid project before obtaining credentials', async () => {
+  const ai = createAI({configuration:() => ({ai:{provider:'vertex_gemini'}}),readCredentials:async () => ({}),
+    tokenProvider:async () => { throw Error('must not run'); }});
+  assert.deepEqual(await ai.generate('bad-project','test',{}),{ok:false,code:'cloudProject'});
+  ai.close();
+});
+
+test('Google Cloud model picker lists publisher Gemini models with ADC', async () => {
+  const models = await listAIModels('vertex_gemini',{
+    configuration:() => ({ai:{profiles:{vertex_gemini:{project:'test-project',location:'global'}}}}),
+    tokenProvider:async () => 'fake-token',
+    fetcher:async (url,request) => {
+      assert.equal(url,'https://aiplatform.googleapis.com/v1beta1/publishers/google/models?pageSize=100');
+      assert.equal(request.headers.Authorization,'Bearer fake-token');
+      assert.equal(request.headers['x-goog-user-project'],'test-project');
+      return response({publisherModels:[{name:'publishers/google/models/gemini-2.5-flash'},
+        {name:'publishers/google/models/embedding-001'},{name:'publishers/google/models/gemini-2.5-flash-lite'}]});
+    }
+  });
+  assert.deepEqual(models,{models:['gemini-2.5-flash','gemini-2.5-flash-lite'],source:'live'});
+});
+
+test('Agent Platform express uses its own API key and Google endpoint', async () => {
+  const ai = createAI({configuration:() => ({ai:{provider:'vertex'}}),
+    readCredentials:async () => ({'ai:vertex':'vertex-test-key','ai:gemini':'different-key'}),
+    fetcher:async (url,request) => {
+      assert.equal(url,'https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent');
+      assert.equal(request.headers['x-goog-api-key'],'vertex-test-key');
+      assert.equal(JSON.parse(request.body).generationConfig.responseMimeType,'application/json');
+      return response({candidates:[{finishReason:'STOP',content:{parts:[{text:'{"connected":true}'}]}}]});
+    }});
+  assert.deepEqual(await ai.generate('vertex-test','test',{}),{ok:true,value:{connected:true}});
+  ai.close();
+});
+
+test('local OpenAI-compatible providers discover models and send structured requests', async () => {
+  const catalog = await listAIModels('lmstudio',{
+    configuration:() => ({ai:{profiles:{lmstudio:{endpoint:'http://127.0.0.1:1234/v1'}}}}),
+    fetcher:async (url,request) => {
+      assert.equal(url,'http://127.0.0.1:1234/v1/models');
+      assert.equal(request.headers.Authorization,undefined);
+      return response({data:[{id:'qwen2.5-7b-instruct'},{id:'embedding-model'}]});
+    }
+  });
+  assert.deepEqual(catalog,{models:['qwen2.5-7b-instruct','embedding-model'],source:'live'});
+  const ai = createAI({configuration:() => ({ai:{provider:'lmstudio',profiles:{lmstudio:{model:'qwen2.5-7b-instruct',endpoint:'http://127.0.0.1:1234/v1'}}}}),
+    readCredentials:async () => ({}),fetcher:async (url,request) => {
+      assert.equal(url,'http://127.0.0.1:1234/v1/chat/completions');
+      const body = JSON.parse(request.body);
+      assert.equal(body.model,'qwen2.5-7b-instruct');
+      assert.equal(body.response_format.type,'json_object');
+      return response({choices:[{message:{content:'{"connected":true}'}}]});
+    }});
+  assert.deepEqual(await ai.generate('local-test','test',{}),{ok:true,value:{connected:true}});
+  ai.close();
+});
+
+test('Gemini failures expose an HTTP status without provider text or credentials', async () => {
+  for (const [httpStatus,code] of [[400,'model'],[401,'auth'],[402,'quota'],[403,'auth'],[404,'model'],[429,'quota'],[503,'unavailable']]) {
+    const ai = createAI({configuration:() => ({ai:{provider:'gemini'}}),
+      readCredentials:async () => ({'ai:gemini':'private-test-key'}),
+      fetcher:async () => new Response('private-test-key provider details',{status:httpStatus})});
+    assert.deepEqual(await ai.generate('http-test','test',{}),{ok:false,code,httpStatus});
+    ai.close();
+  }
+});
+
 test('model picker loads live API and local catalogs without sending keys to the renderer', async () => {
   const openai = await listAIModels('openai',{
     readCredentials:async () => ({'ai:openai':'private-openai'}),
@@ -208,7 +292,7 @@ test('account modes do not fall through to API billing, and rate limits are repo
     configuration:settings('openai'),readCredentials:async () => ({'ai:openai':'sample'}),
     fetcher:async () => { calls++; return new Response('secret provider error', {status:429}); }
   });
-  assert.deepEqual(limited,{ok:false,code:'quota'});
+  assert.deepEqual(limited,{ok:false,code:'quota',httpStatus:429});
   assert.equal(calls,1);
   assert.deepEqual(cliEnvironment({PATH:'/bin',CODEX_HOME:'/auth',OPENAI_API_KEY:'secret',GEMINI_API_KEY:'secret',CLAUDE_CODE_OAUTH_TOKEN:'secret'}),
     {PATH:'/bin',CODEX_HOME:'/auth'});
@@ -226,7 +310,7 @@ test('requests can be canceled and secret keys are kept separate by API provider
   assert.deepEqual(keyChanges('gemini',''),{'ai:gemini':undefined});
   assert.throws(() => keyChanges('claude','illegal'));
   assert.throws(() => keyChanges('openai','with space'));
-  assert.deepEqual(keyFlags({'ai:openai':'one','ai:gemini':'two'}),{openai:true,anthropic:false,gemini:true});
+  assert.deepEqual(keyFlags({'ai:openai':'one','ai:gemini':'two'}),{openai:true,anthropic:false,gemini:true,vertex:false});
 });
 
 test('summarize and translate tasks validate indices and sanitize output', async () => {

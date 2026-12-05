@@ -5,7 +5,7 @@ const media = $('media');
 const purposes = ['video','music','relax','meditation'];
 const complexityLevels = ['simple','standard','advanced'];
 const drawerPages = ['queue','ai','audio'];
-const queueViews = ['queue','lists','history'];
+const queueViews = ['queue','lists','history','library'];
 const themes = {light:['ライト','Light'],dark:['ダーク','Dark'],sepia:['セピア','Sepia'],midnight:['ミッドナイト','Midnight']};
 const themeOrder = Object.keys(themes);
 const ambienceModes = ['rain','fire','wind','ocean','brown'];
@@ -16,7 +16,7 @@ const outputProfiles = {
   headphones:{crossfeed:35,width:100,compressor:0,reverb:8,lowCut:0},
   night:{crossfeed:40,width:95,compressor:45,reverb:0,lowCut:60}
 };
-const defaults = {purpose:'video',complexity:'standard',drawerOpen:true,tab:'queue',queueView:'queue',language:OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language),theme:'dark',queue:[],index:-1,history:[],positions:{},trackSettings:{},favorites:[],playCounts:{},visualizer:true,meditationStats:{sessions:0,minutes:0},skippedVersion:'',lists:[],notes:[],metadata:{},presets:{}};
+const defaults = {purpose:'video',complexity:'standard',drawerOpen:true,tab:'queue',queueView:'queue',language:OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language),theme:'dark',queue:[],index:-1,history:[],positions:{},trackSettings:{},favorites:[],playCounts:{},visualizer:true,meditationStats:{sessions:0,minutes:0},skippedVersion:'',lists:[],notes:[],metadata:{},presets:{},aiPromptHistory:[]};
 const fields = ['volume','fineSpeed','smartSpeed','pitch','subtitleOffset','subtitleSize','audioOffset','fade','fadeMs','normalize','tuning','repeat','gaplessToggle',...mixerFields,'toneFrequency','sleepMinutes','finishTrack','sessionMinutes','bellMinutes','bell','bellTone','breathing','breathingPattern','sessionSound'];
 const translatePage = OnigiriLocale.bind(document);
 const items = new Map();
@@ -27,7 +27,7 @@ let gapless, gaplessSeek = 0, gaplessAttempt = 0;
 let sourceConversion, selectedAudio, configVersion = '1.0.0';
 let state, config, current, generation = 0, sourceGeneration = 0, mini = false, fullScreen = false;
 let soundPanel, audio, audioPending, fadePromise, timer, session, segment = [], sleepFactor = 1, replayRate, activeLan;
-let saveTimeout, lastStatus = 0, lastPosition = 0, selectedTextTrack, draggedIndex;
+let saveTimeout, statusTimer, lastStatus = 0, lastPosition = 0, selectedTextTrack, draggedIndex;
 let selectTarget, trackAnchor, tooltipTarget, tooltipTimer;
 const tr = (jp,en,parameters) => OnigiriLocale.translate(state?.language || defaults.language,en,jp,parameters);
 const clock = seconds => Number.isFinite(seconds) ? Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2,'0') : '0:00';
@@ -35,7 +35,15 @@ const delay = ms => new Promise(resolve => setTimeout(resolve,ms));
 const limit = (value,min,max) => Math.min(max, Math.max(min,Number(value) || 0));
 const value = id => $(id).type === 'checkbox' ? $(id).checked : $(id).value;
 const write = (id,val) => { if ($(id).type === 'checkbox') $(id).checked = Boolean(val); else $(id).value = val; };
-const status = message => { $('status').textContent = message; };
+const status = (message, timeout = 0) => {
+  clearTimeout(statusTimer);
+  $('status').textContent = message;
+  if (message && timeout > 0) {
+    statusTimer = setTimeout(() => {
+      if ($('status').textContent === message) $('status').textContent = '';
+    },timeout);
+  }
+};
 function save(immediate = false) {
   state.controls = Object.fromEntries(fields.map(id => [id,value(id)]));
   clearTimeout(saveTimeout);
@@ -222,6 +230,9 @@ function renderMode() {
   const drawer = !simple && !mini && state.drawerOpen;
   document.body.classList.toggle('simple',simple);
   document.body.classList.toggle('advanced-controls',state.complexity === 'advanced');
+  const sleepHost = $(state.complexity === 'advanced' ? 'sleepPopover' : 'sleepHome');
+  if ($('sleepControls').parentElement !== sleepHost) sleepHost.append($('sleepControls'));
+  if (state.complexity !== 'advanced' && $('sleepPopover').matches(':popover-open')) $('sleepPopover').hidePopover();
   document.body.classList.toggle('mini',mini);
   $('simpleExit').hidden = !simple || mini;
   $('mini').setAttribute('aria-pressed',mini);
@@ -236,7 +247,16 @@ function renderMode() {
   renderFullscreen(fullScreen);
   for (const purpose of purposes) $(purpose === 'video' ? 'stage' : purpose).hidden = state.purpose !== purpose;
   for (const name of drawerPages) $(name).hidden = state.tab !== name;
-  for (const name of queueViews) $(name === 'queue' ? 'queuePage' : name).hidden = state.queueView !== name;
+  for (const name of queueViews) $(name === 'queue' ? 'queuePage' : name === 'library' ? 'libraryPage' : name).hidden = state.queueView !== name;
+  document.querySelectorAll('[data-media-view]').forEach(button => button.setAttribute('aria-pressed',String(button.dataset.mediaView === state.queueView)));
+  $('queueCount').hidden = state.queueView !== 'queue';
+  const viewHelp = {
+    library:tr('登録した曲の一覧です。「末尾へ追加」で再生中の曲を変えずに追加できます。','Your registered media. Add to end keeps the current track playing.'),
+    queue:tr('これから再生する順番です。ここから外してもライブラリや保存済みプレイリストには残ります。','Playback order. Removing an entry keeps it in your library and saved playlists.'),
+    lists:tr('保存した曲順です。末尾への追加、またはキューを置き換えて再生できます。','Saved track orders. Append them or replace the queue and play.'),
+    history:tr('以前に再生した曲です。曲名を押すと再生します。','Previously played tracks. Select a title to play.')
+  };
+  $('mediaViewHelp').textContent = viewHelp[state.queueView];
   for (const [key,selected] of [['purpose',state.purpose],['mode',state.complexity],['tab',state.tab]]) {
     document.querySelectorAll('[data-'+key+']').forEach(el => el.setAttribute('aria-current',el.dataset[key] === selected));
   }
@@ -348,8 +368,12 @@ function renderLists() {
     li.ondragover = event => event.preventDefault();
     li.ondrop = event => { if (draggedIndex !== undefined) { event.preventDefault(); move(draggedIndex,index); } };
   });
-  state.lists.forEach((list,index) => row($('listItems'),list.name,() => loadList(list.ids),[
-    button(tr('編集','Edit'),() => loadDraft(list.ids)),
+  state.lists.forEach((list,index) => row($('listItems'),list.name+' ('+list.ids.length+')',() => appendToQueue(list.ids),[
+    button(tr('末尾へ追加','Add to end'),() => appendToQueue(list.ids)),
+    button(tr('置き換えて再生','Replace queue and play'),() => {
+      if (!state.queue.length || confirm(tr('現在の再生キューをこのプレイリストで置き換えて再生しますか？','Replace the current queue with this playlist and play?'))) loadList(list.ids);
+    }),
+    button(tr('候補として開く','Open as draft'),() => { loadDraft(list.ids); state.tab = 'ai'; state.drawerOpen = true; renderMode(); save(); }),
     controlHint(button('⬇',() => exportM3u(list)),'M3U8書き出し','Export M3U8'),
     button('×',() => { if (confirm(tr('プレイリストを削除しますか？','Delete this playlist?'))) { state.lists.splice(index,1); save(); renderLists(); } })
   ]));
@@ -368,6 +392,7 @@ function renderLists() {
       $('library').append(header);
     }
     row($('library'),itemName(item.id),() => enqueue([item],true),[
+      button(tr('末尾へ追加','Add to end'),() => appendToQueue([item.id])),
       controlHint(button(isFavorite(item.id) ? '★' : '☆',() => toggleFavorite(item.id)),'お気に入り','Favorite'),
       controlHint(button('⤵',() => playNext(item.id)),'次に再生','Play next'),
       controlHint(button('×',() => removeFromLibrary(item.id)),'ライブラリから削除','Remove from library')
@@ -638,7 +663,7 @@ async function select(index,{reset = false,manual = true,position,autoplay = tru
     media.hidden = true;
     $('embed').hidden = item.embeddable === false;
     if (!$('embed').hidden) $('embed').src = config.url + '/youtube/' + item.youtube + '?autoplay=' + Number(autoplay);
-    status(tr('再生操作はYouTubeプレイヤー内で行えます。','Use the controls in the YouTube player.'));
+    status(tr('再生操作はYouTubeプレイヤー内で行えます。YouTubeでは現在時刻を取得できないため、しおりは利用できません。','Use the controls in the YouTube player. Bookmarks are unavailable because the current time cannot be read from YouTube.'),5000);
     updateTime();
     return;
   }
@@ -778,6 +803,12 @@ function loadList(ids) {
   if (state.queue.length) select(0,{reset:true});
   else { renderLists(); save(); }
 }
+function appendToQueue(ids) {
+  const added = ids.filter(id => items.has(id));
+  state.queue.push(...added);
+  gapless?.schedule(); renderLists(); save();
+  status(tr('再生キューの末尾に{count}曲を追加しました。','Added {count} tracks to the end of the queue.',{count:added.length}));
+}
 function setSourceRate() { media.playbackRate = limit(value('fineSpeed'),.25,3); }
 function setSpeed(speed) {
   speed = limit(speed,.25,3);
@@ -791,6 +822,8 @@ function setSpeed(speed) {
 function refreshArt() {
   const cover = art.get(current?.id);
   const name = current ? itemName(current.id) : '';
+  $('aiCurrentMedia').textContent = current ? tr('再生中: {name}','Now playing: {name}',{name}) : tr('再生中のメディアはありません','Nothing playing');
+  updateAIContext();
   const hasVideo = Boolean(media.videoWidth || current?.youtube);
   $('artwork').hidden = !cover || Boolean(media.videoWidth) || Boolean(current?.youtube);
   for (const id of ['artwork','musicArtwork','transportArtwork']) {
@@ -805,6 +838,7 @@ function refreshArt() {
   $('title').title = name;
   $('stageHint').hidden = Boolean(current);
   $('stageOpen').hidden = Boolean(current);
+  $('stageUrlEntry').hidden = Boolean(current);
   $('stageChip').textContent = current && !hasVideo ? tr('音楽','Music') : tr('動画','Video');
   $('transportSymbol').textContent = current && !hasVideo ? '♫' : '▣';
   $('trackSource').hidden = !current;
@@ -916,6 +950,7 @@ function trackControls() {
 let transcriptSnapshot = '', activeTranscriptIndex = -1;
 function renderTranscriptLines() {
   const entries = cues();
+  updateAIContext(entries);
   const snapshot = state.language+'|'+entries.map(cue => `${cue.startTime}:${cue.text}`).join('\n');
   if (snapshot === transcriptSnapshot) return;
   transcriptSnapshot = snapshot;
@@ -929,6 +964,13 @@ function renderTranscriptLines() {
     li.append(button(clock(cue.startTime)+'  '+cue.text.replace(/\n/g,' '),() => seek(cue.startTime + Number(value('subtitleOffset')))));
     return li;
   }));
+}
+function updateAIContext(entries = cues()) {
+  const message = !current ? tr('場面検索・文字起こしは、まずファイルを開いてください。','Open a file to search scenes or transcribe.') :
+    entries.length ? tr('字幕を選択中 · {count}行','Subtitles selected · {count} lines',{count:entries.length}) :
+      current.youtube || current.url ? tr('字幕は未選択です。URLの文字起こしは利用できません。','No subtitles selected. URL transcription is not available.') :
+        tr('字幕は未選択です。「字幕・文字起こし」から準備できます。','No subtitles selected. Prepare them under Transcript / Subtitles.');
+  if ($('aiSubtitleState').textContent !== message) $('aiSubtitleState').textContent = message;
 }
 function updateTextTrack() {
   const selection = value('subtitleTrack'), secondary = value('secondarySubtitleTrack');
@@ -944,11 +986,14 @@ function cues(selection = value('subtitleTrack')) {
   return [];
 }
 function addBookmark() {
-  if (!current) return;
+  if (!current || current.youtube) {
+    if (current?.youtube) status(tr('YouTubeでは現在時刻を取得できないため、しおりは利用できません。','Bookmarks are unavailable because the current time cannot be read from YouTube.'),5000);
+    return;
+  }
   const at = playbackTime();
   state.notes.push({id:current.id,time:at,text:tr('しおり','Bookmark')});
   renderLists(); save();
-  status(tr('しおりを追加しました: ','Bookmark added: ')+clock(at));
+  status(tr('しおりを追加しました: ','Bookmark added: ')+clock(at),3500);
 }
 let captionSnapshot = '';
 function showCaption() {
@@ -1010,10 +1055,11 @@ function applyVideoTransform() {
 }
 function updateStageTools() {
   const hasVideo = Boolean(current && !current.youtube && media.videoWidth > 0);
-  $('stageVideo').hidden = !hasVideo;
-  $('stageShot').hidden = !hasVideo;
-  $('stagePip').hidden = !hasVideo || !document.pictureInPictureEnabled;
-  $('stagePip').setAttribute('aria-pressed',String(Boolean(document.pictureInPictureElement)));
+  for (const [id,hidden] of [['stageVideo',!hasVideo],['stageShot',!hasVideo],['stagePip',!hasVideo || !document.pictureInPictureEnabled]]) {
+    if ($(id).hidden !== hidden) $(id).hidden = hidden;
+  }
+  const pipPressed = String(Boolean(document.pictureInPictureElement));
+  if ($('stagePip').getAttribute('aria-pressed') !== pipPressed) $('stagePip').setAttribute('aria-pressed',pipPressed);
 }
 async function togglePip() {
   if (!current || current.youtube || !media.videoWidth || !document.pictureInPictureEnabled) return;
@@ -1119,7 +1165,7 @@ function showShortcuts() {
   }
   modal(tr('キーボードショートカット','Keyboard shortcuts'),grid);
 }
-let visualizerFrame = 0, visualizerBins, smartSamples, smartSilenceCount = 0, smartBoosted = false;
+let visualizerFrame = 0, visualizerBins, visualizerLevels = [], smartSamples, smartSilenceCount = 0, smartBoosted = false;
 function syncVisualizerVisibility() {
   const show = Boolean(state?.visualizer !== false);
   $('visualizer').hidden = !show;
@@ -1135,15 +1181,42 @@ function drawVisualizer() {
     return;
   }
   const analyser = audio.analyser;
-  if (!visualizerBins || visualizerBins.length !== analyser.frequencyBinCount) visualizerBins = new Uint8Array(analyser.frequencyBinCount);
+  if (!visualizerBins || visualizerBins.length !== analyser.frequencyBinCount) {
+    visualizerBins = new Uint8Array(analyser.frequencyBinCount);
+    visualizerLevels = [];
+  }
   analyser.getByteFrequencyData(visualizerBins);
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0,0,canvas.width,canvas.height);
   const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#d0f397';
   ctx.fillStyle = accent;
   const count = Math.min(24,visualizerBins.length), gap = 3, width = (canvas.width - gap*(count-1))/count;
+  // The very top FFT bins are often empty (and may be above the useful
+  // audible range), which made the rightmost bars look permanently frozen.
+  // Keep the buckets within a practical listening range and amplify quiet
+  // high-frequency changes slightly for a readable visualizer.
+  const nyquist = (audio.context?.sampleRate || 48000) / 2;
+  const minHz = 55;
+  const maxHz = Math.min(16000,nyquist * .9);
+  const minBin = Math.max(1,Math.floor(visualizerBins.length * minHz / nyquist));
+  const maxBin = Math.max(minBin+count,Math.min(visualizerBins.length-1,Math.floor(visualizerBins.length * maxHz / nyquist)));
+  if (visualizerLevels.length !== count) visualizerLevels = Array(count).fill(0);
   for (let i=0;i<count;i++) {
-    const h = Math.max(2,(visualizerBins[i]/255)*(canvas.height-4));
+    // Logarithmic buckets match how musical frequency bands are perceived.
+    const start = Math.max(1,Math.floor(minBin * Math.pow(maxBin/minBin,i/count)));
+    const end = Math.max(start+1,Math.ceil(minBin * Math.pow(maxBin/minBin,(i+1)/count)));
+    let peak = 0, total = 0, samples = 0;
+    for (let bin=start; bin<Math.min(end,visualizerBins.length); bin++) {
+      peak = Math.max(peak,visualizerBins[bin]);
+      total += visualizerBins[bin]; samples++;
+    }
+    const raw = samples ? Math.min(255,Math.max(peak*.7,total/samples)*1.2) : 0;
+    // Compress the loud low end and lift quiet bands so the whole spectrum
+    // remains readable without inventing movement where there is no signal.
+    const target = raw > 3 ? .08 + .92 * Math.pow(raw/255,.62) : .025;
+    const smoothing = target > visualizerLevels[i] ? .42 : .2;
+    visualizerLevels[i] += (target-visualizerLevels[i]) * smoothing;
+    const h = Math.max(2,visualizerLevels[i]*(canvas.height-4));
     ctx.fillRect(i*(width+gap),canvas.height-h,width,h);
   }
   visualizerFrame = requestAnimationFrame(drawVisualizer);
@@ -1172,10 +1245,27 @@ function pollSmartSpeed() {
   }
 }
 function updateTime() {
+  const repeatLabel = {off:tr('オフ','Off'),one:tr('1曲','Track'),all:tr('全曲','Queue')}[value('repeat')];
+  const repeatText = tr('リピート','Repeat')+' · '+repeatLabel;
+  if ($('footerRepeatLabel').textContent !== repeatText) $('footerRepeatLabel').textContent = repeatText;
+  $('footerRepeat').setAttribute('aria-pressed',String(value('repeat') !== 'off'));
+  $('footerRepeat').setAttribute('aria-label',repeatText);
+  $('footerRepeat').title = repeatText;
+  const bookmarkAvailable = Boolean(current && !current.youtube);
+  $('footerBookmark').disabled = !bookmarkAvailable;
+  $('quickBookmark').disabled = !bookmarkAvailable;
+  const bookmarkMessage = current?.youtube ? tr('YouTubeでは現在時刻を取得できません','YouTube current time is unavailable') : tr('時刻付きメモ','Timestamped note');
+  $('footerBookmark').setAttribute('aria-label',bookmarkMessage);
+  $('footerBookmark').title = bookmarkMessage;
+  $('quickBookmark').setAttribute('aria-label',bookmarkMessage);
+  $('quickBookmark').title = bookmarkMessage;
+  const sleepText = timer ? $('sleepStatus').value : '';
+  if ($('footerSleepStatus').textContent !== sleepText) $('footerSleepStatus').textContent = sleepText;
+  $('sleepButton').setAttribute('aria-pressed',String(Boolean(timer)));
   const available = Boolean(current && !current.youtube);
-  for (const id of ['seek','volume','speed','stop']) $(id).disabled = Boolean(current?.youtube);
-  $('clearCurrent').disabled = !current;
-  $('play').disabled = Boolean(current?.youtube);
+  const youtube = Boolean(current?.youtube);
+  for (const id of ['seek','volume','speed','stop','play']) if ($(id).disabled !== youtube) $(id).disabled = youtube;
+  if ($('clearCurrent').disabled !== !current) $('clearCurrent').disabled = !current;
   updateStageTools();
   updateDesktopMediaSession();
   renderSeekMarkers();
@@ -1183,12 +1273,16 @@ function updateTime() {
   pollSmartSpeed();
   const icon = playbackPaused() ? '▶' : '⏸';
   if ($('play').textContent !== icon) $('play').textContent = icon;
-  $('play').setAttribute('aria-pressed',!playbackPaused());
-  $('position').value = clock(playbackTime());
-  $('duration').value = clock(playbackLength());
-  $('seek').max = Number.isFinite(playbackLength()) ? playbackLength() : 1;
-  $('seek').value = playbackTime();
-  $('seek').style.setProperty('--fill',(100*limit(playbackTime()/Number($('seek').max),0,1))+'%');
+  const pressed = String(!playbackPaused());
+  if ($('play').getAttribute('aria-pressed') !== pressed) $('play').setAttribute('aria-pressed',pressed);
+  const position = clock(playbackTime()), duration = clock(playbackLength());
+  if ($('position').value !== position) $('position').value = position;
+  if ($('duration').value !== duration) $('duration').value = duration;
+  const maximum = String(Number.isFinite(playbackLength()) ? playbackLength() : 1);
+  if ($('seek').max !== maximum) $('seek').max = maximum;
+  if (Number($('seek').value) !== playbackTime()) $('seek').value = playbackTime();
+  const fill = (100*limit(playbackTime()/Number($('seek').max),0,1))+'%';
+  if ($('seek').style.getPropertyValue('--fill') !== fill) $('seek').style.setProperty('--fill',fill);
   if (segment.length === 2 && playbackTime() >= segment[1]) seek(segment[0]);
   if (replayRate && playbackTime() >= replayRate.end) { replayRate = undefined; setSourceRate(); }
   showCaption();
@@ -1286,12 +1380,9 @@ function pollTimers() {
   const countdown = clock(session ? (session.end-now)/1000 : limit(value('sessionMinutes'),.1,720)*60);
   if ($('sessionStatus').value !== countdown) $('sessionStatus').value = countdown;
 }
-async function openUrl() {
-  const input = textInput('url');
-  input.required = true;
-  if (!await modal(tr('URLを開く','Open URL'),labelled('HTTPS URL',input))) return;
+function playUrl(value) {
   try {
-    const url = new URL(input.value);
+    const url = new URL(value.trim());
     if (url.protocol !== 'https:' || url.username || url.password) throw Error();
     const isYouTube = ['www.youtube.com','youtube.com','m.youtube.com','youtu.be','www.youtube-nocookie.com'].includes(url.hostname);
     const youtube = isYouTube ? (url.searchParams.get('v') || url.pathname.split('/').at(-1)) : null;
@@ -1300,7 +1391,15 @@ async function openUrl() {
       : {id:'url-'+crypto.randomUUID(),name:decodeURIComponent(url.pathname.split('/').at(-1)) || url.hostname,url:url.href};
     state.external = {...state.external,[item.id]:item};
     enqueue([item],true);
-  } catch { status(tr('有効なHTTPSメディアURLを入力してください。','Enter a valid HTTPS media URL.')); }
+    return true;
+  } catch { return false; }
+}
+async function openUrl() {
+  const input = textInput('url');
+  input.required = true;
+  input.placeholder = 'https://…';
+  if (!await modal(tr('URLを開く','Open URL'),labelled(tr('YouTubeまたはHTTPSメディアのURL','YouTube or HTTPS media URL'),input))) return;
+  if (!playUrl(input.value)) status(tr('有効なHTTPSメディアURLを入力してください。','Enter a valid HTTPS media URL.'));
 }
 function qrImage(text) {
   const qr = qrcode(0,'M');
@@ -1374,7 +1473,7 @@ async function sharing() {
     return [item.id,check];
   }));
   const subtitleChecks = new Map();
-  const shareRows = files.map(item => {
+  const shareRows = new Map(files.map(item => {
     const line = document.createElement('div');
     line.className = 'row';
     line.append(labelled(item.name,checks.get(item.id)));
@@ -1384,8 +1483,8 @@ async function sharing() {
       subtitleChecks.set(item.id,check);
       line.append(labelled(tr('字幕も共有','Share subtitles'),check));
     }
-    return line;
-  });
+    return [item.id,line];
+  }));
   const picker = document.createElement('select');
   const folders = new Map(files.filter(item => item.folderId).map(item => [item.folderId,item.folder]));
   const folderOptions = element('optgroup');
@@ -1394,15 +1493,38 @@ async function sharing() {
   const lists = element('optgroup');
   lists.label = tr('プレイリスト','Playlists');
   state.lists.forEach((list,index) => lists.append(option(list.name,String(index))));
-  picker.replaceChildren(option(tr('項目を選択','Select items'),''),option(tr('キュー','Queue'),'queue'),
+  picker.replaceChildren(option(tr('現在の再生キュー','Current queue'),'queue'),
     option(tr('ライブラリ全体','Entire library'),'library'),folderOptions,lists);
-  picker.onchange = () => {
-    if (!picker.value) return;
+  const selectionHint = element('p',null,'share-selection-hint');
+  selectionHint.setAttribute('role','status');
+  const shareList = element('div',null,'share-list');
+  shareList.append(...shareRows.values());
+  const visibleIds = () => {
     const choice = picker.value;
-    const ids = choice === 'queue' ? state.queue : choice === 'library' ? files.map(item => item.id) :
-      choice.startsWith('folder:') ? files.filter(item => item.folderId === choice.slice(7)).map(item => item.id) : state.lists[Number(choice)].ids;
-    for (const [id,check] of checks) check.checked = ids.includes(id);
+    return new Set(choice === 'queue' ? state.queue : choice === 'library' ? files.map(item => item.id) :
+      choice.startsWith('folder:') ? files.filter(item => item.folderId === choice.slice(7)).map(item => item.id) : state.lists[Number(choice)]?.ids || []);
   };
+  const updateShareView = () => {
+    const ids = visibleIds();
+    for (const [id,line] of shareRows) line.hidden = !ids.has(id);
+    const outside = [...checks].filter(([id,check]) => check.checked && !ids.has(id)).length;
+    const count = [...checks].filter(([,check]) => check.checked).length;
+    selectionHint.textContent = outside ?
+      tr('共有予定: {count}件。この一覧の外にも{outside}件が選択されています。「ライブラリ全体」で確認できます。','Selected for sharing: {count}. {outside} selected items are outside this view; select Entire library to review them.',{count,outside}) :
+      tr('共有予定: {count}件。チェックした項目だけが共有されます。','Selected for sharing: {count}. Only checked items will be shared.',{count});
+  };
+  picker.onchange = updateShareView;
+  for (const check of checks.values()) check.onchange = updateShareView;
+  const selectShown = button(tr('表示中の項目だけを共有','Share only items shown'),() => {
+    const ids = visibleIds();
+    for (const [id,check] of checks) check.checked = ids.has(id);
+    updateShareView();
+  });
+  const clearSelection = button(tr('選択をすべて解除','Clear all selections'),() => {
+    for (const check of checks.values()) check.checked = false;
+    updateShareView();
+  });
+  updateShareView();
   const connection = document.createElement('div');
   connection.className = 'lan-card';
   connection.hidden = !activeLan;
@@ -1454,11 +1576,9 @@ async function sharing() {
     connection.append(qrImage(activeLan.url),body);
     updateDevices(true);
   }
-  const shareList = element('div',null,'share-list');
-  shareList.append(...shareRows);
   const deviceTimer = activeLan ? setInterval(() => updateDevices(),1000) : null;
   const accepted = await modal(tr('ブラウザ・LAN共有','Browser and LAN sharing'),labelled(tr('ネットワーク','Network'),network),
-      connection,devices,labelled(tr('共有リスト','Share list'),picker),shareList);
+      connection,devices,labelled(tr('表示する項目','Show items'),picker),selectionHint,selectShown,clearSelection,shareList);
   if (deviceTimer) clearInterval(deviceTimer);
   clearTimeout(urlCopyTimer);
   if (!accepted) return;
@@ -1529,7 +1649,7 @@ function exportCues(asLrc) {
 }
 function wire() {
   trackAnchor = $('cc');
-  const popovers = [[$('lanPopover'),$('lanButton'),'end'],[$('trackTools'),$('cc'),'end']];
+  const popovers = [[$('lanPopover'),$('lanButton'),'end'],[$('trackTools'),$('cc'),'end'],[$('sleepPopover'),$('sleepButton'),'end']];
   for (const [panel,anchor,align] of popovers) {
     panel.addEventListener('beforetoggle',event => {
       if (event.newState === 'open') panel.style.visibility = 'hidden';
@@ -1631,7 +1751,7 @@ function wire() {
       const entries = await api.openFolder();
       if (!entries.length) return;
       enqueue(entries,false);
-    },url:openUrl,play:toggle,stop,clearCurrent,previous:() => jump(-1),next:() => jump(1),retry:() => select(state.index),
+    },url:openUrl,stageUrl:openUrl,play:toggle,stop,clearCurrent,previous:() => jump(-1),next:() => jump(1),retry:() => select(state.index),
     convertDesktop:() => select(state.index,{converted:true,position:playbackTime()}),
     external:() => api.youtube(current.youtube),browser:() => { $('lanPopover').hidePopover(); return api.browser(); },sharing,
     fullscreen,stageFullscreen:fullscreen,theaterExit:fullscreen,
@@ -1709,6 +1829,14 @@ function wire() {
     try { await action(); }
     catch (error) { status(error.message); }
   };
+  const submitStageUrl = () => {
+    const input = $('stageUrlInput'), error = $('stageUrlError');
+    if (playUrl(input.value)) { input.value = ''; error.textContent = ''; }
+    else { error.textContent = tr('入力したURLを確認してください。HTTPSの動画・音声URLまたはYouTubeの動画URLを利用できます。','Check the URL. Use an HTTPS video or audio URL, or a YouTube video URL.'); input.focus(); }
+  };
+  $('stageUrlPlay').onclick = submitStageUrl;
+  $('stageUrlInput').addEventListener('input',() => { $('stageUrlError').textContent = ''; });
+  $('stageUrlInput').addEventListener('keydown',event => { if (event.key === 'Enter') { event.preventDefault(); submitStageUrl(); } });
   api.onMenu(id => {
     if (id === 'manual') { api.openManual().catch(error => status(error.message)); return; }
     if ($('modal').open) return;
@@ -1735,6 +1863,11 @@ function wire() {
     if (tab) { state.tab = tab; renderMode(); save(); }
   };
   $('queueView').onchange = () => { state.queueView = value('queueView'); renderMode(); save(); };
+  for (const control of document.querySelectorAll('[data-media-view]')) control.onclick = () => {
+    state.queueView = control.dataset.mediaView; renderMode(); save();
+  };
+  $('browseLibrary').onclick = () => { state.tab = 'queue'; state.queueView = 'library'; state.drawerOpen = true; renderMode(); save(); };
+  $('libraryAddFiles').onclick = () => open().catch(error => status(error.message));
   $('themeToggle').onclick = () => { state.theme = nextTheme(); renderTheme(); save(true); };
   $('quickLanguage').onchange = () => { state.language = value('quickLanguage'); language(); save(); };
   $('mixMusic').oninput = () => { write('volume',value('mixMusic')); syncMixer(); updateAudio(); save(); };
@@ -1867,6 +2000,13 @@ function wire() {
     write('note',''); renderLists(); save();
   };
   $('quickBookmark').onclick = addBookmark;
+  $('footerBookmark').onclick = addBookmark;
+  $('footerRepeat').onclick = () => {
+    const choices = ['off','one','all'];
+    write('repeat',choices[(choices.indexOf(value('repeat'))+1)%choices.length]);
+    $('repeat').dispatchEvent(new Event('change',{bubbles:true}));
+    updateTime(); save();
+  };
   wireStudio();
   document.addEventListener('dragover',event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); });
   document.addEventListener('drop',async event => {

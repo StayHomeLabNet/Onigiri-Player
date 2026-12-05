@@ -3,6 +3,21 @@
 [日本語](MANUAL.ja.md) · [简体中文](MANUAL.zh-CN.md) · [繁體中文](MANUAL.zh-TW.md) · [한국어](MANUAL.ko.md) · [Español](MANUAL.es.md) · [Français](MANUAL.fr.md) · [Deutsch](MANUAL.de.md)
 
 ## 1. Playback Modes
+
+### Media tools, AI, and YouTube setup
+
+Settings → Media tools shows each tool's purpose, check result, and file location. Discovery checks PATH, macOS Homebrew, and known locations in the home and Downloads folders. Choose files manually if needed, then select OK to save. Arbitrary installation folders may not be discovered.
+
+“Launch verified” means the executable's help or version command succeeded. “File found” means the model file exists; neither is a complete transcription test.
+
+For AI, choose a connection method, provider, model, and authentication. “Connect and use” saves an entered API key and sends a short test. A successful test shows green “Connection verified”; failures show a reason and an HTTP status when available. HTTP 401/403 indicate authentication or permission issues, 402/429 billing or quota issues, and 400/404 model or request issues. Provider quotas and charges apply to tests.
+
+For a standard Google Cloud project, install Google Cloud CLI and run `gcloud auth application-default login` in a terminal. Enable the Vertex AI API and billing and ensure the project has access to the model. In Settings → AI connection, select Google Cloud (ADC), choose Gemini or Claude, enter your project ID and a supported location, then test the connection. The app obtains short-lived access tokens through the CLI. Restart the app after installing the CLI if it is not found. Express mode uses a separate API key.
+
+YouTube search uses a YouTube Data API key. “Saved” confirms storage only. Google connection and OAuth client settings are optional for creating private playlists.
+
+Playing a YouTube URL directly needs none of these settings. Searching YouTube inside the app needs only the API key. To create a private playlist in your YouTube account, import a Google Cloud Desktop app OAuth client JSON file and then connect your Google account. If you search inside the app and then create a playlist, both the search API key and the two connection steps are needed.
+
 Switch between four modes from the top bar:
 - **Video**: Local/URL/YouTube playback, dual subtitles, Picture-in-Picture (`P`), PNG screenshot (`S`), and video adjustments (mirror, 90° rotate, brightness, contrast).
 - **Music**: Cover art, synced lyrics, real-time spectrum visualizer, 1× gapless playback, and library grouping.

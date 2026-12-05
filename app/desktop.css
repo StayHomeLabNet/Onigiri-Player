@@ -117,7 +117,7 @@
   border:1px solid var(--line); border-radius:6px; background:var(--ink); color:var(--bg); box-shadow:var(--shadow);
   font-size:.78rem; line-height:1.35; pointer-events:none; overflow-wrap:anywhere
 }
-.desktop-player .item-controls {display:flex; flex:none; gap:.25rem}
+.desktop-player .item-controls {display:flex; flex:none; flex-direction:column; gap:.25rem}
 .desktop-player .item-controls .draft-control {width:30px; min-width:30px; min-height:30px; padding:0; line-height:1; font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
 .desktop-player .item-meta {display:flex; flex-wrap:wrap; gap:.25rem .35rem; margin-top:.3rem}
 .desktop-player .meta-chip {padding:.08rem .34rem; border:1px solid var(--line); border-radius:4px; color:var(--muted); font-size:.76rem; line-height:1.35}
@@ -149,6 +149,13 @@
 .stage-chip {display:inline-flex; align-items:center; gap:.46rem; padding:.24rem .62rem; border:1px solid var(--line); border-radius:8px; background:var(--raised); color:var(--ink); font-size:.86rem}
 .stage-chip>span:first-child {width:7px; height:7px; border-radius:50%; background:var(--accent)}
 .desktop-player #stageOpen {margin-top:.78rem}
+.stage-url-entry {display:grid; gap:.4rem; width:min(460px,90%); margin:.85rem auto 0; text-align:left; font-size:.82rem; color:var(--muted)}
+.stage-url-controls {display:flex; gap:.45rem; align-items:stretch}
+.stage-url-controls input {flex:1; min-width:0; width:100%}
+.stage-url-controls button {white-space:nowrap}
+#stageUrlError {color:#d76a6a; overflow-wrap:anywhere}
+#stageUrlError:empty {display:none}
+@media (max-width:660px) {.stage-url-controls {flex-wrap:wrap}.stage-url-controls input {flex-basis:100%}}
 .desktop-player .stage-tools {position:absolute; z-index:2; top:.62rem; right:.62rem; display:flex; gap:.35rem}
 .desktop-player .stage-tool {position:absolute; z-index:2; top:.62rem; right:.62rem; color:var(--ink); font-size:1.2rem; background:var(--raised); border:1px solid var(--line)}
 .desktop-player .stage-tools button {color:var(--ink); font-size:1.08rem; background:var(--raised); border:1px solid var(--line)}
@@ -180,9 +187,17 @@
 .drawer-scroll {overflow:auto; min-height:0; padding:0 .75rem .85rem; scrollbar-width:thin}
 .drawer-page h2 {font-size:1rem}
 .queue-heading,.queue-actions {display:flex; align-items:center; justify-content:space-between; gap:.42rem; flex-wrap:wrap}
-.queue-heading {margin-bottom:.68rem}
-.queue-heading select {flex:1; max-width:73%}
+.queue-heading {margin:0 .15rem .68rem; padding:.15rem .08rem 0}
+.queue-heading select {flex:1; min-width:0; max-width:73%; margin:.1rem 0; outline-offset:4px}
 .queue-heading output {color:var(--muted); font-variant-numeric:tabular-nums}
+.media-navigation {display:grid; grid-template-columns:1fr 1fr; gap:.4rem; margin:.25rem 0 .65rem}
+.media-navigation button {min-width:0; white-space:normal}
+.media-navigation button[aria-pressed=true] {background:var(--soft); border-color:var(--accent); font-weight:700}
+.media-view-help {color:var(--muted); font-size:.82rem; line-height:1.5; margin-bottom:.65rem}
+#libraryPage .items li,#listItems li {flex-wrap:wrap; gap:.35rem; padding:.65rem 0}
+#libraryPage .items .item-name,#listItems .item-name {flex:1 0 100%; font-weight:650}
+.selection-busy {display:inline-flex; align-items:center; gap:.42rem; color:var(--muted); font-size:.88rem; white-space:nowrap}
+.selection-busy.busy-status::before {width:.72rem; height:.72rem}
 .queue-actions label {display:flex; align-items:center; gap:.28rem}
 .drawer-page form label:not(.compact) {display:block}
 .drawer-page form,.studio-notes .row {margin:.55rem 0}
@@ -240,6 +255,17 @@
 .tone-picker {display:flex; align-items:center; justify-content:center; gap:.65rem; flex-wrap:wrap; color:var(--muted)}
 .tone-picker select {min-width:8rem; color:var(--ink)}
 .ai-guide {margin:.55rem 0 .8rem; padding:.5rem .7rem; border:1px solid var(--line); border-radius:10px; background:var(--surface)}
+.ai-context {display:grid; gap:.25rem; padding:.65rem .75rem; margin:.45rem 0; border:1px solid var(--line); border-radius:10px; background:var(--surface); font-size:.82rem; overflow-wrap:anywhere}
+.ai-context span,.ai-task-hint {color:var(--muted); font-size:.8rem; line-height:1.45}
+.ai-task-nav {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.3rem; margin:.55rem 0}
+.ai-task-nav button {padding:.42rem .25rem; font-size:.78rem; white-space:normal; overflow-wrap:anywhere}
+.ai-task-nav button[aria-pressed="true"] {border-color:var(--accent); background:var(--soft); color:var(--accent); font-weight:700}
+.ai-task-hint {margin:.45rem 0 .7rem}
+.ai-result-panel {display:grid; gap:.55rem; margin:.7rem 0; padding:.75rem; border:1px solid var(--line); border-radius:10px; background:var(--surface)}
+.ai-result-panel .section-heading {color:var(--muted); font-size:.8rem}
+.ai-result-panel .section-heading strong {color:var(--ink); font-size:.92rem}
+.ai-result-panel pre {max-height:18rem; margin:0; padding:.7rem; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--ink); background:var(--panel); border:1px solid var(--line); border-radius:8px; font:inherit; font-size:.84rem; line-height:1.5; user-select:text}
+.ai-result-panel button {font-size:.82rem}
 .ai-guide summary {cursor:pointer; font-size:.86rem; font-weight:650; color:var(--ink); list-style-position:inside}
 .ai-guide[open] summary {margin-bottom:.55rem}
 .ai-guide-steps {display:grid; gap:.45rem}
@@ -275,6 +301,16 @@
 .source-chip {flex:none; background:var(--soft); color:var(--accent); border-radius:4px; padding:0 .28rem}
 .transport-center {display:grid; gap:.12rem; min-width:0}
 .transport-buttons {justify-content:center; gap:.32rem}
+.transport-buttons {flex-wrap:wrap}
+.desktop-player:not(.advanced-controls) .advanced-transport,.desktop-player.mini .advanced-transport {display:none}
+.transport-buttons .advanced-transport {font-size:.76rem}
+.transport-icon-action {display:inline-flex; align-items:center; justify-content:center; gap:.3rem; min-width:38px; min-height:34px; padding:.35rem .5rem}
+.transport-action-icon {font-size:1.15rem; line-height:1; font-weight:700}
+.transport-action-label {position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0}
+#footerSleepStatus {color:var(--accent); font-variant-numeric:tabular-nums}
+#sleepPopover:popover-open {padding:.85rem; max-width:calc(100vw - 1rem)}
+#sleepPopover .timer-strip {display:grid; gap:.7rem}
+#sleepPopover input[type=number] {width:5rem}
 .desktop-player .desktop-transport #play {
   background:var(--ink); color:var(--bg); font-size:1rem; width:36px; height:36px; min-width:36px; min-height:36px;
   border:1px solid transparent; padding:0; border-radius:50%
@@ -375,9 +411,51 @@ dialog.settings-modal #dialogFields .settings-field>.row input {min-width:0; fle
 .media-tool-help p {margin:.2rem 0 .45rem}
 .media-tool-help ol {margin:.2rem 0 .45rem; padding-left:1.35rem}
 .media-tool-help li+li {margin-top:.25rem}
+.media-tool-help select {width:100%; margin:.2rem 0 .5rem}
+.setup-command {white-space:pre-wrap; overflow-wrap:anywhere; padding:.6rem; background:var(--surface); border:1px solid var(--line); border-radius:8px; user-select:text}
+.setup-guide {padding:.7rem .8rem; border:1px solid var(--line); border-radius:10px; background:var(--panel); color:var(--muted); font-size:.84rem}
+.setup-guide p {margin:.1rem 0 .4rem}
+.setup-guide ol {margin:.1rem 0; padding-left:1.35rem}
+.setup-overview {display:grid; gap:0; padding:.2rem .8rem; border:1px solid var(--line); border-radius:10px; background:var(--surface)}
+.setup-overview-row {display:flex; justify-content:space-between; align-items:center; gap:.8rem; padding:.65rem 0; font-size:.86rem}
+.setup-overview-row+.setup-overview-row {border-top:1px solid var(--line)}
+.setup-status-label {display:grid; gap:.16rem; min-width:0}
+.setup-status-label span {font-size:.78rem; color:var(--muted)}
+.youtube-purpose-card {display:grid; gap:.65rem; padding:.9rem; border:1px solid var(--line); border-radius:11px; background:var(--panel)}
+.youtube-purpose-card h3,.youtube-purpose-card p {margin:0}
+.youtube-purpose-card p,.youtube-purpose-card ol {font-size:.84rem; line-height:1.5; color:var(--muted)}
+.youtube-purpose-card label {display:grid; gap:.35rem; font-size:.84rem}
+.youtube-purpose-card label input {width:100%; min-width:0}
+.data-management-card {display:grid; gap:.55rem; padding:.9rem; border:1px solid var(--line); border-radius:11px; background:var(--panel)}
+.data-management-card h3,.data-management-card p {margin:0}
+.data-management-card p {font-size:.84rem; line-height:1.5; color:var(--muted)}
+.setup-state {text-align:right; font-weight:650; font-size:.78rem; flex-shrink:0}
+.setup-title {margin:.4rem 0 .1rem; font-size:1.05rem}
+.setup-intro {margin:0 0 .35rem; color:var(--muted); font-size:.86rem; line-height:1.5}
+dialog.settings-modal #dialogFields details> :not(summary) {margin-bottom:.65rem}
+.setup-state.ready {color:#48b889}
+.setup-state.path,.setup-state.file {color:#48b889}
+.setup-state.pending {color:var(--muted)}
+.setup-state.error,.setup-state.missing {color:#d59a65}
 .settings-card {padding:.8rem .9rem; border:1px solid var(--line); border-radius:11px; background:var(--surface); display:grid; gap:.55rem}
 dialog.settings-modal #dialogFields details {border:0; padding:0}
 dialog.settings-modal #dialogFields details summary {display:none}
+dialog.settings-modal #dialogFields details.setup-details {border:1px solid var(--line); padding:.65rem; border-radius:10px}
+dialog.settings-modal #dialogFields details.setup-details>summary {display:list-item; cursor:pointer; font-size:.85rem; color:var(--muted)}
+.setup-state.error {color:#d65050}
+.setup-status-label span {overflow-wrap:anywhere; line-height:1.5}
+.setup-state::before {content:'●'; margin-right:.35rem}
+.setup-details .setup-overview {margin-top:.6rem}
+.share-selection-hint {color:var(--muted); font-size:.86rem; line-height:1.45; margin:.5rem 0}
+dialog.settings-modal {width:min(95vw,980px); max-width:980px}
+.settings-shell {height:min(70vh,680px)}
+.key-feedback,[role=status] {overflow-wrap:anywhere}
+.settings-pane button,.settings-body button {white-space:normal}
+.media-setup-card {padding:.35rem 0 .65rem}
+.media-setup-card+.media-setup-card {border-top:1px solid var(--line)}
+.media-setup-card label {display:grid; gap:.35rem; font-size:.8rem; color:var(--muted)}
+.media-setup-card label>.row {display:flex; flex-wrap:wrap}
+.media-setup-card input {flex:1; min-width:140px; width:100%}
 dialog.settings-modal #dialogForm>.row {margin:0; padding:.85rem 1.25rem; border-top:1px solid var(--line); justify-content:space-between; align-items:center; gap:.75rem}
 .settings-hint {color:var(--muted); font-size:.82rem; margin-right:auto}
 @media (max-width:660px) {

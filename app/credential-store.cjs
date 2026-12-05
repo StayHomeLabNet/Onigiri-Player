@@ -34,11 +34,13 @@ function createCredentialStore(file, safeStorage, platform = process.platform) {
       await source.close().catch(() => {});
     }
   }
-  function write(patch) {
+  function write(patch, skipUnchanged = false) {
     writes = writes.catch(() => {}).then(async () => {
       const temp = file+'.'+randomUUID()+'.tmp';
       try {
-        const saved = {...await read(),...patch};
+        const previous = await read();
+        if (skipUnchanged && Object.keys(patch).every(key => !Object.hasOwn(previous,key))) return;
+        const saved = {...previous,...patch};
         await requireEncryption();
         const encrypted = await safeStorage.encryptStringAsync(JSON.stringify(saved));
         await fs.writeFile(temp,encrypted,{mode:0o600,flag:'wx'});
@@ -50,7 +52,10 @@ function createCredentialStore(file, safeStorage, platform = process.platform) {
     });
     return writes;
   }
-  return {read,write};
+  function clearKeys(keys) {
+    return write(Object.fromEntries(keys.map(key => [key,undefined])),true);
+  }
+  return {read,write,clearKeys};
 }
 
 module.exports = {createCredentialStore};

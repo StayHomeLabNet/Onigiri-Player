@@ -126,7 +126,8 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
     const tone = createSoundProcessor(context);
     const fade = context.createGain(), volume = context.createGain(), mix = context.createGain();
     const analyser = context.createAnalyser(), signalAnalyser = context.createAnalyser();
-    analyser.fftSize = 64; analyser.smoothingTimeConstant = .78;
+    analyser.fftSize = 256; analyser.smoothingTimeConstant = .78;
+    analyser.minDecibels = -90; analyser.maxDecibels = -10;
     signalAnalyser.fftSize = 256;
     const offset = context.createDelay(3), limiter = context.createDynamicsCompressor();
     const directIn = context.createGain(), dspOut = context.createGain();

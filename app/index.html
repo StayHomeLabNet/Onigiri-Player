@@ -77,9 +77,15 @@
         <h1 id="stageTitle" data-en="Ready to play">再生するメディアを選択</h1>
         <p id="stageHint" data-en="Drop audio or video here">動画や音楽をここにドロップ</p>
         <button id="stageOpen" class="indigo-button" data-en="Open files">ファイルを開く</button>
+        <div id="stageUrlEntry" class="stage-url-entry">
+          <label for="stageUrlInput" data-en="YouTube or HTTPS media URL">YouTubeまたはHTTPSメディアのURL</label>
+          <div class="stage-url-controls"><input id="stageUrlInput" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://…"><button id="stageUrlPlay" type="button" data-en="Play URL">URLを再生</button></div>
+          <span id="stageUrlError" role="status"></span>
+        </div>
       </div>
       <div id="caption" aria-live="off"></div>
       <div class="stage-tools">
+        <button id="stageUrl" class="icon-button" type="button" aria-label="URLを開く" data-en-aria="Open URL" title="URLを開く" data-en-title="Open URL"><span aria-hidden="true">🔗</span></button>
         <button id="stageVideo" class="icon-button" type="button" popovertarget="videoTools" aria-label="映像補正" data-en-aria="Video adjustments" title="映像補正" data-en-title="Video adjustments" hidden><span aria-hidden="true">☀</span></button>
         <div id="videoTools" class="chrome-popover track-popover video-popover" popover>
           <label><input id="videoMirror" type="checkbox"> <span data-en="Mirror (flip)">左右反転（ミラー）</span></label>
@@ -95,11 +101,9 @@
 
     <section id="music" class="music-view" hidden>
       <div class="music-library desktop-card">
-        <div class="section-heading"><h2 data-en="Library">ライブラリ</h2>
-          <select id="group" aria-label="ライブラリを分類" data-en-aria="Group library"><option value="name" data-en="Tracks">曲</option><option value="artist" data-en="Artists">アーティスト</option><option value="album" data-en="Albums">アルバム</option></select>
-        </div>
-        <input id="libraryFilter" type="search" class="list-filter" placeholder="ライブラリを絞り込み…" data-en-placeholder="Filter library…" aria-label="ライブラリを絞り込み" data-en-aria="Filter library">
-        <ul id="library" class="items"></ul>
+        <h2 data-en="Library">ライブラリ</h2>
+        <p data-en="Browse your media and playlists in the media panel.">曲とプレイリストは右側のメディア一覧から選べます。</p>
+        <button id="browseLibrary" type="button" data-en="Browse library">ライブラリを開く</button>
       </div>
       <div class="music-current desktop-card">
         <div class="music-tools">
@@ -139,11 +143,11 @@
           <label class="mixer-channel"><span aria-hidden="true">◈</span><input id="toneVolume" type="range" min="0" max="1" step=".01" value="0"><strong id="toneName">528 Hz</strong><output id="toneVolumeLevel">0%</output></label>
         </div>
         <label class="tone-picker"><span data-en="Tone frequency">トーンの周波数</span><select id="toneFrequency"><option value="174">174 Hz</option><option value="285">285 Hz</option><option value="396">396 Hz</option><option value="417">417 Hz</option><option value="432">432 Hz</option><option value="528" selected>528 Hz</option><option value="639">639 Hz</option><option value="741">741 Hz</option><option value="777">777 Hz</option><option value="852">852 Hz</option><option value="888">888 Hz</option><option value="963">963 Hz</option></select></label>
-        <div class="timer-strip">
+        <div id="sleepHome"><div id="sleepControls" class="timer-strip">
           <label><span data-en="Sleep timer (min)">スリープタイマー (分)</span> <input id="sleepMinutes" type="number" min=".1" max="720" step=".1" value="30"></label>
           <label><input id="finishTrack" type="checkbox"> <span data-en="Finish track">曲の終了まで待つ</span></label>
           <button id="sleepStart" class="indigo-button" data-en="Start / cancel">開始・解除</button><output id="sleepStatus"></output>
-        </div>
+        </div></div>
       </div>
     </section>
 
@@ -174,16 +178,29 @@
   </main>
   <aside id="sidebar" class="desktop-drawer" aria-label="ライブラリとツール" data-en-aria="Library and tools">
     <div class="segmented drawer-tabs" id="tabs">
-      <button data-tab="queue" data-en="Queue">キュー</button>
+      <button data-tab="queue" data-en="Media">メディア</button>
       <button data-tab="ai" data-en="AI and search">AI・検索</button>
       <button data-tab="audio" data-en="Sound and tuning">音響・調律</button>
     </div>
     <div class="drawer-scroll">
       <section id="queue" class="drawer-page">
         <div class="queue-heading">
-          <select id="queueView" data-en-aria="Library" aria-label="ライブラリ"><option value="queue" data-en="Current queue">現在の再生キュー</option><option value="lists" data-en="Playlists">プレイリスト</option><option value="history" data-en="History">履歴</option></select>
+          <select id="queueView" hidden data-en-aria="Library" aria-label="ライブラリ"><option value="queue" data-en="Current queue">現在の再生キュー</option><option value="lists" data-en="Playlists">プレイリスト</option><option value="history" data-en="History">履歴</option><option value="library" data-en="Library">ライブラリ</option></select>
           <output id="queueCount"></output>
         </div>
+        <nav class="media-navigation" aria-label="メディア一覧" data-en-aria="Media">
+          <button type="button" data-media-view="library" data-en="Library">ライブラリ</button>
+          <button type="button" data-media-view="queue" data-en="Current queue">再生キュー</button>
+          <button type="button" data-media-view="lists" data-en="Playlists">プレイリスト</button>
+          <button type="button" data-media-view="history" data-en="History">履歴</button>
+        </nav>
+        <p id="mediaViewHelp" class="media-view-help"></p>
+        <section id="libraryPage" hidden>
+          <select id="group" aria-label="ライブラリを分類" data-en-aria="Group library"><option value="name" data-en="Tracks">曲</option><option value="artist" data-en="Artists">アーティスト</option><option value="album" data-en="Albums">アルバム</option></select>
+          <button id="libraryAddFiles" type="button" data-en="Open files">ファイルを追加</button>
+          <input id="libraryFilter" type="search" class="list-filter" placeholder="ライブラリを絞り込み…" data-en-placeholder="Filter library…" aria-label="ライブラリを絞り込み" data-en-aria="Filter library">
+          <ul id="library" class="items"></ul>
+        </section>
         <div id="queuePage">
           <div class="queue-actions">
             <button id="shuffleQueue" data-en="Shuffle">シャッフル</button>
@@ -198,6 +215,12 @@
       </section>
       <section id="ai" class="drawer-page" hidden>
         <div class="queue-heading"><h2 data-en="AI and search">AI・検索</h2><button id="aiConnection" type="button" data-en="AI connection">AI接続</button></div>
+        <div class="ai-context" role="status"><strong id="aiCurrentMedia"></strong><span id="aiSubtitleState"></span></div>
+        <nav class="ai-task-nav" aria-label="AI・検索の機能" data-en-aria="AI and search tasks">
+          <button type="button" data-ai-task="playlist" data-en="Find tracks">選曲</button>
+          <button type="button" data-ai-task="transcript" data-en="Transcript / Subtitles">字幕・文字起こし</button>
+          <button type="button" data-ai-task="scenes" data-en="Scenes and notes">場面検索・メモ</button>
+        </nav>
         <details class="ai-guide" aria-label="使い方" data-en-aria="How to use">
           <summary data-en="How to use AI & search">使い方を見る（AI・検索）</summary>
           <div class="ai-guide-steps">
@@ -206,14 +229,16 @@
             <div class="ai-guide-step"><b>3</b><div><p data-en="Scene search uses subtitles or a transcript of the current track.">場面検索には再生中の曲の字幕か文字起こしが必要です。</p><small data-en="Use Transcribe audio to generate subtitles for files without captions, edit lines or export as text/LRC, and add Timestamped notes while listening to jump back later or copy to Notes.">字幕がないファイルは「文字起こし」で字幕を作成でき、「字幕を編集」や「テキスト出力 / LRC出力」も行えます。再生中に「時刻付きメモ」を追加するとクリックでその場面へジャンプでき、「メモを書き出す / Notes用にコピー」で保存できます。</small></div></div>
           </div>
         </details>
-        <div id="ai-builder">
+        <button id="cancelSceneAI" type="button" hidden data-en="Stop AI">AIを中止</button>
+        <div id="ai-builder" data-ai-panel="playlist">
+    <p class="ai-task-hint" data-en="Search your library or YouTube and review the draft before playing. AI is optional.">ライブラリやYouTubeから曲を探し、候補を確認して再生します。AIは任意です。</p>
     <form id="selectTracks" class="tool-form">
       <label><strong data-en="Playlist builder">プレイリストを作る</strong><textarea id="request" rows="2" required data-en-placeholder="e.g. Quiet music within 25 minutes" placeholder="例：静かな曲を25分以内で"></textarea></label>
       <div class="row">
         <label class="compact"><span data-en="Source">選曲元</span><select id="playlistSource"><option value="local" data-en="Local library">ローカル</option><option value="youtube">YouTube</option></select></label>
         <label class="compact"><input type="checkbox" id="playlistAI"> <span data-en="Use AI to choose tracks">AIで選曲</span></label>
         <button class="primary" data-en="Find tracks">選曲</button>
-        <button id="cancelPlaylistAI" type="button" hidden data-en="Stop AI">AIを中止</button>
+        <button id="cancelPlaylistAI" type="button" hidden data-en="Stop AI">AIを中止</button><output id="selectionBusy" class="selection-busy" role="status"></output>
       </div>
       <div id="youtubeSetupHint" class="youtube-setup-hint" hidden>
         <span id="youtubeKeyStatus" role="status"></span>
@@ -226,15 +251,30 @@
     </section>
     <output id="selectionStatus"></output>        </div>
   <section id="notes" class="studio-notes">
-    <h2 data-en="Scenes and notes">シーン検索・メモ</h2>
-    <form id="sceneForm"><label><span data-en="Search subtitle text">字幕を検索</span><input id="scene" required></label><label class="compact"><input type="checkbox" id="sceneAI"> <span data-en="Use AI to search by meaning">AIで意味検索</span></label><button data-en="Find">検索</button> <button id="cancelSceneAI" type="button" hidden data-en="Stop AI">AIを中止</button><small id="sceneProvider" class="ai-provider-label" hidden></small></form>
-    <output id="sceneStatus" role="status"></output>
-    <form id="notesForm"><label><span data-en="Timestamped note">時刻付きメモ</span><input id="note" required></label><div class="row"><button data-en="Add">追加</button><button id="quickBookmark" type="button" data-en="Quick bookmark" title="ショートカット: B" data-en-title="Shortcut: B">しおり</button></div></form>
-    <div class="row"><button id="subtitleText" data-en="Export text">テキスト出力</button><button id="subtitleLrc" data-en="Export LRC">LRC出力</button></div>
-    <div class="row transcript-actions"><button id="transcribe" data-en="Transcribe audio">文字起こし</button><button id="cancelTranscript" hidden data-en="Cancel">中止</button><button id="editCue" data-en="Edit current line">字幕を編集</button><button id="summarizeTranscript" data-en="AI summary & chapters">AI要約・目次</button><button id="translateSubtitles" data-en="AI translate">AI翻訳</button><button id="exportNotes" data-en="Export notes">メモを書き出す</button><button id="copyNotes" data-en="Copy for Notes">Notes用にコピー</button></div>
+    <div data-ai-panel="transcript" hidden>
+    <h2 data-en="Transcript / Subtitles">字幕・文字起こし一覧</h2>
+    <p class="ai-task-hint" data-en="Transcription runs on local files only. YouTube videos do not provide a current playback time to Onigiri and cannot be transcribed locally. Existing subtitles can also be used for search, summary, and translation.">文字起こしはローカルファイルのみ対応しています。YouTube動画は現在時刻を取得できず、ローカル文字起こしの対象外です。既存の字幕は検索・要約・翻訳に利用できます。</p>
+    <div class="row transcript-actions"><button id="transcribe" data-en="Transcribe audio">文字起こし</button><button id="cancelTranscript" hidden data-en="Cancel">中止</button><button id="editCue" data-en="Edit current line">字幕を編集</button><button id="summarizeTranscript" data-en="AI summary & chapters">AI要約・目次</button><button id="translateSubtitles" data-en="AI translate">AI翻訳</button></div>
+    <p class="ai-task-hint" data-en="Summary and translation require an AI connection. Summaries and chapters are added to timestamped notes.">要約と翻訳にはAI接続が必要です。要約と目次は時刻付きメモに追加されます。</p>
     <output id="transcriptStatus" role="status"></output>
+    <section id="aiResultPanel" class="ai-result-panel" hidden>
+      <div class="section-heading"><strong data-en="AI result">AI結果</strong><span data-en="Copy or save as Markdown">コピーまたはMarkdown保存</span></div>
+      <pre id="aiResultText" tabindex="0"></pre>
+      <div class="row"><button id="copyAIResult" data-en="Copy result">結果をコピー</button><button id="exportAIResult" data-en="Export Markdown">MDファイルとして出力</button></div>
+    </section>
     <details id="transcriptPanel" class="transcript-panel"><summary data-en="Transcript / Subtitles">字幕・文字起こし一覧</summary><ul id="transcriptLines" class="items"></ul></details>
-    <ul id="results" class="items"></ul><ul id="noteItems" class="items"></ul>
+    <div class="row"><button id="subtitleText" data-en="Export text">テキスト出力</button><button id="subtitleLrc" data-en="Export LRC">LRC出力</button></div>
+    </div>
+    <div data-ai-panel="scenes" hidden>
+    <h2 data-en="Scenes and notes">シーン検索・メモ</h2>
+    <p class="ai-task-hint" data-en="Search the selected subtitles or transcript. Click a result to jump to that moment.">選択中の字幕や文字起こしから探します。検索結果を押すとその場面へ移動します。</p>
+    <form id="sceneForm"><label><span data-en="Search subtitle text">字幕を検索</span><input id="scene" required></label><label class="compact"><input type="checkbox" id="sceneAI"> <span data-en="Use AI to search by meaning">AIで意味検索</span></label><button data-en="Find">検索</button><small id="sceneProvider" class="ai-provider-label" hidden></small></form>
+    <output id="sceneStatus" role="status"></output>
+    <ul id="results" class="items"></ul>
+    <form id="notesForm"><label><span data-en="Timestamped note">時刻付きメモ</span><input id="note" required></label><div class="row"><button data-en="Add">追加</button><button id="quickBookmark" type="button" data-en="Quick bookmark" title="ショートカット: B" data-en-title="Shortcut: B">しおり</button></div></form>
+    <ul id="noteItems" class="items"></ul>
+    <div class="row"><button id="exportNotes" data-en="Export notes">メモを書き出す</button><button id="copyNotes" data-en="Copy for Notes">Notes用にコピー</button></div>
+    </div>
   </section>
       </section>
       <section id="audio" class="drawer-page" hidden>
@@ -286,6 +326,11 @@
       <button id="stop" class="icon-button stop-button" aria-label="停止" data-en-aria="Stop" title="停止" data-en-title="Stop">■</button>
       <button id="clearCurrent" class="icon-button" aria-label="再生中の曲をクリア" data-en-aria="Clear current track" title="再生中の曲をクリア" data-en-title="Clear current track" disabled>✕</button>
       <button id="abShortcut" class="icon-button extra-transport" aria-label="A–B" title="A–B">A–B</button>
+      <button id="footerRepeat" class="chrome-button advanced-transport transport-icon-action" type="button" aria-label="リピート・オフ" data-en-aria="Repeat · Off" title="リピート・オフ" data-en-title="Repeat · Off"><span class="transport-action-icon" aria-hidden="true">↻</span><span id="footerRepeatLabel" class="transport-action-label">リピート・オフ</span></button>
+      <button id="footerBookmark" class="chrome-button advanced-transport transport-icon-action" type="button" aria-label="時刻付きメモ" data-en-aria="Timestamped note" title="時刻付きメモ" data-en-title="Timestamped note"><span class="transport-action-icon" aria-hidden="true">✎</span><span class="transport-action-label" data-en="Timestamped note">時刻付きメモ</span></button>
+      <button id="sleepButton" class="chrome-button advanced-transport transport-icon-action" type="button" popovertarget="sleepPopover" aria-label="スリープタイマー" data-en-aria="Sleep timer" title="スリープタイマー" data-en-title="Sleep timer"><span class="transport-action-icon" aria-hidden="true">◷</span><span class="transport-action-label" data-en="Sleep timer">スリープタイマー</span></button>
+      <output id="footerSleepStatus" class="advanced-transport" role="status"></output>
+      <div id="sleepPopover" class="chrome-popover track-popover" popover></div>
     </div>
     <div class="seekline"><output id="position">0:00</output><div class="seek-track"><input aria-label="再生位置" data-en-aria="Seek" id="seek" class="progress-slider" type="range" min="0" max="1" step=".01" value="0"><div id="chapterMarks" aria-hidden="true"></div><div id="seekMarkers" aria-hidden="true"></div><div id="seekPreview" class="seek-preview" hidden></div></div><output id="duration">0:00</output></div>
   </div>

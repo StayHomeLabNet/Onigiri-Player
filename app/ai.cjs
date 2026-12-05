@@ -6,12 +6,18 @@ const path = require('node:path');
 
 const providers = Object.freeze({
   ollama: {label:'Ollama',kind:'local',docs:'https://docs.ollama.com/capabilities/structured-outputs'},
+  lmstudio: {label:'LM Studio',kind:'local',localEndpoint:'http://127.0.0.1:1234/v1',docs:'https://lmstudio.ai/docs/app/api/endpoints/openai'},
+  llamacpp: {label:'llama.cpp Server',kind:'local',localEndpoint:'http://127.0.0.1:8080/v1',docs:'https://github.com/ggml-org/llama.cpp/tree/master/tools/server'},
+  local_openai: {label:'OpenAI互換ローカルサーバー',kind:'local',localEndpoint:'http://127.0.0.1:1234/v1',docs:'https://lmstudio.ai/docs/app/api/endpoints/openai'},
   codex: {label:'ChatGPT · Codex CLI',kind:'cli',binary:'codex',docs:'https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan'},
   openai: {label:'OpenAI API',kind:'api',defaultModel:'gpt-6-luna',docs:'https://platform.openai.com/api-keys'},
   claude: {label:'Claude · Claude Code CLI',kind:'cli',binary:'claude',docs:'https://code.claude.com/docs/en/setup'},
   anthropic: {label:'Claude API',kind:'api',defaultModel:'claude-haiku-5-5',docs:'https://platform.claude.com/settings/keys'},
   antigravity: {label:'Google Antigravity CLI',kind:'cli',binary:'agy',docs:'https://antigravity.google/docs/cli/headless/'},
-  gemini: {label:'Gemini API',kind:'api',defaultModel:'gemini-3.1-flash-lite',docs:'https://aistudio.google.com/app/api-keys'}
+  gemini: {label:'Gemini API',kind:'api',defaultModel:'gemini-3.1-flash-lite',docs:'https://aistudio.google.com/app/api-keys'},
+  vertex: {label:'Google Agent Platform · Express',kind:'api',defaultModel:'gemini-2.5-flash',docs:'https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/express-mode/overview'},
+  vertex_gemini: {label:'Agent Platform · Gemini',kind:'cloud',defaultModel:'gemini-2.5-flash',docs:'https://cloud.google.com/vertex-ai/generative-ai/docs/start/quickstart'},
+  vertex_claude: {label:'Agent Platform · Claude',kind:'cloud',defaultModel:'claude-sonnet-4-5',docs:'https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models/use-claude'}
 });
 
 const object = properties => ({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
@@ -41,9 +47,10 @@ const tasks = {
 };
 
 class AIError extends Error {
-  constructor(code) {
+  constructor(code, httpStatus) {
     super(code);
     this.code = code;
+    this.httpStatus = httpStatus;
   }
 }
 const own = (obj,key) => Object.hasOwn(obj,key);
@@ -55,9 +62,13 @@ function providerSettings(config = {}, override) {
   const saved = config.ai || {};
   const provider = override?.provider ?? saved.provider ?? 'ollama';
   if (!own(providers,provider)) throw new AIError('provider');
-  const model = override?.model ?? saved.profiles?.[provider]?.model ?? (provider === 'ollama' ? config.ollama : '');
+  const profile = saved.profiles?.[provider] || {};
+  const model = override?.model ?? profile.model ?? (provider === 'ollama' ? config.ollama : '');
   const executable = override?.executable ?? saved.profiles?.[provider]?.executable;
-  return {provider,model:text(model,180).trim() || providers[provider].defaultModel || '',executable:text(executable,4096).trim()};
+  const endpoint = override?.endpoint ?? profile.endpoint ?? providers[provider].localEndpoint;
+  return {provider,model:text(model,180).trim() || providers[provider].defaultModel || '',executable:text(executable,4096).trim(),
+    ...(providers[provider].localEndpoint ? {endpoint:text(endpoint,2048).trim().replace(/\/+$/,'')} : {}),
+    ...(providers[provider].kind === 'cloud' ? {project:text(override?.project ?? profile.project,63).trim(),location:text(override?.location ?? profile.location,40).trim() || 'global'} : {})};
 }
 function credentialName(provider) {
   if (!own(providers,provider) || providers[provider].kind !== 'api') throw new AIError('provider');
@@ -82,8 +93,21 @@ async function discoverAI({configuration = () => ({}),readCredentials,fetcher = 
   catch { credentials = null; }
   const result = {};
   await Promise.all(Object.entries(providers).map(async ([id,provider]) => {
+    if (provider.kind === 'cloud') { result[id] = {state:'cloud'}; return; }
     if (provider.kind === 'api') {
       result[id] = {state:credentials === null ? 'storage' : credentials[credentialName(id)] ? 'ready' : 'key'};
+      return;
+    }
+    if (provider.localEndpoint) {
+      const endpoint = String(profiles[id]?.endpoint || provider.localEndpoint).replace(/\/+$/,'');
+      try {
+        const response = await fetcher(endpoint+'/models',{method:'GET',headers:{},redirect:'error',signal:AbortSignal.timeout(2500)});
+        if (!response.ok) throw Error('Local server unavailable');
+        const body = await response.json();
+        const models = (Array.isArray(body.data) ? body.data : []).map(item => item?.id)
+          .filter(name => typeof name === 'string' && name.length <= 180).slice(0,100);
+        result[id] = {state:models.length ? 'ready' : 'models',models};
+      } catch { result[id] = {state:'service'}; }
       return;
     }
     if (id === 'ollama') {
@@ -121,8 +145,40 @@ const validModel = value => typeof value === 'string' &&
   /^[\p{L}\d][\p{L}\d ._:/@-]{0,179}$/u.test(value) && !value.includes('..');
 const modelNames = values => [...new Set(values.filter(validModel))].slice(0,200);
 async function listAIModels(provider,{configuration = () => ({}),overrideExecutable = '',readCredentials,fetcher = globalThis.fetch,run = runFile,
-  find = findExecutable,readFile = fs.readFile,stat = fs.stat} = {}) {
+  find = findExecutable,readFile = fs.readFile,stat = fs.stat,tokenProvider = cloudToken} = {}) {
   if (!own(providers,provider)) return {models:[],source:'unavailable',code:'provider'};
+  if (providers[provider].kind === 'cloud') {
+    const profile = configuration().ai?.profiles?.[provider] || {};
+    const project = text(profile.project,63).trim();
+    const location = text(profile.location,40).trim() || 'global';
+    if (!/^[a-z][a-z0-9-]{4,61}[a-z0-9]$/.test(project)) return {models:[],source:'unavailable',code:'cloudProject'};
+    if (!/^(?:global|[a-z]+(?:-[a-z0-9]+)+)$/.test(location)) return {models:[],source:'unavailable',code:'cloudLocation'};
+    const host = location === 'global' ? 'aiplatform.googleapis.com' : `${location}-aiplatform.googleapis.com`;
+    const publisher = provider === 'vertex_claude' ? 'anthropic' : 'google';
+    try {
+      const token = await tokenProvider(AbortSignal.timeout(20000));
+      const response = await fetcher(`https://${host}/v1beta1/publishers/${publisher}/models?pageSize=100`,{
+        method:'GET',headers:{Authorization:'Bearer '+token,'x-goog-user-project':project},redirect:'error',signal:AbortSignal.timeout(10000)
+      });
+      if (!response.ok) return {models:[],source:'unavailable',code:response.status === 401 || response.status === 403 ? 'auth' : 'connection'};
+      const data = await response.json();
+      const models = modelNames((Array.isArray(data.publisherModels) ? data.publisherModels : [])
+        .map(item => String(item.name || '').split('/').pop())
+        .filter(name => provider === 'vertex_gemini' ? /^gemini(?:-|$)/i.test(name) : /^claude(?:-|$)/i.test(name)));
+      return {models,source:models.length ? 'live' : 'unavailable'};
+    } catch { return {models:[],source:'unavailable',code:'connection'}; }
+  }
+  if (provider === 'vertex') return {models:[],source:'unavailable'};
+  if (providers[provider].localEndpoint) {
+    const endpoint = String(configuration().ai?.profiles?.[provider]?.endpoint || providers[provider].localEndpoint).replace(/\/+$/,'');
+    try {
+      const response = await fetcher(endpoint+'/models',{method:'GET',headers:{},redirect:'error',signal:AbortSignal.timeout(8000)});
+      if (!response.ok) return {models:[],source:'unavailable',code:'connection'};
+      const data = await response.json();
+      const models = modelNames((Array.isArray(data.data) ? data.data : []).map(item => item?.id));
+      return {models,source:models.length ? 'live' : 'unavailable'};
+    } catch { return {models:[],source:'unavailable',code:'connection'}; }
+  }
   if (provider === 'claude') return {models:['sonnet','opus','haiku'],source:'suggested'};
   if (provider === 'codex') {
     try {
@@ -269,7 +325,7 @@ async function jsonRequest(fetcher,url,headers,body,signal) {
     });
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
-      throw new AIError(statusCodes.get(response.status) || 'unavailable');
+      throw new AIError(statusCodes.get(response.status) || 'unavailable',response.status);
     }
     const result = await response.json().catch(() => null);
     if (!result) throw new AIError('format');
@@ -282,7 +338,7 @@ async function jsonRequest(fetcher,url,headers,body,signal) {
   }
 }
 const responseText = (parts,type) => (parts || []).filter(part => part.type === type).map(part => part.text).join('');
-async function requestModel(fetcher,provider,model,key,task,system,input,schema,signal) {
+async function requestModel(fetcher,provider,model,key,task,system,input,schema,localBase,signal) {
   const payload = JSON.stringify(input);
   const send = (url,headers,body) => jsonRequest(fetcher,url,headers,body,signal);
   if (provider === 'ollama') {
@@ -310,8 +366,18 @@ async function requestModel(fetcher,provider,model,key,task,system,input,schema,
     if (['max_tokens','refusal','model_context_window_exceeded'].includes(response.stop_reason)) throw new AIError('incomplete');
     return responseText(response.content,'text');
   }
+  if (providers[provider]?.localEndpoint) {
+    const localEndpoint = localBase || providers[provider].localEndpoint;
+    const response = await send(String(localEndpoint).replace(/\/+$/,'')+'/chat/completions',{}, {
+      model,temperature:0,max_tokens:4096,
+      messages:[{role:'system',content:system+'\nReturn only JSON matching this schema: '+JSON.stringify(schema)},{role:'user',content:payload}],
+      response_format:{type:'json_object'}
+    });
+    return response.choices?.[0]?.message?.content;
+  }
   const name = model.replace(/^models\//,'');
-  const response = await send('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(name)+':generateContent',{'x-goog-api-key':key},{
+  const endpoint = provider === 'vertex' ? 'https://aiplatform.googleapis.com/v1/publishers/google/models/' : 'https://generativelanguage.googleapis.com/v1beta/models/';
+  const response = await send(endpoint+encodeURIComponent(name)+':generateContent',{'x-goog-api-key':key},{
     systemInstruction:{parts:[{text:system}]},
     contents:[{role:'user',parts:[{text:payload}]}],
     generationConfig:{responseMimeType:'application/json',responseJsonSchema:schema,maxOutputTokens:4096}
@@ -424,7 +490,52 @@ async function requestCli(run,find,settings,system,input,schema,signal) {
   }
 }
 
-function createAI({configuration,readCredentials,fetcher = globalThis.fetch,run = runFile,find = findExecutable}) {
+async function cloudToken(signal) {
+  let command = 'gcloud';
+  if (process.platform === 'win32') {
+    const roots = [process.env.LOCALAPPDATA,process.env.ProgramFiles,process.env['ProgramFiles(x86)']].filter(Boolean);
+    const candidates = roots.map(root => path.join(root,'Google','Cloud SDK','google-cloud-sdk','bin','gcloud.cmd'));
+    command = (await Promise.all(candidates.map(async file => (await fs.stat(file).catch(() => null))?.isFile() ? file : ''))).find(Boolean) || 'gcloud.cmd';
+    if (/[%!"\r\n]/.test(command)) throw new AIError('gcloudMissing');
+  } else {
+    const roots = ['/opt/homebrew/share/google-cloud-sdk/bin/gcloud','/usr/local/share/google-cloud-sdk/bin/gcloud',
+      '/opt/homebrew/bin/gcloud','/usr/local/bin/gcloud',path.join(os.homedir(),'google-cloud-sdk','bin','gcloud')];
+    command = (await Promise.all(roots.map(async file => (await fs.stat(file).catch(() => null))?.isFile() ? file : ''))).find(Boolean) || command;
+  }
+  return new Promise((resolve,reject) => {
+    const args = ['auth','application-default','print-access-token','--quiet'];
+    const file = process.platform === 'win32' ? process.env.ComSpec || 'cmd.exe' : command;
+    const actualArgs = process.platform === 'win32' ? ['/d','/s','/c','"'+command+'" '+args.join(' ')] : args;
+    execFile(file,actualArgs,{windowsHide:true,timeout:20000,maxBuffer:65536,signal},(error,stdout) => {
+      if (error) return reject(new AIError(error.code === 'ENOENT' ? 'gcloudMissing' : 'adcAuth'));
+      const token = String(stdout).trim();
+      if (!/^[\x21-\x7e]{10,8192}$/.test(token)) return reject(new AIError('adcAuth'));
+      resolve(token);
+    });
+  });
+}
+async function requestCloud(fetcher,current,token,task,system,input,schema,signal) {
+  const {provider,project,location,model} = current;
+  if (!/^[a-z][a-z0-9-]{4,61}[a-z0-9]$/.test(project)) throw new AIError('cloudProject');
+  if (!/^(?:global|us|eu|[a-z]+(?:-[a-z0-9]+)+)$/.test(location)) throw new AIError('cloudLocation');
+  if (!/^[a-z0-9][a-z0-9.-]{0,179}$/.test(model)) throw new AIError('model');
+  const host = location === 'global' ? 'aiplatform.googleapis.com' : `${location}-aiplatform.googleapis.com`;
+  const publisher = provider === 'vertex_claude' ? 'anthropic' : 'google';
+  const base = `https://${host}/v1/projects/${encodeURIComponent(project)}/locations/${encodeURIComponent(location)}/publishers/${publisher}/models/${encodeURIComponent(model)}`;
+  const headers = {Authorization:'Bearer '+token,'x-goog-user-project':project};
+  if (provider === 'vertex_claude') {
+    const result = await jsonRequest(fetcher,base+':rawPredict',headers,{anthropic_version:'vertex-2023-10-16',max_tokens:4096,
+      system:system+'\nReturn only JSON matching this schema: '+JSON.stringify(schema),messages:[{role:'user',content:JSON.stringify(input)}]},signal);
+    if (result.stop_reason && result.stop_reason !== 'end_turn') throw new AIError('incomplete');
+    return responseText(result.content,'text');
+  }
+  const result = await jsonRequest(fetcher,base+':generateContent',headers,{systemInstruction:{parts:[{text:system}]},
+    contents:[{role:'user',parts:[{text:JSON.stringify(input)}]}],generationConfig:{responseMimeType:'application/json',responseJsonSchema:schema,maxOutputTokens:4096}},signal);
+  const choice = result.candidates?.[0];
+  if (!choice || (choice.finishReason && choice.finishReason !== 'STOP')) throw new AIError('incomplete');
+  return choice.content?.parts?.filter(part => !part.thought).map(part => part.text || '').join('');
+}
+function createAI({configuration,readCredentials,fetcher = globalThis.fetch,run = runFile,find = findExecutable,tokenProvider = cloudToken}) {
   const active = new Map();
   async function generate(id,task,raw,override) {
     if (!own(tasks,task) || typeof id !== 'string' || !/^[a-z\d-]{1,64}$/i.test(id)) return {ok:false,code:'provider'};
@@ -437,6 +548,8 @@ function createAI({configuration,readCredentials,fetcher = globalThis.fetch,run 
       if (provider === 'ollama' && (!model || /-cloud(?::|$)|:cloud(?:-|$)|^cloud\//i.test(model))) throw new AIError('localModel');
       if (model && (!/^[\p{L}\d][\p{L}\d ._:/@-]{0,179}$/u.test(model) || model.includes('..'))) throw new AIError('model');
       const target = providers[provider];
+      if (target.kind === 'cloud' && !/^[a-z][a-z0-9-]{4,61}[a-z0-9]$/.test(current.project)) throw new AIError('cloudProject');
+      if (target.kind === 'cloud' && !/^(?:global|us|eu|[a-z]+(?:-[a-z0-9]+)+)$/.test(current.location)) throw new AIError('cloudLocation');
       let key;
       if (target.kind === 'api') {
         const credentials = await readCredentials().catch(() => { throw new AIError('storage'); });
@@ -446,13 +559,14 @@ function createAI({configuration,readCredentials,fetcher = globalThis.fetch,run 
       controller.signal.throwIfAborted();
       const {system,schema} = tasks[task];
       const input = taskInput(task,raw);
-      const response = target.kind === 'cli' ?
+      const response = target.kind === 'cloud' ? await requestCloud(fetcher,current,await tokenProvider(controller.signal),task,system,input,schema,controller.signal) : target.kind === 'cli' ?
         await requestCli(run,find,current,system,input,schema,controller.signal) :
-        await requestModel(fetcher,provider,model,key,task,system,input,schema,controller.signal);
+        await requestModel(fetcher,provider,model,key,task,system,input,schema,current.endpoint,controller.signal);
       controller.signal.throwIfAborted();
       return {ok:true,value:taskOutput(task,response,input)};
     } catch (error) {
-      return {ok:false,code:controller.signal.aborted ? 'cancelled' : error instanceof AIError ? error.code : 'unavailable'};
+      return {ok:false,code:controller.signal.aborted ? 'cancelled' : error instanceof AIError ? error.code : 'unavailable',
+        ...(Number.isInteger(error.httpStatus) ? {httpStatus:error.httpStatus} : {})};
     } finally {
       active.delete(id);
     }
@@ -464,4 +578,4 @@ function createAI({configuration,readCredentials,fetcher = globalThis.fetch,run 
   };
 }
 
-module.exports = {providers,createAI,discoverAI,listAIModels,keyChanges,keyFlags,providerSettings,cliEnvironment};
+module.exports = {providers,createAI,discoverAI,listAIModels,keyChanges,keyFlags,providerSettings,cliEnvironment,cloudToken};
