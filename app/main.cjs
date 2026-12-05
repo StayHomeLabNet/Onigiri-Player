@@ -6,6 +6,7 @@ const os = require('node:os');
 const { randomUUID, createHash } = require('node:crypto');
 const { startServer, types } = require('./server.cjs');
 const tools = require('./media-tools.cjs');
+const tts = require('./tts.cjs');
 const services = require('./services.cjs');
 const aiSupport = require('./ai.cjs');
 const locale = require('./locales.js');
@@ -62,7 +63,7 @@ async function registerFolder(root) {
   return register(paths,root);
 }
 const interfaces = () => Object.values(os.networkInterfaces()).flat().filter(item => item.family === 'IPv4' && !item.internal).map(item => item.address);
-const settings = () => ({version:app.getVersion(),aiProviders:aiSupport.providers,files:[...files.values()].map(publicItem),options,shared:[...shared], conversion: Boolean(config().convert),subtitleShares:[...files.values()].filter(item => item.subtitles?.length).map(item => item.id),url:loopback.url,key:loopback.desktopKey});
+const settings = () => ({version:app.getVersion(),aiProviders:aiSupport.providers,ttsProviders:tts.providers,files:[...files.values()].map(publicItem),options,shared:[...shared], conversion: Boolean(config().convert),subtitleShares:[...files.values()].filter(item => item.subtitles?.length).map(item => item.id),url:loopback.url,key:loopback.desktopKey});
 function persist() {
   const snapshot = JSON.stringify({options:{...options,youtubeExports:Object.fromEntries(exportsById)},files:[...files.values()],shared:[...shared]});
   writes = writes.catch(() => {}).then(async () => {
@@ -257,7 +258,8 @@ app.whenReady().then(async () => {
   handle('clearPersonalCredentials',async scope => {
     if (!['ai','youtube','all'].includes(scope)) throw Error('Invalid data category');
     const aiKeys = Object.keys(aiSupport.providers).filter(id => aiSupport.providers[id].kind === 'api').map(id => 'ai:'+id);
-    const keys = scope === 'ai' ? aiKeys : scope === 'youtube' ? ['key','client','refresh'] : [...aiKeys,'key','client','refresh'];
+    const ttsKeys = ['tts:google','tts:openai'];
+    const keys = scope === 'ai' ? aiKeys : scope === 'youtube' ? ['key','client','refresh'] : [...aiKeys,...ttsKeys,'key','client','refresh'];
     if (scope !== 'youtube') ai?.close();
     await clearCredentialKeys(keys);
     if (scope !== 'ai') { exportsById.clear(); options.youtubeExports = {}; await persist(); }
@@ -302,6 +304,39 @@ app.whenReady().then(async () => {
       process.platform === 'win32' ? [{name:'Windows executable',extensions:['exe']},{name:'All files',extensions:['*']}] :
       [{name:'All files',extensions:['*']}];
     const answer = await dialog.showOpenDialog(window,{properties:['openFile'],filters});
+    return answer.canceled ? '' : answer.filePaths[0] || '';
+  });
+  handle('ttsDiagnose',() => tts.diagnoseMachine());
+  const ttsInstaller = require('./tts-install.cjs').createInstaller({root:path.join(dir,'models','tts'),progress:value => window?.webContents.send('ttsInstallProgress',value)});
+  handle('ttsInstall',async id => {
+    const found = await tts.findPython();
+    if (found?.path) return ttsInstaller.install(id,found.path);
+    const python = await dialog.showOpenDialog(window,{title:translated('Python 3.10～3.12を選択','Choose Python 3.10–3.12'),message:translated('ローカル音声エンジンの導入にはPython 3.10〜3.12が必要です。','Python 3.10–3.12 is required for local voice engine installation.'),properties:['openFile']});
+    if (python.canceled) return null;
+    return ttsInstaller.install(id,python.filePaths[0]);
+  });
+  handle('ttsInstallCancel',() => ttsInstaller.cancel());
+  handle('ttsDetect',configured => tts.detect({userData:dir,readCredentials,configured:configured && typeof configured === 'object' ? configured : {}}));
+  handle('ttsTest',(id,executable,model) => tts.test({id,executable,model}));
+  handle('ttsSpeak',(text,language,style) => {
+    const selected = config().tts || {};
+    return tts.synthesize({id:selected.provider || 'native',text,language,style:style || selected.style || 'auto',executable:selected.executable,model:selected.modelPath,readCredentials});
+  });
+  handle('ttsKey',async (provider,value) => {
+    if (!['google','openai'].includes(provider) || typeof value !== 'string' || value.length > 2048 || /[^\x21-\x7e]/.test(value)) return {ok:false,code:'invalidKey'};
+    try { await writeCredentials({['tts:'+provider]:value.trim() || undefined}); return {ok:true}; }
+    catch { return {ok:false,code:'storage'}; }
+  });
+  handle('ttsSetup',provider => {
+    const item = tts.providers[provider];
+    if (item?.setup) return shell.openExternal(item.setup);
+    if (item?.docs) return shell.openExternal(item.docs);
+  });
+  handle('ttsPick',async kind => {
+    const properties = kind === 'folder' ? ['openDirectory'] : ['openFile'];
+    const filters = kind === 'model' ? [{name:'TTS model',extensions:['onnx','bin','safetensors']},{name:'All files',extensions:['*']}] :
+      [{name:'Executable',extensions:process.platform === 'win32' ? ['exe'] : ['*']},{name:'All files',extensions:['*']}];
+    const answer = await dialog.showOpenDialog(window,{properties,filters});
     return answer.canceled ? '' : answer.filePaths[0] || '';
   });
   handle('googleClient',async () => {

@@ -645,6 +645,160 @@ function aiSettings(saved,onConnected) {
   };
 }
 
+function ttsSettings(saved = {}) {
+  const providers = config.ttsProviders || {};
+  const selected = element('select');
+  const modelPath = textInput('text',saved.modelPath || '');
+  const executable = textInput('text',saved.executable || '');
+  const autoDownload = textInput('checkbox');
+  autoDownload.checked = Boolean(saved.autoDownload);
+  const style = element('select');
+  style.replaceChildren(
+    option(tr('目的に応じて自動','Automatic by workout goal'),'auto'),
+    option(tr('明るく元気','Bright and energetic'),'bright'),
+    option(tr('力強く励ます','Powerful and encouraging'),'powerful'),
+    option(tr('落ち着いて案内','Calm and instructive'),'calm')
+  );
+  style.value = saved.style || 'auto';
+  selected.replaceChildren(...Object.entries(providers).map(([id,item]) => option(item.label,id)));
+  selected.value = Object.hasOwn(providers,saved.provider || '') ? saved.provider : 'native';
+  modelPath.placeholder = tr('/ユーザーデータ/models/tts/ またはモデルファイル','/user-data/models/tts/ or a model file');
+  executable.placeholder = tr('実行ファイルまたはPythonの場所（任意）','Executable or Python path (optional)');
+  const overview = element('div',null,'setup-overview');
+  const machineStatus = element('p',null,'setup-intro');
+  const recommendation = element('p',null,'tts-recommendation');
+  const feedback = element('p',null,'key-feedback');
+  const cards = new Map();
+  let detected = {machine:null,providers:{}};
+  let recommendedId = 'native';
+  let installing = false;
+  const statusText = {
+    ready:tr('利用可能','Available'),runtime:tr('モデルあり・実行環境が必要','Model found · runtime needed'),model:tr('実行環境あり・モデルが必要','Runtime found · model needed'),
+    setup:tr('接続設定が必要','Connection setup needed'),'not-installed':tr('未導入','Not installed'),'not-recommended':tr('動作可能・非推奨','Works · not recommended'),pending:tr('確認中','Checking')
+  };
+  const cardDetail = (id,item,state) => {
+    const row = setupStatus(item.label,statusText[state] || state,state === 'ready' ? 'ready' : state === 'pending' ? 'pending' : 'missing',item.description);
+    const card = element('div',null,'media-setup-card tts-provider-card');
+    card.append(row);
+    cards.set(id,card);
+    return card;
+  };
+  const installLocal = async (id,btn) => {
+    if (installing) return;
+    if (!confirm(tr('専用フォルダにエンジンとモデルをダウンロードします。Python 3.10～3.12が必要です。Qwenは数GB以上の容量を使用します。続けますか？','Download the engine and model into an isolated folder? Python 3.10–3.12 is required. Qwen uses several GB of disk space.'))) return;
+    installing = true;
+    if (btn) btn.disabled = true;
+    const unsubscribe = api.onTtsInstallProgress(value => {
+      feedback.textContent = value.stage || tr('導入中…','Installing…');
+      installLog.textContent = value.detail || '';
+    });
+    cancelInstall.hidden = false;
+    try {
+      const result = await api.ttsInstall(id);
+      if (result) {
+        selected.value = result.provider;
+        executable.value = result.executable || '';
+        modelPath.value = result.modelPath || '';
+        feedback.textContent = tr('導入完了。「決定」で保存して使用できます。','Installed. Select OK to save and use it.');
+        await refresh();
+      } else {
+        feedback.textContent = tr('導入をキャンセルしました。','Installation was cancelled.');
+      }
+    } catch (error) { reportError(feedback,error); }
+    finally { unsubscribe(); installing = false; if (btn) btn.disabled = false; cancelInstall.hidden = true; }
+  };
+  const render = () => {
+    overview.replaceChildren();
+    for (const [id,item] of Object.entries(providers)) {
+      const state = detected.providers?.[id]?.state || 'pending';
+      const card = cardDetail(id,item,state);
+      const found = detected.providers?.[id] || {};
+      const meta = [];
+      if (item.languages?.length) meta.push(tr('言語','Languages')+': '+item.languages.join(', '));
+      if (item.minMemoryGB) meta.push(tr('推奨メモリ','Recommended memory')+': '+item.minMemoryGB+' GB+');
+      if (found.model) meta.push(tr('モデル検出済み','Model found'));
+      if (found.executable) meta.push(tr('実行環境検出済み','Runtime found'));
+      card.append(element('small',meta.join(' · '),'tts-provider-meta'));
+      const actions = element('div',null,'row tts-provider-actions');
+      if (item.kind === 'local') actions.append(button(tr('エンジン＋モデルを導入','Install engine + model'),event => installLocal(id,event.currentTarget)));
+      actions.append(button(tr('選択','Select'),() => {
+        selected.value = id; executable.value = found.executable || ''; modelPath.value = found.model || '';
+      }));
+      if (item.setup || item.docs) actions.append(button(tr('導入手順','Setup guide'),() => api.ttsSetup(id).catch(error => reportError(feedback,error))));
+      if (item.installCommand) actions.append(button(tr('導入コマンドをコピー','Copy install command'),() => {
+        api.copyNotes(item.installCommand);
+        feedback.textContent = tr('導入コマンドをコピーしました。端末で実行後、もう一度検出してください。','Install command copied. Run it in a terminal, then detect again.');
+      }));
+      if (id !== 'native' && item.kind !== 'cloud') actions.append(button(tr('動作確認','Test'),async () => {
+        feedback.textContent = tr('音声エンジンを確認中…','Testing the speech engine…');
+        const result = await api.ttsTest(id,found.executable || executable.value.trim(),found.model || modelPath.value.trim());
+        feedback.textContent = result.message;
+      }));
+      card.append(actions);
+      if (item.kind === 'cloud') {
+        const key = textInput('password');
+        key.placeholder = id === 'google' ? 'Google Cloud API key' : 'OpenAI API key';
+        key.autocomplete = 'new-password';
+        const saveKey = button(tr('APIキーを保存','Save API key'),async () => {
+          const result = await api.ttsKey(id,key.value.trim());
+          feedback.textContent = result.ok ? tr('TTSのAPIキーを保存しました。','TTS API key saved.') : tr('APIキーを保存できませんでした。','Could not save the API key.');
+          key.value = '';
+          if (result.ok) refresh().catch(error => reportError(feedback,error));
+        });
+        card.append(labelled(tr('APIキー','API key'),controlRow(key,saveKey)));
+      }
+    }
+    const chosen = detected.providers?.[recommendedId] ? recommendedId : 'native';
+    recommendation.textContent = tr('このPCへのおすすめ: {name}','Recommended for this PC: {name}',{name:providers[chosen]?.label || providers.native.label});
+    if (recommendedInstall) {
+      const ready = detected.providers?.[chosen]?.state === 'ready';
+      recommendedInstall.hidden = chosen === 'native' || ready;
+      recommendedInstall.textContent = tr('おすすめを導入','Install recommendation');
+    }
+  };
+  const refresh = async () => {
+    machineStatus.textContent = tr('PCの性能と導入状況を確認中…','Checking this PC and installed engines…');
+    detected = await api.ttsDetect({provider:selected.value,modelPath:modelPath.value.trim(),executable:executable.value.trim()});
+    recommendedId = detected.recommended || 'native';
+    const m = detected.machine || {};
+    machineStatus.textContent = tr('診断: {memory} GB RAM · {cpu}コア · {arch}','Diagnostics: {memory} GB RAM · {cpu} cores · {arch}',{memory:m.memoryGB || '?',cpu:m.cpuCount || '?',arch:m.architecture || '?'}) + '。' + (m.summary || '');
+    render();
+  };
+  const pickModel = button(tr('モデルを選択','Choose model'),async () => {
+    const value = await api.ttsPick('model');
+    if (value) { modelPath.value = value; feedback.textContent = tr('モデルを指定しました。設定を保存してください。','Model selected. Save settings to apply it.'); }
+  });
+  const pickExecutable = button(tr('実行環境を選択','Choose runtime'),async () => {
+    const value = await api.ttsPick('executable');
+    if (value) { executable.value = value; feedback.textContent = tr('実行環境を指定しました。設定を保存してください。','Runtime selected. Save settings to apply it.'); }
+  });
+  const detectButton = button(tr('導入済みを検出','Detect installed engines'),() => refresh().catch(error => reportError(feedback,error)));
+  const installLog = element('pre',null,'setup-command');
+  const cancelInstall = button(tr('導入を中止','Cancel installation'),() => api.ttsInstallCancel());
+  cancelInstall.hidden = true;
+  const recommendedInstall = button(tr('おすすめを導入','Install recommendation'),() => installLocal(recommendedId,recommendedInstall));
+  const quickStart = element('div',null,'tts-quickstart');
+  quickStart.append(
+    element('strong',tr('かんたん導入','Quick setup')),
+    element('p',tr('1. このPCへのおすすめを確認 → 2. 「おすすめを導入」 → 3. 導入後に「決定」。追加ダウンロードなしで試す場合は「OS標準音声」を選びます。','1. Check the recommendation → 2. Select “Install recommendation” → 3. Select OK after installation. Choose “OS speech” to try without downloads.')),
+    recommendedInstall
+  );
+  const providerGuide = element('p',tr('OS標準音声はすぐ使えます。ローカルモデルは必要なものだけ選んで導入してください。自動ダウンロードは初期状態で無効です。','OS speech is ready immediately. Install only the local models you need. Automatic downloads are disabled by default.'),'setup-intro');
+  const controlRow = (...nodes) => { const row = element('div',null,'row'); row.append(...nodes); return row; };
+  const box = optionGroup(tr('音声ガイド・TTS','Voice guidance · TTS'),
+    element('h2',tr('音声ガイドのエンジン','Voice guidance engine'),'setup-title'),
+    element('p',tr('筋トレや瞑想の案内に使う音声エンジンを選べます。モデルの導入状況と、このPCへのおすすめを一目で確認できます。','Choose the voice engine for workout and meditation guidance. See installation status and the recommendation for this PC at a glance.'),'setup-intro'),
+    labelled(tr('使用するエンジン','Voice engine'),selected),
+    labelled(tr('音声スタイル','Voice style'),style),
+    labelled(tr('モデルの保存先またはファイル','Model folder or file'),controlRow(modelPath,pickModel)),
+    labelled(tr('実行環境（任意）','Runtime (optional)'),controlRow(executable,pickExecutable)),
+    labelled(tr('モデルの自動ダウンロードを許可','Allow automatic model downloads'),autoDownload),
+    quickStart,providerGuide,machineStatus,recommendation,overview,feedback,installLog,cancelInstall,detectButton
+  );
+  refresh().catch(error => reportError(feedback,error));
+  return {box,value() { return {provider:selected.value,style:style.value,modelPath:modelPath.value.trim().slice(0,4096),executable:executable.value.trim().slice(0,4096),autoDownload:Boolean(autoDownload.checked)}; }};
+}
+
 async function openSettings(section = '') {
   const languagePicker = element('select'), theme = element('select');
   OnigiriLocale.languageOptions(languagePicker);
@@ -852,6 +1006,7 @@ async function openSettings(section = '') {
     await save(true);
     showAIProvider();
   });
+  const tts = ttsSettings(config.tts || {});
   const setupSteps = element('ol',null,'youtube-setup-steps');
   for (const step of [
     tr('Google Cloudでプロジェクトを選択・作成します。','Select or create a Google Cloud project.'),
@@ -982,6 +1137,11 @@ async function openSettings(section = '') {
     state.drawerOpen = defaults.drawerOpen;
     state.theme = defaults.theme;
     state.language = defaults.language;
+    state.modeVisibility = {...defaults.modeVisibility};
+    for (const field of modeVisibilityFields) {
+      const input = field.querySelector('input');
+      if (input) { input.checked = true; modeVisibility[input.dataset.mode] = true; }
+    }
     state.sound = OnigiriSound.settings();
     for (const id of fields) {
       const el = $(id);
@@ -1009,7 +1169,7 @@ async function openSettings(section = '') {
     const payload = {
       app:'Onigiri Player',version:configVersion,exportedAt:new Date().toISOString(),
       data:{
-        purpose:state.purpose,complexity:state.complexity,theme:state.theme,language:state.language,
+        purpose:state.purpose,complexity:state.complexity,theme:state.theme,language:state.language,modeVisibility:state.modeVisibility,
         lists:state.lists,presets:state.presets,notes:state.notes,favorites:state.favorites,aiPromptHistory:state.aiPromptHistory,
         trackSettings:state.trackSettings,meditationStats:state.meditationStats,metadata:state.metadata,
         sound:state.sound,controls:state.controls
@@ -1111,6 +1271,9 @@ async function openSettings(section = '') {
       }
       if (purposes.includes(data.purpose)) state.purpose = data.purpose;
       if (complexityLevels.includes(data.complexity)) state.complexity = data.complexity;
+      if (data.modeVisibility && typeof data.modeVisibility === 'object' && !Array.isArray(data.modeVisibility)) {
+        state.modeVisibility = Object.fromEntries(['relax','meditation','workout'].map(id => [id,data.modeVisibility[id] !== false]));
+      }
       if (themeOrder.includes(data.theme)) { state.theme = data.theme; theme.value = state.theme; }
       if (OnigiriLocale.supported(data.language)) { state.language = data.language; languagePicker.value = state.language; }
       soundPanel.replace(state.sound);
@@ -1178,12 +1341,32 @@ async function openSettings(section = '') {
   const generalPane = element('div',null,'settings-pane');
   generalPane.append(element('div',null,'settings-card'));
   generalPane.firstElementChild.append(generalGrid);
-  for (const details of [utilities,ai.box,google,dataReset]) details.open = true;
+  const modeVisibility = Object.fromEntries(['relax','meditation','workout'].map(id => [id,state.modeVisibility?.[id] !== false]));
+  const modeVisibilityFields = [
+    ['relax',tr('リラクゼーション','Relaxation')],
+    ['meditation',tr('瞑想','Meditation')],
+    ['workout',tr('筋トレ','Workout')]
+  ].map(([id,label]) => {
+    const input = document.createElement('input');
+    input.type = 'checkbox'; input.checked = modeVisibility[id];
+    input.dataset.mode = id;
+    input.onchange = () => { modeVisibility[id] = input.checked; };
+    return labelled(label,input);
+  });
+  const modeVisibilityCard = element('section',null,'settings-card mode-visibility-card');
+  modeVisibilityCard.append(
+    element('h3',tr('モードの表示','Mode visibility')),
+    element('p',tr('使わないモードを非表示にできます。初期状態ではすべて表示されます。動画・音楽モードは常に表示されます。','Hide modes you do not use. All three are shown by default. Video and Music modes are always shown.'),'setup-intro'),
+    ...modeVisibilityFields
+  );
+  generalPane.firstElementChild.append(modeVisibilityCard);
+  for (const details of [utilities,ai.box,tts.box,google,dataReset]) details.open = true;
   const tabs = [
     {id:'general',icon:'⚙',label:tr('全般・表示','General & display'),node:generalPane},
     {id:'media',icon:'♫',label:tr('メディアツール','Media tools'),node:utilities},
     {id:'ai',icon:'✦',label:tr('AI接続','AI connection'),node:ai.box},
     {id:'youtube',icon:'▶',label:'YouTube',node:google},
+    {id:'tts',icon:'◉',label:tr('音声ガイド','Voice guidance'),node:tts.box},
     {id:'data',icon:'⛁',label:tr('データ・管理','Data & backup'),node:dataReset},
     {id:'updates',icon:'↻',label:tr('バージョン更新','App updates'),node:update}
   ];
@@ -1222,7 +1405,8 @@ async function openSettings(section = '') {
   if (accepted) {
     state.language = languagePicker.value;
     state.theme = theme.value;
-    state.integrations = {...config,ai:ai.value(),...Object.fromEntries(Object.entries(paths).map(([key,input]) => [key,input.value.trim().slice(0,4096)])),convert:convert.checked,losslessConvert:losslessConvert.checked};
+    state.modeVisibility = Object.fromEntries(Object.entries(modeVisibility).map(([id,visible]) => [id,Boolean(visible)]));
+    state.integrations = {...config,ai:ai.value(),tts:tts.value(),...Object.fromEntries(Object.entries(paths).map(([key,input]) => [key,input.value.trim().slice(0,4096)])),convert:convert.checked,losslessConvert:losslessConvert.checked};
     state.integrations.region = state.integrations.region.toUpperCase();
     await save(true);
     language();

@@ -51,7 +51,9 @@
     <section id="host" class="panel host-card" hidden>
       <span class="mark hero-mark" aria-hidden="true"></span><h2 id="title">—</h2>
       <div class="seekline"><output id="hostTime">0:00</output><input id="seek" type="range" aria-label="ホストの再生位置" data-en-aria="Host position" min="0" max="1" value="0" step=".1"><output id="hostDuration">0:00</output></div>
-      <div class="row host-controls"><button data-action="previous" aria-label="前へ" data-en-aria="Previous">⏮</button><button data-action="toggle" class="primary" aria-label="再生／一時停止" data-en-aria="Play / Pause">▶</button><button data-action="next" aria-label="次へ" data-en-aria="Next">⏭</button>
+      <div class="row host-controls"><button data-action="previous" aria-label="前へ" data-en-aria="Previous">⏮</button><button data-action="toggle" class="primary" aria-label="再生／一時停止" data-en-aria="Play / Pause">▶</button><button data-action="stop" aria-label="停止" data-en-aria="Stop">⏹</button><button data-action="next" aria-label="次へ" data-en-aria="Next">⏭</button>
+      <button data-action="subtitle" id="hostSubtitle" aria-pressed="false" data-en="Subtitles">字幕</button>
+      <label><span data-en="Speed">速度</span> <select id="hostSpeed"><option>.25</option><option>.5</option><option>.75</option><option selected>1</option><option>1.25</option><option>1.5</option><option>2</option><option>3</option></select></label>
       <label><span data-en="Volume">音量</span> <input id="volume" type="range" min="0" max="1" value="0" step=".01"></label></div>
       <details id="hostSoundPanel"><summary data-en="Sound controls">音質・環境音</summary>
         <div class="browser-sounds">

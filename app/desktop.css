@@ -291,6 +291,24 @@
 .timer-strip {display:flex; align-items:center; gap:.65rem; flex-wrap:wrap}
 .timer-strip output {color:var(--muted); font-variant-numeric:tabular-nums}
 .meditation-view {display:flex; flex-direction:column; align-items:center; justify-content:safe center; gap:1.1rem; padding:.6rem; border-radius:16px; background:radial-gradient(ellipse at center,#178d7f23,transparent 62%)}
+.workout-view {display:flex; align-items:center; justify-content:center; width:100%; height:100%; overflow:auto; padding:.8rem}
+.workout-card {width:min(100%,760px); padding:clamp(1rem,3cqw,2rem); display:grid; gap:.9rem; background:radial-gradient(ellipse at 50% 0%,color-mix(in srgb,var(--soft) 80%,transparent),var(--panel) 60%)}
+.workout-presets {display:flex; gap:.65rem; flex-wrap:wrap; align-items:center}
+.workout-presets label {display:grid; gap:.25rem; color:var(--muted); font-size:.84rem; flex:1; min-width:210px}
+.workout-stage {text-align:center; padding:clamp(1.2rem,5cqw,2.6rem) 1rem; border:1px solid var(--line); border-radius:16px; background:var(--surface)}
+.workout-phase {margin:0; color:var(--accent); font-weight:700}
+.workout-stage h1 {margin:.35rem auto; font-size:clamp(1.45rem,4cqw,2.6rem); overflow-wrap:anywhere}
+.workout-instruction {max-width:52ch; margin:.4rem auto; color:var(--muted); line-height:1.55}
+.workout-stage output {display:block; margin-top:.65rem; font-size:clamp(2rem,7cqw,4rem); font-variant-numeric:tabular-nums; font-weight:760; color:var(--ink)}
+.workout-stage progress {width:min(100%,420px); height:.7rem; accent-color:var(--accent)}
+.workout-actions {display:flex; justify-content:center; flex-wrap:wrap; gap:.5rem}
+.workout-voice-toggle {justify-self:center; color:var(--muted); font-size:.86rem}
+.workout-plan {display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:.4rem; margin:0; padding:0; list-style:none}
+.workout-plan li {display:grid; grid-template-columns:auto 1fr auto; gap:.45rem; align-items:center; padding:.5rem .6rem; border:1px solid var(--line); border-radius:8px; color:var(--muted); background:var(--surface); font-size:.84rem}
+.workout-plan li.active {border-color:var(--accent); color:var(--ink); background:var(--soft)}
+.workout-plan li strong {overflow-wrap:anywhere; color:inherit}
+.workout-plan li small {font-variant-numeric:tabular-nums}
+.workout-muted {color:var(--muted); font-size:.84rem}
 .meditation-presets,.meditation-actions {display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:.55rem; max-width:100%}
 .meditation-presets label {display:flex; align-items:center; gap:.4rem}
 .meditation-timeline {color:var(--accent); font-weight:650}
@@ -467,6 +485,8 @@ dialog.settings-modal #dialogFields details> :not(summary) {margin-bottom:.65rem
 .setup-state.path,.setup-state.file {color:#48b889}
 .setup-state.pending {color:var(--muted)}
 .setup-state.error,.setup-state.missing {color:#d59a65}
+.setup-state.runtime,.setup-state.model {color:#d59a65}
+.setup-state.not-recommended {color:#d59a65}
 .settings-card {padding:.8rem .9rem; border:1px solid var(--line); border-radius:11px; background:var(--surface); display:grid; gap:.55rem}
 dialog.settings-modal #dialogFields details {border:0; padding:0}
 dialog.settings-modal #dialogFields details summary {display:none}
@@ -487,6 +507,13 @@ dialog.settings-modal {width:min(95vw,980px); max-width:980px}
 .media-setup-card label {display:grid; gap:.35rem; font-size:.8rem; color:var(--muted)}
 .media-setup-card label>.row {display:flex; flex-wrap:wrap}
 .media-setup-card input {flex:1; min-width:140px; width:100%}
+.tts-provider-card {padding:.6rem 0 .75rem}
+.tts-provider-card small {display:block; color:var(--muted); font-size:.78rem; line-height:1.45; margin:.35rem 0}
+.tts-provider-actions {gap:.4rem; margin-top:.45rem}
+.tts-recommendation {padding:.55rem .7rem; margin:0; border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line)); border-radius:9px; background:color-mix(in srgb,var(--soft) 55%,transparent); color:var(--accent)}
+.tts-quickstart {display:grid; gap:.45rem; padding:.7rem .8rem; border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line)); border-radius:10px; background:color-mix(in srgb,var(--soft) 38%,transparent)}
+.tts-quickstart p {margin:0; color:var(--muted); font-size:.84rem; line-height:1.5}
+.tts-quickstart button {justify-self:start}
 dialog.settings-modal #dialogForm>.row {margin:0; padding:.85rem 1.25rem; border-top:1px solid var(--line); justify-content:space-between; align-items:center; gap:.75rem}
 .settings-hint {color:var(--muted); font-size:.82rem; margin-right:auto}
 @media (max-width:660px) {

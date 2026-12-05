@@ -1,7 +1,7 @@
 {
   "name": "onigiri-player",
   "productName": "Onigiri Player",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "main": "main.cjs",
   "private": true,
   "releaseRepository": "StayHomeLabNet/Onigiri-Player"

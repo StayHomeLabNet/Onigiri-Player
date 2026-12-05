@@ -10,10 +10,11 @@ test('updater compares stable versions by numeric component', () => {
   assert.equal(newer('v0.8.12','0.9.0'),false);
 });
 test('updater requires the matching GitHub asset, architecture and digest', () => {
-  const name = 'Onigiri-Player-1.1.0-macOS-arm64.zip';
-  const release = {tag_name:'v1.1.0',assets:[{name,state:'uploaded',size:100,digest:'sha256:'+'a'.repeat(64),
-    browser_download_url:`https://github.com/${releaseRepository}/releases/download/v1.1.0/${name}`}]};
-  assert.equal(releaseAsset(release,{platform:'darwin',arch:'arm64'}).version,'1.1.0');
+  const nextVersion = '1.2.0';
+  const name = `Onigiri-Player-${nextVersion}-macOS-arm64.zip`;
+  const release = {tag_name:'v'+nextVersion,assets:[{name,state:'uploaded',size:100,digest:'sha256:'+'a'.repeat(64),
+    browser_download_url:`https://github.com/${releaseRepository}/releases/download/v${nextVersion}/${name}`}]};
+  assert.equal(releaseAsset(release,{platform:'darwin',arch:'arm64'}).version,nextVersion);
   assert.equal(releaseAsset(release,{platform:'darwin',arch:'x64'}),null);
   assert.equal(releaseAsset({...release,prerelease:true},{platform:'darwin',arch:'arm64'}),null);
   const current = {...release,tag_name:'v0.9.3',assets:[{...release.assets[0],

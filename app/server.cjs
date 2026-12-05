@@ -141,9 +141,17 @@ async function startServer({address, files, shared, state, control, converter, c
       if (url.pathname === '/control' && sessions.get(session)?.control) {
         const action = url.searchParams.get('action');
         const value = Number(url.searchParams.get('value'));
-        if (['toggle','previous','next','seek','volume'].includes(action) && Number.isFinite(value)) {
+        if (['toggle','stop','previous','next','seek','volume','speed'].includes(action) && Number.isFinite(value)) {
+          if (action === 'speed' && (value < .25 || value > 3)) return send(403,{});
           control({action,value});
           return send(200,{});
+        }
+        if (action === 'subtitle') {
+          const body = await readJsonBody(req, 512);
+          if (typeof body?.enabled === 'boolean') {
+            control({action,value:{enabled:body.enabled}});
+            return send(200,{});
+          }
         }
         if (['selectTrack','selectList'].includes(action) && Number.isInteger(value) && value >= 0 && value < 10000) {
           control({action,value});

@@ -425,6 +425,9 @@ async function poll() {
     $('seek').max = hostState.duration || 1;
     if (document.activeElement !== $('seek')) $('seek').value = hostState.time || 0;
     if (document.activeElement !== $('volume')) $('volume').value = hostState.volume || 0;
+    if (document.activeElement !== $('hostSpeed')) $('hostSpeed').value = String(hostState.speed ?? 1);
+    $('hostSubtitle').setAttribute('aria-pressed',String(Boolean(hostState.subtitle?.enabled)));
+    $('hostSubtitle').disabled = !hostState.control || hostState.external || !hostState.subtitle?.available;
     for (const el of $('host').querySelectorAll('input,button,select')) {
       el.disabled = el.closest('#hostLibrary,#hostSleepPanel') ? !hostState.control : !hostState.control || hostState.external;
     }
@@ -492,6 +495,8 @@ document.querySelectorAll('[data-sleep]').forEach(el => {
 });
 $('seek').onchange = () => control('seek',$('seek').value);
 $('volume').onchange = () => control('volume',$('volume').value);
+$('hostSpeed').onchange = () => control('speed',$('hostSpeed').value);
+$('hostSubtitle').onclick = () => control('subtitle',0,{enabled:$('hostSubtitle').getAttribute('aria-pressed') !== 'true'});
 $('hostTuning').onchange = () => { hostSoundLock = Date.now() + 900; control('tuning',$('hostTuning').value); };
 const sendHostAmbience = () => {
   hostSoundLock = Date.now() + 900;

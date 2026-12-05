@@ -1,7 +1,14 @@
 const {contextBridge,ipcRenderer,webUtils} = require('electron');
 const api = {};
+api.ttsInstall = id => ipcRenderer.invoke('ttsInstall',id);
+api.ttsInstallCancel = () => ipcRenderer.invoke('ttsInstallCancel');
+api.onTtsInstallProgress = callback => {
+  const listener = (_event,value) => callback(value);
+  ipcRenderer.on('ttsInstallProgress',listener);
+  return () => ipcRenderer.removeListener('ttsInstallProgress',listener);
+};
 api.clearPersonalCredentials = scope => ipcRenderer.invoke('clearPersonalCredentials',scope);
-for (const name of ['initial','persist','files','removeFile','clearLibrary','open','openFolder','copyNotes','browser','share','interfaces','lan','devices','permission','state','fullscreen','mini','awake','youtube','youtubePlaylist','inspect','extract','transcribe','cancelTranscript','sidecarSubtitles','updateCheck','updateInfo','updateInstall','updateSave','updateOpenRelease','openManual','integrationStatus','youtubeKey','youtubeSetup','mediaToolDetect','mediaToolStatus','mediaToolSetup','mediaToolPick','googleClient','googleConnect','googleDisconnect','youtubeSearch','youtubeExport','aiDiscover','aiModels','aiGenerate','aiCancel','aiKey','aiDocs']) {
+for (const name of ['initial','persist','files','removeFile','clearLibrary','open','openFolder','copyNotes','browser','share','interfaces','lan','devices','permission','state','fullscreen','mini','awake','youtube','youtubePlaylist','inspect','extract','transcribe','cancelTranscript','sidecarSubtitles','updateCheck','updateInfo','updateInstall','updateSave','updateOpenRelease','openManual','integrationStatus','youtubeKey','youtubeSetup','mediaToolDetect','mediaToolStatus','mediaToolSetup','mediaToolPick','ttsDiagnose','ttsDetect','ttsTest','ttsSpeak','ttsKey','ttsSetup','ttsPick','googleClient','googleConnect','googleDisconnect','youtubeSearch','youtubeExport','aiDiscover','aiModels','aiGenerate','aiCancel','aiKey','aiDocs']) {
   api[name] = (...args) => ipcRenderer.invoke(name,...args);
 }
 let droppedPaths = [];

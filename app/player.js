@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const api = window.onigiri;
 const media = $('media');
-const purposes = ['video','music','relax','meditation'];
+const purposes = ['video','music','relax','meditation','workout'];
 const complexityLevels = ['simple','standard','advanced'];
 const drawerPages = ['queue','ai','audio'];
 const queueViews = ['queue','lists','history','library'];
@@ -16,7 +16,14 @@ const outputProfiles = {
   headphones:{crossfeed:35,width:100,compressor:0,reverb:8,lowCut:0},
   night:{crossfeed:40,width:95,compressor:45,reverb:0,lowCut:60}
 };
-const defaults = {purpose:'video',complexity:'standard',drawerOpen:true,tab:'queue',queueView:'queue',language:OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language),theme:'dark',queue:[],index:-1,history:[],positions:{},trackSettings:{},favorites:[],playCounts:{},visualizer:true,meditationStats:{sessions:0,minutes:0},meditationPresets:[],meditationHistory:[],skippedVersion:'',lists:[],notes:[],metadata:{},presets:{},relaxScenes:[],mixerMutes:{},aiPromptHistory:[]};
+const defaults = {purpose:'video',complexity:'standard',drawerOpen:true,tab:'queue',queueView:'queue',language:OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language),theme:'dark',queue:[],index:-1,history:[],positions:{},trackSettings:{},favorites:[],playCounts:{},visualizer:true,meditationStats:{sessions:0,minutes:0},meditationPresets:[],meditationHistory:[],workoutHistory:[],modeVisibility:{relax:true,meditation:true,workout:true},skippedVersion:'',lists:[],notes:[],metadata:{},presets:{},relaxScenes:[],mixerMutes:{},aiPromptHistory:[]};
+const workoutPlans = {
+  core:{name:'体幹を作る',entries:[['デッドバグ',30,'仰向けで腰を床に近づけ、呼吸を止めずに手足をゆっくり動かします。'],['プランク',30,'頭からかかとまで一直線。お腹を引き締め、腰を反らさないでください。'],['サイドプランク（右）',20,'右ひじを肩の下に置き、体を一直線に保ちます。'],['サイドプランク（左）',20,'左ひじを肩の下に置き、体を一直線に保ちます。'],['バードドッグ',30,'四つ這いで対角の手足を伸ばし、骨盤を安定させます.']]},
+  posture:{name:'姿勢・肩まわり',entries:[['キャット・カウ',40,'背中を丸め、次に胸を開きます。呼吸に合わせてゆっくり動きます。'],['肩回し',40,'肩をすくめず、大きな円を描くように回します。'],['バードドッグ',30,'背中を長く保ち、腰をひねらないようにします。'],['ヒップリフト',40,'かかとで床を押し、お尻を締めて骨盤を持ち上げます。']]},
+  lower:{name:'下半身',entries:[['スクワット',40,'足裏全体で床を押し、ひざとつま先の向きをそろえます。'],['リバースランジ',40,'一歩後ろに引き、前足で床を押して戻ります。'],['ヒップリフト',40,'腰を反らさず、お尻の力で持ち上げます。'],['カーフレイズ',30,'壁などで支え、かかとをゆっくり上げ下げします。']]},
+  full:{name:'全身',entries:[['スクワット',40,'胸を起こし、足裏で床を押します。'],['腕立て伏せ',30,'体を一直線に保ち、無理ならひざを床につけます。'],['マウンテンクライマー',30,'肩の下に手を置き、腰を安定させて足を交互に動かします。'],['バードドッグ',30,'体幹を安定させ、反動を使わずに動きます。']]},
+  quick:{name:'5分リセット',entries:[['スクワット',30,'呼吸を止めず、ゆっくり立ち上がります。'],['プランク',30,'お腹を引き締め、腰を反らさないでください。'],['休憩',30,'水分を取り、次の動きに備えます。'],['マウンテンクライマー',30,'無理のない速さで、姿勢を保ちます.'],['ストレッチ',60,'深く呼吸しながら、気持ちよく体を伸ばします。']]}
+};
 const customBreathingFields = [
   ['breathingInhale', 'inhale'], ['breathingHoldIn', 'hold'],
   ['breathingExhale', 'exhale'], ['breathingHoldOut', 'hold']
@@ -44,7 +51,7 @@ const trackInfo = new Map();
 let gapless, gaplessSeek = 0, gaplessAttempt = 0;
 let sourceConversion, selectedAudio, configVersion = '1.0.0';
 let state, config, current, generation = 0, sourceGeneration = 0, mini = false, fullScreen = false;
-let soundPanel, audio, audioPending, fadePromise, timer, session, segment = [], sleepFactor = 1, replayRate, activeLan;
+let soundPanel, audio, audioPending, fadePromise, timer, session, workoutSession, segment = [], sleepFactor = 1, replayRate, activeLan, guideAudio, subtitleToggleSelection = '';
 let saveTimeout, statusTimer, lastStatus = 0, lastPosition = 0, selectedTextTrack, draggedIndex;
 let selectTarget, trackAnchor, tooltipTarget, tooltipTimer;
 const tr = (jp,en,parameters) => OnigiriLocale.translate(state?.language || defaults.language,en,jp,parameters);
@@ -62,6 +69,34 @@ const status = (message, timeout = 0) => {
     },timeout);
   }
 };
+function cancelGuideAudio() {
+  if (!guideAudio) return;
+  guideAudio.pause();
+  guideAudio.src = '';
+  guideAudio = undefined;
+}
+function speakGuidance(text) {
+  const provider = state?.integrations?.tts?.provider || 'native';
+  const style = state?.integrations?.tts?.style || 'auto';
+  const speakNative = () => {
+    if ('speechSynthesis' in window) {
+      speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = state?.language === 'ja' ? 'ja-JP' : 'en-US';
+      speechSynthesis.speak(utterance);
+    }
+  };
+  if (provider === 'native' || !api.ttsSpeak) {
+    speakNative();
+    return;
+  }
+  api.ttsSpeak(text,state?.language === 'ja' ? 'ja' : 'en',style).then(result => {
+    if (!result?.ok || result.mode === 'native') return speakNative();
+    cancelGuideAudio();
+    guideAudio = new Audio(`data:${result.mime};base64,${result.data}`);
+    guideAudio.play().catch(() => { guideAudio = undefined; speakNative(); });
+  }).catch(speakNative);
+}
 function save(immediate = false) {
   state.controls = Object.fromEntries(fields.map(id => [id,value(id)]));
   clearTimeout(saveTimeout);
@@ -245,6 +280,105 @@ function renderTheme() {
   $('themeToggle').setAttribute('aria-label',label);
   for (const icon of $('themeToggle').querySelectorAll('[data-theme-icon]')) icon.toggleAttribute('hidden',icon.dataset.themeIcon !== state.theme);
 }
+function currentWorkoutPlan() { return workoutPlans[value('workoutPreset')] || workoutPlans.core; }
+function workoutMessage(text, detailed = true) {
+  if (!value('workoutVoiceEnabled')) return;
+  const level = value('workoutVoiceLevel');
+  if (level === 'minimal' && detailed) return;
+  speakGuidance(text);
+}
+function renderWorkout() {
+  const plan = currentWorkoutPlan();
+  const active = workoutSession;
+  $('workoutSummary').textContent = plan.name + ' · ' + plan.entries.length + tr('種目',' exercises');
+  $('workoutPlan').replaceChildren(...plan.entries.map((entry,index) => {
+    const li = element('li',null,index === active?.index ? 'active' : '');
+    li.append(element('span',String(index+1).padStart(2,'0')),element('strong',entry[0]),element('small',entry[1]+'秒'));
+    return li;
+  }));
+  $('workoutStart').hidden = Boolean(active);
+  $('workoutPause').hidden = !active;
+  $('workoutSkip').hidden = !active;
+  $('workoutEnd').hidden = !active;
+  $('workoutPause').textContent = active?.pausedAt ? tr('再開','Resume') : tr('一時停止','Pause');
+  if (!active) {
+    $('workoutPhase').textContent = tr('準備完了','Ready');
+    $('workoutExercise').textContent = plan.name;
+    $('workoutInstruction').textContent = tr('開始すると、動作・呼吸・フォームを音声で案内します。','Start to hear guidance for movement, breathing and form.');
+    $('workoutTime').value = '00:00';
+    $('workoutProgress').value = 0;
+  }
+}
+function endWorkout(completed = false) {
+  if (!workoutSession) return;
+  const ending = workoutSession;
+  workoutSession = undefined;
+  cancelGuideAudio();
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  renderWorkout();
+  $('workoutStatus').textContent = completed ? tr('完了しました。よく頑張りました。','Workout complete. Great work.') : tr('セッションを終了しました。','Workout ended.');
+  if (completed) workoutMessage(tr('筋トレ終了です。お疲れさまでした。','Workout complete. Great work.'),false);
+  state.workoutHistory ||= [];
+  state.workoutHistory.unshift({name:ending.plan.name,at:Date.now(),completed});
+  state.workoutHistory = state.workoutHistory.slice(0,20);
+  save();
+}
+async function startWorkout() {
+  if (workoutSession || session) return;
+  if (!await awakeAudio()) return;
+  const plan = currentWorkoutPlan();
+  const start = Date.now();
+  workoutSession = {plan,index:0,start,end:start+plan.entries[0][1]*1000,pausedAt:0,phaseStarted:false};
+  $('workoutStatus').textContent = '';
+  renderWorkout();
+  workoutMessage(tr('まもなく開始します。準備してください。','Get ready. Your workout is about to begin.'),false);
+  pollTimers();
+  save();
+}
+function pauseWorkout() {
+  if (!workoutSession) return;
+  if (workoutSession.pausedAt) {
+    const shift = Date.now()-workoutSession.pausedAt;
+    workoutSession.end += shift;
+    workoutSession.pausedAt = 0;
+    workoutMessage(tr('再開します。','Resuming.'),false);
+  } else {
+    workoutSession.pausedAt = Date.now();
+    cancelGuideAudio();
+    if ('speechSynthesis' in window) speechSynthesis.cancel();
+  }
+  renderWorkout();
+  pollTimers();
+}
+function skipWorkout() {
+  if (!workoutSession) return;
+  const plan = workoutSession.plan;
+  workoutSession.index++;
+  if (workoutSession.index >= plan.entries.length) return endWorkout(true);
+  workoutSession.end = Date.now()+plan.entries[workoutSession.index][1]*1000;
+  workoutSession.phaseStarted = false;
+  renderWorkout();
+  pollTimers();
+}
+function pollWorkout() {
+  const currentWorkout = workoutSession;
+  if (!currentWorkout || currentWorkout.pausedAt) return;
+  const now = Date.now();
+  const entry = currentWorkout.plan.entries[currentWorkout.index];
+  const remaining = Math.max(0,(currentWorkout.end-now)/1000);
+  const duration = entry[1];
+  $('workoutPhase').textContent = tr('運動中','Exercise');
+  $('workoutExercise').textContent = entry[0];
+  $('workoutInstruction').textContent = entry[2];
+  $('workoutTime').value = clock(remaining);
+  $('workoutProgress').value = Math.min(1,Math.max(0,1-remaining/duration));
+  if (!currentWorkout.phaseStarted) {
+    currentWorkout.phaseStarted = true;
+    workoutMessage(tr('{name}を開始します。{instruction}', 'Start {name}. {instruction}', {name:entry[0],instruction:entry[2]}),false);
+  }
+  if (remaining <= 10 && remaining > 9.7) workoutMessage(tr('あと10秒です。フォームを保ちます。','10 seconds left. Keep your form.'),true);
+  if (now >= currentWorkout.end) skipWorkout();
+}
 function renderMode() {
   const simple = state.complexity === 'simple';
   const drawer = !simple && !mini && state.drawerOpen;
@@ -265,6 +399,13 @@ function renderMode() {
   $('queueView').value = state.queueView;
   $('quickLanguage').value = state.language;
   renderFullscreen(fullScreen);
+  const isVisible = purpose => purpose === 'video' || purpose === 'music' || state.modeVisibility?.[purpose] !== false;
+  document.querySelectorAll('[data-purpose]').forEach(button => {
+    const visible = isVisible(button.dataset.purpose);
+    button.hidden = !visible;
+    button.setAttribute('aria-hidden',String(!visible));
+  });
+  if (!isVisible(state.purpose)) state.purpose = purposes.find(isVisible) || 'video';
   for (const purpose of purposes) $(purpose === 'video' ? 'stage' : purpose).hidden = state.purpose !== purpose;
   for (const name of drawerPages) $(name).hidden = state.tab !== name;
   for (const name of queueViews) $(name === 'queue' ? 'queuePage' : name === 'library' ? 'libraryPage' : name).hidden = state.queueView !== name;
@@ -281,6 +422,7 @@ function renderMode() {
     document.querySelectorAll('[data-'+key+']').forEach(el => el.setAttribute('aria-current',el.dataset[key] === selected));
   }
   if (state.purpose === 'music') syncLibraryFiles().catch(() => {});
+  if (state.purpose === 'workout') renderWorkout();
 }
 function language() {
   translatePage(state.language);
@@ -1040,6 +1182,20 @@ function updateTextTrack() {
   renderTranscriptLines();
   showCaption();
 }
+function toggleSubtitles(enabled) {
+  const select = $('subtitleTrack');
+  if (!select || select.options.length < 2) return;
+  if (enabled) {
+    const candidate = [...select.options].find(option => option.value === subtitleToggleSelection && option.value) ||
+      [...select.options].find(option => option.value);
+    if (candidate) select.value = candidate.value;
+  } else if (select.value) {
+    subtitleToggleSelection = select.value;
+    select.value = '';
+  }
+  updateTextTrack();
+  save();
+}
 function cues(selection = value('subtitleTrack')) {
   if (selection.startsWith('e')) return subtitleSets.get(current?.id)?.[Number(selection.slice(1))]?.cues || [];
   if (selection.startsWith('n')) return Array.from(media.textTracks[Number(selection.slice(1))]?.cues || []);
@@ -1355,7 +1511,8 @@ function updateTime() {
     const sleep = timer ? {active:true,remaining:Math.max(0,Math.ceil((timer.end-now)/1000)),waiting:Boolean(timer.waiting),finishTrack:Boolean(value('finishTrack'))} :
       {active:false,finishTrack:Boolean(value('finishTrack'))};
     api.state({title:current ? itemName(current.id) : '',time:playbackTime(),duration:Number.isFinite(playbackLength()) ? playbackLength() : 0,
-      playing:available && !playbackPaused(),volume:Number(value('volume')),external:Boolean(current?.youtube),
+      playing:available && !playbackPaused(),volume:Number(value('volume')),speed:Number(value('fineSpeed')),external:Boolean(current?.youtube),
+      subtitle:{available:$('subtitleTrack').options.length > 1,enabled:Boolean(value('subtitleTrack')),label:$('subtitleTrack').selectedOptions[0]?.textContent || ''},
       tuning:Number(value('tuning')),ambience,ambienceVolume:topVolume,sound:state.sound,sleep,
       meditation:session ? {active:true,paused:Boolean(session.pausedAt),remaining:Math.max(0,Math.ceil((session.end-now)/1000)),phase:session.phase || '',name:session.name} : {active:false},
       index:state.index,queue:state.queue.map((id,idx) => ({index:idx,name:itemName(id)})),
@@ -1428,6 +1585,7 @@ function renderMeditationSession() {
 function endSession(completed = false) {
   const ending = session;
   if (!ending) return;
+  cancelGuideAudio();
   if ('speechSynthesis' in window) speechSynthesis.cancel();
   session = null;
   renderMeditationSession();
@@ -1483,6 +1641,7 @@ function breathingPhase(elapsedMs) {
 }
 function pollTimers() {
   const now = Date.now();
+  pollWorkout();
   if (timer) {
     const remaining = Math.max(0,(timer.end-now)/1000);
     $('sleepStatus').value = timer.waiting ? tr('曲の終了待ち','Waiting for track to finish') : clock(remaining);
@@ -1516,12 +1675,7 @@ function pollTimers() {
   const phase = guided ? breathingPhase(elapsed) : '';
   if (session && phase && phase !== session.phase && session.phase) {
     if (value('breathingCueSound')) sound(phase === 'inhale' ? 660 : 440,.12);
-    if (value('breathingVoice') && 'speechSynthesis' in window) {
-      speechSynthesis.cancel();
-      speechSynthesis.speak(new SpeechSynthesisUtterance(
-        phase === 'inhale' ? tr('吸う','Breathe in') : phase === 'exhale' ? tr('吐く','Breathe out') : tr('止める','Hold')
-      ));
-    }
+    if (value('breathingVoice')) speakGuidance(phase === 'inhale' ? tr('吸う','Breathe in') : phase === 'exhale' ? tr('吐く','Breathe out') : tr('止める','Hold'));
   }
   if (session) {
     session.phase = phase;
@@ -2024,7 +2178,11 @@ function wire() {
       save();
       pollTimers();
     },
-    sessionEnd:() => endSession()
+    sessionEnd:() => endSession(),
+    workoutStart:() => startWorkout(),
+    workoutPause:() => pauseWorkout(),
+    workoutSkip:() => skipWorkout(),
+    workoutEnd:() => endWorkout(false)
   };
   for (const [id,action] of Object.entries(actions)) $(id).onclick = async () => {
     try { await action(); }
@@ -2059,6 +2217,9 @@ function wire() {
   $('meditationGuideMinutesAdvanced').oninput = () => write('meditationGuideMinutes',value('meditationGuideMinutesAdvanced'));
   $('meditationClosingMinutesAdvanced').oninput = () => write('meditationClosingMinutes',value('meditationClosingMinutesAdvanced'));
   $('meditationStillMinutes').oninput = () => {};
+  $('workoutPreset').onchange = () => { if (!workoutSession) renderWorkout(); save(); };
+  $('workoutVoiceLevel').onchange = save;
+  $('workoutVoiceEnabled').onchange = save;
   document.addEventListener('keydown',event => {
     if (!session || event.target.matches('input,select,textarea,button')) return;
     if (event.code === 'Space') { event.preventDefault(); $('sessionPause').click(); }
@@ -2330,8 +2491,11 @@ function wire() {
     if (action === 'volume') { write('volume',limit(argument,0,1)); syncMixer(); updateAudio(); save(); }
     else if (action === 'seek') seek(argument);
     else if (action === 'toggle') { if (current || state.queue.length) toggle(); }
+    else if (action === 'stop') stop();
     else if (action === 'previous') jump(-1);
     else if (action === 'next') jump(1);
+    else if (action === 'speed') { setSpeed(limit(argument,.25,3)); rememberTrackSettings(); save(); }
+    else if (action === 'subtitle') toggleSubtitles(Boolean(argument?.enabled));
     else if (action === 'selectTrack') { if (Number.isInteger(argument) && argument >= 0 && argument < state.queue.length) select(argument,{autoplay:true}); }
     else if (action === 'selectList') { if (Number.isInteger(argument) && state.lists[argument]) loadList(state.lists[argument].ids); }
     else if (action === 'tuning') {
@@ -2381,6 +2545,7 @@ function wire() {
   state = {...defaults,...config.options};
   state.meditationPresets = Array.isArray(state.meditationPresets) ? state.meditationPresets : [];
   state.meditationHistory = Array.isArray(state.meditationHistory) ? state.meditationHistory : [];
+  state.workoutHistory = Array.isArray(state.workoutHistory) ? state.workoutHistory : [];
   state.mixerMutes = {...defaults.mixerMutes,...(config.options?.mixerMutes || {})};
   state.relaxScenes = Array.isArray(config.options?.relaxScenes) ? config.options.relaxScenes : [];
   const formerMode = state.mode;
@@ -2409,6 +2574,7 @@ function wire() {
     write('sessionMinutes',1);
   } else $('meditationPreset').value = 'custom';
   renderMeditationChoices();
+  renderWorkout();
   renderRelaxScenes();
   $('caption').dataset.size = value('subtitleSize') || 'medium';
   if (!toneFrequencies.includes(Number(value('toneFrequency')))) write('toneFrequency',528);

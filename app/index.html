@@ -15,6 +15,7 @@
     <button data-purpose="music" type="button"><span class="view-symbol" aria-hidden="true">♫</span><span data-en="Music">音楽</span></button>
     <button data-purpose="relax" type="button"><span class="view-symbol" aria-hidden="true">☾</span><span data-en="Relaxation">リラクゼーション</span></button>
     <button data-purpose="meditation" type="button"><span class="view-symbol" aria-hidden="true">◎</span><span data-en="Meditation">瞑想</span></button>
+    <button data-purpose="workout" type="button"><span class="view-symbol" aria-hidden="true">⚡</span><span data-en="Workout">筋トレ</span></button>
   </nav>
   <div class="desktop-header-actions">
     <div class="open-menu">
@@ -234,6 +235,32 @@
           <p data-en="Set a hold to 0 seconds to skip it.">息止めを0秒にすると、その区間を省きます。</p>
         </fieldset>
       </details>
+    </section>
+
+    <section id="workout" class="workout-view" hidden>
+      <div class="workout-card desktop-card">
+        <div class="section-heading"><h2><span aria-hidden="true">⚡</span> <span data-en="Workout coach">筋トレ・音声コーチ</span></h2><span id="workoutSummary" class="workout-muted"></span></div>
+        <div class="workout-presets">
+          <label><span data-en="Goal">目的</span> <select id="workoutPreset"><option value="core" data-en="Core stability">体幹を作る</option><option value="posture" data-en="Posture and mobility">姿勢・肩まわり</option><option value="lower" data-en="Lower body">下半身</option><option value="full" data-en="Full body">全身</option><option value="quick" data-en="Quick five-minute reset">5分リセット</option></select></label>
+          <label><span data-en="Voice guidance">音声ガイド</span> <select id="workoutVoiceLevel"><option value="detailed" data-en="Detailed">詳細</option><option value="standard" data-en="Standard">標準</option><option value="minimal" data-en="Minimal">最小限</option></select></label>
+        </div>
+        <div class="workout-stage">
+          <p id="workoutPhase" class="workout-phase" data-en="Ready">準備完了</p>
+          <h1 id="workoutExercise" data-en="Choose a goal and start">目的を選んで開始</h1>
+          <p id="workoutInstruction" class="workout-instruction" data-en="Voice guidance will explain the movement and breathing.">動作・呼吸・フォームを音声で案内します。</p>
+          <output id="workoutTime">00:00</output>
+          <progress id="workoutProgress" max="1" value="0"></progress>
+        </div>
+        <div class="workout-actions">
+          <button id="workoutStart" class="primary" data-en="Start workout">開始</button>
+          <button id="workoutPause" data-en="Pause">一時停止</button>
+          <button id="workoutSkip" data-en="Skip">次へ</button>
+          <button id="workoutEnd" data-en="End">終了</button>
+        </div>
+        <label class="workout-voice-toggle"><input id="workoutVoiceEnabled" type="checkbox" checked> <span data-en="Use detailed voice guidance">詳細な音声ガイドを使う</span></label>
+        <ol id="workoutPlan" class="workout-plan"></ol>
+        <p id="workoutStatus" class="workout-muted" role="status"></p>
+      </div>
     </section>
 
     <div class="desktop-feedback">
