@@ -77,6 +77,24 @@ test('local OpenAI-compatible providers discover models and send structured requ
   ai.close();
 });
 
+test('local provider rejects external endpoints before contacting them', async () => {
+  for (const endpoint of ['https://example.invalid/v1','http://192.168.1.50:1234/v1','http://127.0.0.1@example.invalid/v1']) {
+    const configuration = () => ({ai:{provider:'lmstudio',profiles:{lmstudio:{endpoint}}}});
+    const readCredentials = async () => ({});
+    let requests = 0;
+    const fetcher = async () => { requests++; throw Error('Unexpected network request'); };
+    const ai = createAI({configuration,readCredentials,fetcher});
+    assert.deepEqual(await ai.generate('local-test','test',{}),{ok:false,code:'localEndpoint'});
+    assert.equal((await listAIModels('lmstudio',{configuration,fetcher})).code,'localEndpoint');
+    await discoverAI({configuration,readCredentials,fetcher:async (url,options) => {
+      if (url === 'http://127.0.0.1:11434/api/tags' || url === 'http://127.0.0.1:8080/v1/models' ||
+          url === 'http://127.0.0.1:1234/v1/models') return response({});
+      return fetcher(url,options);
+    },find:async () => null});
+    assert.equal(requests,0);
+  }
+});
+
 test('Gemini failures expose an HTTP status without provider text or credentials', async () => {
   for (const [httpStatus,code] of [[400,'model'],[401,'auth'],[402,'quota'],[403,'auth'],[404,'model'],[429,'quota'],[503,'unavailable']]) {
     const ai = createAI({configuration:() => ({ai:{provider:'gemini'}}),

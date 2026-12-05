@@ -16,7 +16,7 @@ Version 1.0.0 brings video, music, relaxation, meditation, learning/AI, and LAN 
 | --- | --- | --- |
 | macOS | Apple Silicon (arm64) / Intel (x64) | Open the `.dmg` and drag `Onigiri Player.app` to Applications, or extract the `.zip` |
 | Windows | x64 / Arm64 | Install with `-Setup.exe`, or extract the `.zip` and open `Onigiri Player.exe` |
-| Linux | x64 / Arm64 | Extract the `.tar.gz` and run `./onigiri-player` |
+| Linux | x64 / Arm64 | Extract the `.tar.gz` as your regular user and run `./onigiri-player`. See the sandbox instructions below if startup is blocked. |
 
 On Windows, keep the extracted runtime alongside the executable. The macOS build has an ad hoc signature. This release does not include a Developer ID signature, notarization, or a Windows Authenticode signature. You can verify the published packages against `SHA256SUMS.txt` in the same release.
 
@@ -76,7 +76,11 @@ Google, Google Antigravity, Gemini, and other related names and marks are the pr
 
 ## Run and build from source
 
-You can run `app/` with Electron 45.5.0. On macOS, the following commands build distribution ZIPs for macOS and Windows. The first build downloads the official Electron packages and verifies their SHA-256 hashes.
+You can run `app/` with Electron 45.6.1. On macOS, the build script packages all three platforms and verifies the downloaded Electron archives against official SHA-256 hashes.
+
+The Linux launcher uses Chromium's sandbox. On a desktop that blocks unprivileged user namespaces, an administrator can install the matching helper from this build's verified archive using `sudo install -D -o root -g root -m 4755 sandbox/chrome-sandbox /usr/lib/onigiri-player/45.6.1/chrome-sandbox`. Run `./onigiri-player` as your regular user. Use a trusted, verified archive before installing the privileged helper.
+
+Windows Setup requires an empty destination. For a previous Setup installation, back up personal files from the old program folder and install into a separate empty folder. The legacy uninstaller can delete the entire old program folder.
 
 ```sh
 ./scripts/build-mac-windows.sh

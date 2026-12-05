@@ -16,7 +16,7 @@ v1.0.0 では、動画・音楽・リラクゼーション・瞑想・学習/AI�
 | --- | --- | --- |
 | macOS | Apple Silicon（arm64） / Intel（x64） | `.dmg` を開いて `Onigiri Player.app` を Applications へドラッグ、または `.zip` を展開 |
 | Windows | x64 / Arm64 | `-Setup.exe` インストーラーで導入、または `.zip` を展開して `Onigiri Player.exe` を開く |
-| Linux | x64 / Arm64 | `.tar.gz` を展開し、`./onigiri-player` を実行 |
+| Linux | x64 / Arm64 | 一般ユーザーで `.tar.gz` を展開し、`./onigiri-player` を実行。起動できない場合は下記のサンドボックスの手順を参照 |
 
 Windowsでは実行ファイルと同じフォルダに展開されたランタイムも必要です。macOS版はアドホック署名です。Developer ID署名・公証とWindows Authenticode署名は今回の配布には含まれません。公開した配布物は同じリリースの `SHA256SUMS.txt` と照合できます。
 
@@ -76,7 +76,11 @@ Google、Google Antigravity、Gemini、およびその他の関連する名称�
 
 ## ソースからの起動とビルド
 
-Electron 45.5.0で `app/` を起動できます。macOSでは次のコマンドでMac・Windows向けの配布ZIPを作成します。初回はElectronの公式配布物を取得し、公式SHA-256値と照合します。
+Electron 45.6.1で `app/` を起動できます。macOSでビルドスクリプトを実行すると3 OS向けの配布物を作成し、取得したElectronを公式SHA-256値と照合します。
+
+Linux版はChromiumのサンドボックスを使用します。非特権ユーザー名前空間が制限されている環境では、管理者が検証済みの配布物を展開し、そのフォルダで `sudo install -D -o root -g root -m 4755 sandbox/chrome-sandbox /usr/lib/onigiri-player/45.6.1/chrome-sandbox` を実行すると、対応するヘルパーを導入できます。アプリは一般ユーザーで `./onigiri-player` を実行してください。特権ヘルパーの導入には、信頼できる検証済みの配布物を使用してください。
+
+Windowsセットアップのインストール先には空のフォルダを指定してください。旧セットアップから移行するときは、旧インストール先にある個人ファイルを先にバックアップし、別の空フォルダにインストールしてください。旧版のアンインストーラーは旧インストール先を丸ごと削除する場合があります。
 
 ```sh
 ./scripts/build-mac-windows.sh

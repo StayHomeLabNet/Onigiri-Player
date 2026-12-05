@@ -91,6 +91,7 @@ module.exports = async ({window}) => {
   await wait("$('modal').open && document.querySelector('.share-list')");
   assert.equal(await js("[...document.querySelectorAll('.share-list>div')].filter(row=>!row.hidden).map(row=>row.textContent.trim()).join('')"),'Queue video');
   assert.match(await js("document.querySelector('.share-selection-hint').textContent"),/1 selected items are outside/);
+  assert.match(await js("document.querySelector('.lan-security-warning').textContent"),/unencrypted HTTP.*trusted private network/);
   await js("[...$('dialogFields').querySelectorAll('button')].find(b=>b.textContent==='Share only items shown').click()");
   assert.equal(await js("[...document.querySelectorAll('.share-list input')].filter(c=>c.checked).length"),1);
   await js("$('modal').close(); undefined");

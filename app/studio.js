@@ -279,6 +279,7 @@ function aiError(code) {
     invalidKey:tr('APIキーの形式を確認してください。','Check the format of the API key.'),
     storage:tr('OSの資格情報ストアを利用できません。','The OS credential store is unavailable.'),
     localModel:tr('設定でローカルのOllamaモデルを指定してください。','Set an installed local Ollama model in Settings.'),
+    localEndpoint:tr('このPC内のHTTP(S) URLを指定してください（例: http://127.0.0.1:1234/v1）。','Use an HTTP(S) URL on this computer, for example http://127.0.0.1:1234/v1.'),
     binaryPath:tr('公式CLIの実行ファイルをフルパスで指定してください。','Enter the full path to the official CLI executable.'),
     binaryMissing:tr('公式CLIが見つかりません。インストール先を設定してください。','The official CLI was not found. Set its installation path.'),
     cliVersion:tr('公式CLIを最新版に更新してください。','Update the official CLI to a current version.'),
@@ -494,7 +495,8 @@ function aiSettings(saved,onConnected) {
       catalog.source === 'live' ? tr('接続先から{count}件のモデルを取得しました。','Loaded {count} models from this connection.',{count:listed.length}) :
         catalog.source === 'cache' ? tr('CLIのローカルキャッシュから取得した候補です。','Model choices from the CLI local cache.') :
           catalog.source === 'suggested' ? tr('CLIのモデル別名です。利用可否は接続テストで確認します。','CLI model aliases. The connection test confirms access.') :
-            catalog.code === 'key' ? tr('APIキーを保存するとモデル一覧を取得できます。','Save an API key to load models.') :
+            catalog.code === 'localEndpoint' ? aiError('localEndpoint') :
+              catalog.code === 'key' ? tr('APIキーを保存するとモデル一覧を取得できます。','Save an API key to load models.') :
               tr('モデル一覧を取得できませんでした。既定またはカスタムモデルを使えます。','Could not load models. Use the default or a custom model.');
   };
   const refreshModelOptions = async () => {
@@ -603,7 +605,7 @@ function aiSettings(saved,onConnected) {
     keyRow.hidden = keyStatus.hidden = saveKey.hidden = forgetKey.hidden = kind !== 'api';
     pathRow.hidden = kind !== 'cli';
     if (kind === 'cloud') scope.textContent = tr('検索語、曲情報または字幕テキストがGoogle Cloudの選択したモデルに送信されます。','Queries, track metadata or subtitles are sent to the selected Google Cloud model.');
-    else if (available[shown].localEndpoint) scope.textContent = tr('入力データは指定したローカルAIサーバーに送信されます。外部APIキーは不要です。','Input data is sent to the specified local AI server. No external API key is required.');
+    else if (available[shown].localEndpoint) scope.textContent = tr('接続先はこのPC内のループバックアドレスに限られます。例: http://127.0.0.1:1234/v1','Use a loopback address on this computer, for example http://127.0.0.1:1234/v1.');
     else if (kind === 'local') scope.textContent = tr('選曲の曲情報と場面検索の字幕テキストをこのPCのOllamaに渡します。','Track metadata and subtitle text go to Ollama on this computer.');
     else if (kind === 'cli') scope.textContent = tr('公式CLIで先に自分のアカウントにログインしてください。AI実行時に検索語、曲情報または字幕テキストが提供元に送信されます。','Sign in to your own account in the official CLI first. AI requests send your query and track metadata or subtitle text to the provider.');
     else scope.textContent = tr('検索語、曲情報または字幕テキストを選択したAPIに送信します。APIの利用枠・料金が適用されます。','Your query and track metadata or subtitle text go to this API. API quotas and billing apply.');
@@ -1495,11 +1497,17 @@ async function transcribeTrack() {
   custom.autocomplete = 'off';
   custom.hidden = true;
   const languageFields = element('div',null,'language-picker');
-  languageFields.append(pick.field,labelled(tr('ISO言語コード（その他）','ISO language code (other)'),custom));
-  pick.select.onchange = () => { custom.hidden = pick.select.value !== 'custom'; };
+  const customField = labelled(tr('ISO言語コード（その他）','ISO language code (other)'),custom);
+  customField.hidden = true;
+  languageFields.append(pick.field,customField);
+  pick.select.onchange = () => {
+    const showCustom = pick.select.value === 'custom';
+    customField.hidden = custom.hidden = !showCustom;
+    custom.required = showCustom;
+  };
   const selected = current;
   if (!await modal(tr('音声をローカルで文字起こし','Transcribe audio locally'),languageFields)) return;
-  const language = pick.select.value === 'auto' ? 'auto' : pick.select.value === 'custom' ? custom.value.trim().toLowerCase() : transcriptionLanguages[Number(pick.select.value)-1]?.[0];
+  const language = pick.select.value === 'custom' ? custom.value.trim().toLowerCase() : pick.select.value;
   if (!/^(auto|[a-z]{2,3})$/.test(language || '')) {
     $('transcriptStatus').value = tr('ISO 639-1/639-2形式の言語コードを入力してください（例: sv、cs、el）。','Enter an ISO 639-1/639-2 language code, for example sv, cs, or el.');
     return;

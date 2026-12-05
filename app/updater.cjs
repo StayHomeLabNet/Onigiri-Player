@@ -150,6 +150,10 @@ function createUpdater({app,progress}) {
       const expected = windows ? 'Onigiri Player' : 'Onigiri Player.app';
       let directory;
       try {
+        if (windows && await fs.stat(path.join(target,'Uninstall.exe')).catch(error => {
+          if (error.code !== 'ENOENT') throw error;
+          return null;
+        })) throw Error('This copy was installed with Windows Setup. Download the new Setup from GitHub Releases and use a separate empty folder.');
         if (!releaseBundle(app) || path.basename(target) !== expected || (windows && path.basename(exe) !== 'Onigiri Player.exe') ||
             (!windows && target.includes('/AppTranslocation/'))) {
           throw Error('Move the extracted Onigiri Player application folder to a writable location and try again.');

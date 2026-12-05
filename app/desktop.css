@@ -447,6 +447,7 @@ dialog.settings-modal #dialogFields details.setup-details>summary {display:list-
 .setup-state::before {content:'●'; margin-right:.35rem}
 .setup-details .setup-overview {margin-top:.6rem}
 .share-selection-hint {color:var(--muted); font-size:.86rem; line-height:1.45; margin:.5rem 0}
+.lan-security-warning {padding:.55rem .7rem; margin:.5rem 0; border:1px solid var(--line); border-radius:8px; font-size:.86rem; line-height:1.45}
 dialog.settings-modal {width:min(95vw,980px); max-width:980px}
 .settings-shell {height:min(70vh,680px)}
 .key-feedback,[role=status] {overflow-wrap:anywhere}

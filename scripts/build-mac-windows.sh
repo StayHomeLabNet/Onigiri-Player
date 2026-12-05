@@ -2,10 +2,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(node -p "require('./app/package.json').version")
-runtime_dir=${ONIGIRI_RUNTIME_DIR:-"${TMPDIR:-/tmp}/onigiri-electron-45.5.0"}
-electron=45.5.0
-mkdir -p "$runtime_dir" dist
-out="$PWD/dist"
+electron=45.6.1
+runtime_dir=${ONIGIRI_RUNTIME_DIR:-"${TMPDIR:-/tmp}/onigiri-electron-$electron"}
+out=${ONIGIRI_DIST_DIR:-"$PWD/dist"}
+mkdir -p "$runtime_dir" "$out"
+out=$(cd "$out" && pwd)
 source_dir="$PWD/app"
 work=$(mktemp -d "${TMPDIR:-/tmp}/onigiri-build.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -89,6 +90,7 @@ const fs = require("fs");
     if command -v makensis >/dev/null 2>&1; then
       local nsi="$target_dir/installer.nsi"
       local setup="$out/Onigiri-Player-$version-Windows-$arch-Setup.exe"
+      node scripts/nsis-uninstall-list.cjs "$appdir" > "$target_dir/uninstall-files.nsh"
       cat > "$nsi" <<NSI
 Unicode True
 Name "Onigiri Player $version"
@@ -104,6 +106,21 @@ UninstPage uninstConfirm
 UninstPage instfiles
 
 Section "Install"
+  FindFirst \$0 \$1 "\$INSTDIR\\*"
+  IfErrors install_files
+  check_directory:
+    StrCmp \$1 "" directory_empty
+    StrCmp \$1 "." next_entry
+    StrCmp \$1 ".." next_entry
+    FindClose \$0
+    Abort "Choose an empty folder. If upgrading, use a new folder and back up any personal files in the old installation before removing it."
+  next_entry:
+    FindNext \$0 \$1
+    IfErrors directory_empty
+    Goto check_directory
+  directory_empty:
+    FindClose \$0
+  install_files:
   SetOutPath "\$INSTDIR"
   File /r "$appdir\\*.*"
   WriteUninstaller "\$INSTDIR\\Uninstall.exe"
@@ -121,8 +138,12 @@ SectionEnd
 
 Section "Uninstall"
   Delete "\$DESKTOP\\Onigiri Player.lnk"
-  RMDir /r "\$SMPROGRAMS\\Onigiri Player"
-  RMDir /r "\$INSTDIR"
+  Delete "\$SMPROGRAMS\\Onigiri Player\\Onigiri Player.lnk"
+  Delete "\$SMPROGRAMS\\Onigiri Player\\Uninstall.lnk"
+  RMDir "\$SMPROGRAMS\\Onigiri Player"
+  !include "$target_dir/uninstall-files.nsh"
+  Delete "\$INSTDIR\\Uninstall.exe"
+  RMDir "\$INSTDIR"
   DeleteRegKey HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OnigiriPlayer"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 SectionEnd
@@ -133,8 +154,21 @@ NSI
     mkdir "$target_dir/Onigiri Player"
     find "$target_dir" -mindepth 1 -maxdepth 1 ! -name 'Onigiri Player' -exec mv {} "$target_dir/Onigiri Player/" \;
     appdir="$target_dir/Onigiri Player"
-    mv "$appdir/electron" "$appdir/onigiri-player"
-    chmod +x "$appdir/onigiri-player"
+    mv "$appdir/electron" "$appdir/onigiri-player-bin"
+    mkdir "$appdir/sandbox"
+    mv "$appdir/chrome-sandbox" "$appdir/sandbox/chrome-sandbox"
+    chmod 0755 "$appdir/sandbox/chrome-sandbox"
+    cat > "$appdir/onigiri-player" <<LAUNCHER
+#!/bin/sh
+set -eu
+app_dir=\$(CDPATH='' cd -- "\$(dirname -- "\$0")" && pwd)
+helper=/usr/lib/onigiri-player/$electron/chrome-sandbox
+if [ -x "\$helper" ]; then
+  export CHROME_DEVEL_SANDBOX="\$helper"
+fi
+exec "\$app_dir/onigiri-player-bin" "\$@"
+LAUNCHER
+    chmod +x "$appdir/onigiri-player" "$appdir/onigiri-player-bin"
     ditto "$source_dir" "$appdir/resources/app"
     cat > "$appdir/onigiri-player.desktop" <<DESKTOP
 [Desktop Entry]

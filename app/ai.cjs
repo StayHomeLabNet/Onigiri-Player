@@ -58,6 +58,17 @@ const text = (value,max) => typeof value === 'string' ? value.slice(0,max) : '';
 const limitedArray = (value,max) => Array.isArray(value) ? value.slice(0,max) : [];
 const duration = value => Number.isFinite(value) && value > 0 ? value : 0;
 
+function localEndpointUrl(endpoint) {
+  let url;
+  try { url = new URL(endpoint); } catch { throw new AIError('localEndpoint'); }
+  if (url.hostname === 'localhost') url.hostname = '127.0.0.1';
+  if (!['http:','https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash ||
+      (url.hostname !== '[::1]' && !/^127\.\d+\.\d+\.\d+$/.test(url.hostname))) {
+    throw new AIError('localEndpoint');
+  }
+  return url.href.replace(/\/+$/,'');
+}
+
 function providerSettings(config = {}, override) {
   const saved = config.ai || {};
   const provider = override?.provider ?? saved.provider ?? 'ollama';
@@ -67,7 +78,7 @@ function providerSettings(config = {}, override) {
   const executable = override?.executable ?? saved.profiles?.[provider]?.executable;
   const endpoint = override?.endpoint ?? profile.endpoint ?? providers[provider].localEndpoint;
   return {provider,model:text(model,180).trim() || providers[provider].defaultModel || '',executable:text(executable,4096).trim(),
-    ...(providers[provider].localEndpoint ? {endpoint:text(endpoint,2048).trim().replace(/\/+$/,'')} : {}),
+    ...(providers[provider].localEndpoint ? {endpoint:localEndpointUrl(text(endpoint,2048).trim() || providers[provider].localEndpoint)} : {}),
     ...(providers[provider].kind === 'cloud' ? {project:text(override?.project ?? profile.project,63).trim(),location:text(override?.location ?? profile.location,40).trim() || 'global'} : {})};
 }
 function credentialName(provider) {
@@ -99,8 +110,8 @@ async function discoverAI({configuration = () => ({}),readCredentials,fetcher = 
       return;
     }
     if (provider.localEndpoint) {
-      const endpoint = String(profiles[id]?.endpoint || provider.localEndpoint).replace(/\/+$/,'');
       try {
+        const endpoint = localEndpointUrl(profiles[id]?.endpoint || provider.localEndpoint);
         const response = await fetcher(endpoint+'/models',{method:'GET',headers:{},redirect:'error',signal:AbortSignal.timeout(2500)});
         if (!response.ok) throw Error('Local server unavailable');
         const body = await response.json();
@@ -170,14 +181,14 @@ async function listAIModels(provider,{configuration = () => ({}),overrideExecuta
   }
   if (provider === 'vertex') return {models:[],source:'unavailable'};
   if (providers[provider].localEndpoint) {
-    const endpoint = String(configuration().ai?.profiles?.[provider]?.endpoint || providers[provider].localEndpoint).replace(/\/+$/,'');
     try {
+      const endpoint = localEndpointUrl(configuration().ai?.profiles?.[provider]?.endpoint || providers[provider].localEndpoint);
       const response = await fetcher(endpoint+'/models',{method:'GET',headers:{},redirect:'error',signal:AbortSignal.timeout(8000)});
       if (!response.ok) return {models:[],source:'unavailable',code:'connection'};
       const data = await response.json();
       const models = modelNames((Array.isArray(data.data) ? data.data : []).map(item => item?.id));
       return {models,source:models.length ? 'live' : 'unavailable'};
-    } catch { return {models:[],source:'unavailable',code:'connection'}; }
+    } catch (error) { return {models:[],source:'unavailable',code:error instanceof AIError ? error.code : 'connection'}; }
   }
   if (provider === 'claude') return {models:['sonnet','opus','haiku'],source:'suggested'};
   if (provider === 'codex') {
@@ -368,7 +379,7 @@ async function requestModel(fetcher,provider,model,key,task,system,input,schema,
   }
   if (providers[provider]?.localEndpoint) {
     const localEndpoint = localBase || providers[provider].localEndpoint;
-    const response = await send(String(localEndpoint).replace(/\/+$/,'')+'/chat/completions',{}, {
+    const response = await send(localEndpointUrl(localEndpoint)+'/chat/completions',{}, {
       model,temperature:0,max_tokens:4096,
       messages:[{role:'system',content:system+'\nReturn only JSON matching this schema: '+JSON.stringify(schema)},{role:'user',content:payload}],
       response_format:{type:'json_object'}

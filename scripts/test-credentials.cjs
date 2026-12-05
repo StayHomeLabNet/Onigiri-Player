@@ -13,6 +13,7 @@ test('credential writes are merged, private and recoverable after OS storage err
   const sealed = new Map();
   let available = false;
   const safeStorage = {
+    getSelectedStorageBackend: () => 'gnome_libsecret',
     isAsyncEncryptionAvailable: async () => available,
     async encryptStringAsync(text) {
       const ciphertext = 'sealed-'+sealed.size;

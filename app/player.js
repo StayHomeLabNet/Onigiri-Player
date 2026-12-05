@@ -1578,6 +1578,7 @@ async function sharing() {
   }
   const deviceTimer = activeLan ? setInterval(() => updateDevices(),1000) : null;
   const accepted = await modal(tr('ブラウザ・LAN共有','Browser and LAN sharing'),labelled(tr('ネットワーク','Network'),network),
+      element('p',tr('LAN共有は暗号化されないHTTP通信です。共有ファイル、字幕、ペアリング情報がネットワーク上で見える可能性があります。信頼できるプライベートネットワークでのみ利用してください。','LAN sharing uses unencrypted HTTP. Shared files, subtitles, and pairing information may be visible on the network. Use it only on a trusted private network.'),'lan-security-warning'),
       connection,devices,labelled(tr('表示する項目','Show items'),picker),selectionHint,selectShown,clearSelection,shareList);
   if (deviceTimer) clearInterval(deviceTimer);
   clearTimeout(urlCopyTimer);
