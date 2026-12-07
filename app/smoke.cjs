@@ -325,7 +325,16 @@ module.exports = async ({window,settings,smokeInfo,browserUrl,sleepBlocked}) => 
     assert.equal(await evaluate('media.paused'),true,'Switching to host controls pauses this device');
   } finally { view.close(); }
   if (smokeInfo) {
-    const makeView = partition => new BrowserWindow({width:440,height:780,show:false,webPreferences:{sandbox:true,partition}});
+    const makeView = partition => {
+      const view = new BrowserWindow({width:440,height:780,show:false,webPreferences:{sandbox:true,partition}});
+      // Trust only this smoke run's LAN certificate; production keeps normal TLS validation.
+      view.webContents.session.setCertificateVerifyProc(({hostname,certificate},callback) => {
+        let matches = false;
+        try { matches = hostname === new URL(smokeInfo.url).hostname && new (require('node:crypto').X509Certificate)(certificate.data).fingerprint256 === smokeInfo.fingerprint; } catch {}
+        callback(matches ? 0 : -3);
+      });
+      return view;
+    };
     const first = makeView('smoke-lan-device-1'), second = makeView('smoke-lan-device-2');
     const run = view => (code,gesture) => view.webContents.executeJavaScript(code,gesture);
     const devices = [run(first),run(second)];
@@ -358,7 +367,7 @@ module.exports = async ({window,settings,smokeInfo,browserUrl,sleepBlocked}) => 
       await wait('!paired && !document.querySelector("#pair").hidden',devices[0]);
       assert.equal(await devices[1]('paired && !media.paused'),true);
       await capture(second,'lan-converted-video');
-      console.log('LAN playback passed: two paired browsers, insecure-origin DSP, converted video & subtitles, range seek, host authorization and device revocation');
+      console.log('LAN playback passed: two paired HTTPS browsers, DSP, converted video & subtitles, range seek, host authorization and device revocation');
     } finally { first.close(); second.close(); }
     await js(`document.querySelector('[data-purpose=video]').click(); if ($('sidebar').hidden) $('drawerToggle').click(); $('queueView').value='queue'; $('queueView').dispatchEvent(new Event('change')); enqueue([items.get(${JSON.stringify(smokeInfo.video)})],true);`,true);
     await wait('media.readyState >= 2 && media.videoWidth > 0');

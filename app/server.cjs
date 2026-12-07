@@ -1,4 +1,5 @@
 const http = require('node:http');
+const https = require('node:https');
 const fs = require('node:fs');
 const { pipeline } = require('node:stream');
 const { randomBytes, randomInt } = require('node:crypto');
@@ -72,10 +73,18 @@ async function readJsonBody(req, maxBytes = 512) {
     return null;
   }
 }
-async function startServer({address, files, shared, state, control, converter, conversion = () => false, shareItem = id => files.get(id)}) {
+async function startServer({address, files, shared, state, control:dispatchControl, converter, tls, protocol = 'http', sessionMinutes = 120, codeMinutes = 10, now = Date.now, conversion = () => false, shareItem = id => files.get(id)}) {
   const desktopKey = randomBytes(32).toString('hex');
   const local = address === '127.0.0.1';
-  const code = String(randomInt(0, 1000000)).padStart(6, '0');
+  if (!['http','https'].includes(protocol)) throw Error('Invalid LAN protocol.');
+  if (local) protocol = 'http';
+  const secure = protocol === 'https';
+  if (secure && (!tls?.key || !tls?.cert)) throw Error('HTTPS sharing requires a TLS certificate.');
+  const minutes = (value,fallback) => Number.isFinite(Number(value)) ? Math.min(1440,Math.max(1,Number(value))) : fallback;
+  sessionMinutes = minutes(sessionMinutes,120);
+  codeMinutes = minutes(codeMinutes,10);
+  let code = String(randomInt(0, 1000000)).padStart(6, '0');
+  let codeExpiresAt = now()+codeMinutes*60000;
   const cookieName = 'onigiri_'+randomBytes(8).toString('hex');
   const cookiePattern = new RegExp('(?:^|;\\s*)'+cookieName+'=([a-f0-9]{48})(?:;|$)');
   const browserLaunches = new Map();
@@ -83,8 +92,13 @@ async function startServer({address, files, shared, state, control, converter, c
   const sockets = new Set();
   const streamedBy = new Map();
   let attempts = 0;
-  let attemptWindow = Date.now();
-  const server = http.createServer({headersTimeout:10000,requestTimeout:30000},async (req, res) => {
+  let attemptWindow = now();
+  const allowed = (token,id) => shared().has(id) && sessions.has(token) &&
+    (sessions.get(token).sharedIds === null || sessions.get(token).sharedIds.includes(id));
+  const expire = () => {
+    for (const [token,device] of sessions) if (device.expiresAt !== null && device.expiresAt <= now()) revoke(token);
+  };
+  const server = (secure ? https : http).createServer({headersTimeout:10000,requestTimeout:30000,...(secure && {key:tls.key,cert:tls.cert,minVersion:'TLSv1.2'})},async (req, res) => {
     res.setHeader('Cache-Control','no-store');
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Referrer-Policy','no-referrer');
@@ -94,7 +108,26 @@ async function startServer({address, files, shared, state, control, converter, c
     let url;
     try { url = new URL(req.url, 'http://localhost'); } catch { return send(400,{}); }
     const session = req.headers.cookie?.match(cookiePattern)?.[1];
+    expire();
     const approved = () => sessions.has(session);
+    const control = command => {
+      // Recheck after asynchronous body reads: expiry/revocation can happen
+      // while an authenticated request is still uploading its JSON body.
+      expire();
+      const device = sessions.get(session);
+      if (!device?.control) return false;
+      if (device.sharedIds !== null) {
+        const host = state();
+        if (command.action === 'selectTrack') {
+          if (!allowed(session,host.queue?.find(item => item.index === command.value)?.id)) return false;
+        } else if (command.action === 'selectList') {
+          const list = host.lists?.find(item => item.index === command.value);
+          if (!list?.ids?.length || !list.ids.every(id => allowed(session,id))) return false;
+        } else if (!allowed(session,host.currentId)) return false;
+      }
+      dispatchControl(command);
+      return true;
+    };
     async function media(item, id, desktop = false) {
       if (!item?.path) return send(404,{});
       if (!desktop) {
@@ -114,58 +147,77 @@ async function startServer({address, files, shared, state, control, converter, c
         if (!res.destroyed) send(error.status || 422,{conversion:false});
         return;
       }
-      if (!res.destroyed && (desktop || (approved() && shared().has(id)))) return serveMedia(req,res,output);
+      expire();
+      if (!res.destroyed && (desktop || allowed(session,id))) return serveMedia(req,res,output);
     }
     if (req.method === 'POST') {
-      if (req.headers.origin !== `http://${req.headers.host}`) return send(403, {});
+      if (req.headers.origin !== `${protocol}://${req.headers.host}`) return send(403, {});
       if (url.pathname === (local ? '/connect' : '/pair')) {
         if (!local) {
-          if (Date.now() - attemptWindow > 60000) { attempts = 0; attemptWindow = Date.now(); }
+          if (now() - attemptWindow > 60000) { attempts = 0; attemptWindow = now(); }
           if (++attempts > 20) return send(429,{});
         }
         const body = await readJsonBody(req);
         if (local) {
           const expires = browserLaunches.get(body?.token);
           if (!browserLaunches.delete(body?.token) || expires <= Date.now()) return send(403,{});
-        } else if (body?.code !== code) return send(403,{});
+        } else if (codeExpiresAt <= now() || body?.code !== code) return send(403,{});
         if (approved()) return send(200,{});
         if (sessions.size >= 32) {
           if (!local) return send(429,{});
           revoke(sessions.keys().next().value);
         }
         const token = randomBytes(24).toString('hex');
-        sessions.set(token, {id:randomBytes(8).toString('hex'), name:deviceLabel(req.headers['user-agent']), control:local});
-        res.setHeader('Set-Cookie', `${cookieName}=${token}; HttpOnly; SameSite=Strict; Path=/`);
+        sessions.set(token, {id:randomBytes(8).toString('hex'), name:deviceLabel(req.headers['user-agent']), control:local,
+          createdAt:now(),expiresAt:local ? null : now()+sessionMinutes*60000,sharedIds:null,revision:0});
+        res.setHeader('Set-Cookie', `${cookieName}=${token}; HttpOnly; SameSite=Strict; Path=/${secure ? '; Secure' : ''}`);
         return send(200, {});
       }
       if (url.pathname === '/control' && sessions.get(session)?.control) {
         const action = url.searchParams.get('action');
         const value = Number(url.searchParams.get('value'));
+        const restricted = sessions.get(session).sharedIds !== null;
+        if (restricted) {
+          const host = state();
+          if (action === 'selectTrack') {
+            const item = host.queue?.find(item => item.index === value);
+            if (!item || !allowed(session,item.id)) return send(403,{});
+          } else if (action === 'selectList') {
+            const list = host.lists?.find(list => list.index === value);
+            if (!list?.ids?.length || !list.ids.every(id => allowed(session,id))) return send(403,{});
+          } else if (action === 'next' || action === 'previous') {
+            const queue = host.queue?.filter(item => allowed(session,item.id)) || [];
+            const target = action === 'next' ? queue.find(item => item.index > host.index) : queue.findLast(item => item.index < host.index);
+            if (!target) return send(403,{});
+            if (!control({action:'selectTrack',value:target.index})) return send(403,{});
+            return send(200,{});
+          } else if (!allowed(session,host.currentId)) return send(403,{});
+        }
         if (['toggle','stop','previous','next','seek','volume','speed'].includes(action) && Number.isFinite(value)) {
           if (action === 'speed' && (value < .25 || value > 3)) return send(403,{});
-          control({action,value});
+          if (!control({action,value})) return send(403,{});
           return send(200,{});
         }
         if (action === 'subtitle') {
           const body = await readJsonBody(req, 512);
           if (typeof body?.enabled === 'boolean') {
-            control({action,value:{enabled:body.enabled}});
+            if (!control({action,value:{enabled:body.enabled}})) return send(403,{});
             return send(200,{});
           }
         }
         if (['selectTrack','selectList'].includes(action) && Number.isInteger(value) && value >= 0 && value < 10000) {
-          control({action,value});
+          if (!control({action,value})) return send(403,{});
           return send(200,{});
         }
         if (action === 'tuning' && Number.isFinite(value) && value >= -100 && value <= 100) {
-          control({action,value});
+          if (!control({action,value})) return send(403,{});
           return send(200,{});
         }
         if (action === 'ambience') {
           const body = await readJsonBody(req, 512);
           const volume = Number(body?.volume);
           if (['off','rain','fire','wind','ocean','brown','pink','forest','stream','fan','white'].includes(body?.mode) && Number.isFinite(volume)) {
-            control({action,value:{mode:body.mode,volume:Math.min(1,Math.max(0,volume))}});
+            if (!control({action,value:{mode:body.mode,volume:Math.min(1,Math.max(0,volume))}})) return send(403,{});
             return send(200,{});
           }
         }
@@ -173,21 +225,21 @@ async function startServer({address, files, shared, state, control, converter, c
           const body = await readJsonBody(req, 512);
           const minutes = Number(body?.minutes);
           if (Number.isFinite(minutes) && (minutes === 0 || (minutes >= 0.1 && minutes <= 720))) {
-            control({action,value:{minutes,finishTrack:Boolean(body?.finishTrack)}});
+            if (!control({action,value:{minutes,finishTrack:Boolean(body?.finishTrack)}})) return send(403,{});
             return send(200,{});
           }
         }
         if (action === 'meditation') {
           const body = await readJsonBody(req, 512);
           if (['start','pause','end','extend'].includes(body?.command)) {
-            control({action,value:{command:body.command}});
+            if (!control({action,value:{command:body.command}})) return send(403,{});
             return send(200,{});
           }
         }
         if (action === 'sound') {
           const body = await readJsonBody(req, 2048);
           if (body?.sound && typeof body.sound === 'object' && !Array.isArray(body.sound)) {
-            control({action,value:OnigiriSound.settings(body.sound)});
+            if (!control({action,value:OnigiriSound.settings(body.sound)})) return send(403,{});
             return send(200,{});
           }
         }
@@ -218,22 +270,30 @@ async function startServer({address, files, shared, state, control, converter, c
       return media(files.get(id),id,true);
     }
     if (!approved()) return send(401,{});
-    if (url.pathname === '/library') return send(200, [...shared()].flatMap(id => {
+    res.setHeader('X-Onigiri-Library-Revision',String(sessions.get(session).revision));
+    if (url.pathname === '/library') return send(200, [...shared()].filter(id => allowed(session,id)).flatMap(id => {
       const item = shareItem(id);
       return item ? [{id,name:item.name,...(item.youtube ? {youtube:item.youtube,embeddable:item.embeddable} : {})}] : [];
     }));
     if (url.pathname === '/capabilities') return send(200,{conversion:conversion()});
     if (url.pathname === '/state') {
+      res.setHeader('X-Onigiri-Library-Revision',String(sessions.get(session).revision));
       const control = Boolean(sessions.get(session)?.control);
-      return send(200,control ? {...state(),control} : {control});
+      if (!control) return send(200,{control});
+      const host = state();
+      if (sessions.get(session).sharedIds === null) return send(200,{...host,control});
+      const visible = allowed(session,host.currentId);
+      const queue = (host.queue || []).filter(item => allowed(session,item.id));
+      const lists = (host.lists || []).filter(list => list.ids?.length && list.ids.every(id => allowed(session,id)));
+      return send(200,{...(visible ? host : {title:'',time:0,duration:0,playing:false,external:true,index:host.index}),queue,lists,control});
     }
     if (url.pathname.startsWith('/media/')) {
       const id = url.pathname.slice(7);
-      return shared().has(id) ? media(files.get(id),id) : send(404,{});
+      return allowed(session,id) ? media(files.get(id),id) : send(404,{});
     }
     if (url.pathname.startsWith('/subtitles/')) {
       const id = url.pathname.slice(11);
-      if (!shared().has(id) || !files.has(id)) return send(404,{});
+      if (!allowed(session,id) || !files.has(id)) return send(404,{});
       const tracks = files.get(id).subtitles || [];
       const index = url.searchParams.get('track');
       if (index === null) return send(200,tracks.map(track => track.name));
@@ -258,13 +318,28 @@ async function startServer({address, files, shared, state, control, converter, c
     server.once('error',reject);
     server.listen(0,address,resolve);
   });
-  const url = `http://${address}:${server.address().port}`;
+  const url = `${protocol}://${address}:${server.address().port}`;
   function revoke(token) {
     sessions.delete(token);
     for (const [response,stream] of streamedBy) if (stream.session === token) response.destroy();
   }
+  const expiryTimer = setInterval(expire,1000);
+  expiryTimer.unref();
   return {
-    url, desktopKey, code,
+    url, desktopKey, get code() { return code; },
+    info:() => ({code,codeExpiresAt,sessionMinutes,codeMinutes}),
+    setPolicy(policy) {
+      sessionMinutes = minutes(policy.sessionMinutes ?? 120,120);
+      const lifetime = minutes(policy.codeMinutes ?? 10,10);
+      if (lifetime !== codeMinutes) { codeMinutes = lifetime; codeExpiresAt = now()+codeMinutes*60000; }
+    },
+    rotateCode() {
+      const previous = code;
+      do { code = String(randomInt(0,1000000)).padStart(6,'0'); } while (code === previous);
+      codeExpiresAt = now()+codeMinutes*60000;
+      // Keep the rate limit: repeated rotation must not enable brute force.
+      return this.info();
+    },
     browserUrl() {
       if (!local) return url;
       const now = Date.now();
@@ -274,7 +349,25 @@ async function startServer({address, files, shared, state, control, converter, c
       browserLaunches.set(token,now+120000);
       return url+'/#connect='+token;
     },
-    devices:() => [...sessions.values()],
+    devices:() => { expire(); return [...sessions.values()].map(device => ({...device,sharedIds:device.sharedIds === null ? null : [...device.sharedIds]})); },
+    configureDevice(id,patch) {
+      expire();
+      for (const [token,device] of sessions) {
+        if (device.id !== id) continue;
+        if (Object.hasOwn(patch,'minutes') && (!Number.isFinite(patch.minutes) || patch.minutes < 1 || patch.minutes > 1440)) throw Error('Invalid connection lifetime.');
+        if (Object.hasOwn(patch,'sharedIds')) {
+          if (patch.sharedIds !== null && (!Array.isArray(patch.sharedIds) || patch.sharedIds.length > 2000 || patch.sharedIds.some(id => typeof id !== 'string'))) throw Error('Invalid device share scope.');
+          device.sharedIds = patch.sharedIds === null ? null : [...new Set(patch.sharedIds.filter(id => shared().has(id)))];
+        }
+        if (Object.hasOwn(patch,'minutes')) {
+          device.expiresAt = now()+patch.minutes*60000;
+        }
+        device.revision++;
+        for (const [response,stream] of streamedBy) if (stream.session === token && !allowed(token,stream.id)) response.destroy();
+        return true;
+      }
+      return false;
+    },
     permission(id, allowed) {
       for (const [token, device] of sessions) {
         if (device.id !== id) continue;
@@ -283,9 +376,12 @@ async function startServer({address, files, shared, state, control, converter, c
       }
     },
     refreshShares() {
-      for (const [response,stream] of streamedBy) if (!shared().has(stream.id)) response.destroy();
+      expire();
+      for (const device of sessions.values()) device.revision++;
+      for (const [response,stream] of streamedBy) if (!allowed(stream.session,stream.id)) response.destroy();
     },
     close() {
+      clearInterval(expiryTimer);
       sessions.clear();
       browserLaunches.clear();
       server.close();

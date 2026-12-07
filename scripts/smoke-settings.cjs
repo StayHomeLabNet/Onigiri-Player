@@ -7,7 +7,7 @@ module.exports = async ({window}) => {
       if (await js(expression)) return;
       await delay(100);
     }
-    throw Error('Settings timed out: '+expression);
+    throw Error('Settings timed out: '+expression+' · '+JSON.stringify(await js("({protocol:state?.lanProtocol,modal:$('modal').open,status:$('status').textContent})")));
   };
   await wait('Boolean(state && config.aiProviders)');
   await js(`window.hoverChanges=[]; window.hoverObserver=new MutationObserver(records=>window.hoverChanges.push(...records.map(r=>r.target.id+':'+r.attributeName)));
@@ -24,6 +24,31 @@ module.exports = async ({window}) => {
   assert.deepEqual(afterHover,buttonBounds,'Hovering does not move the button');
   assert.deepEqual(await js('window.hoverChanges'),[],'Unchanged controls are not rewritten by the playback timer');
   await js('hoverObserver.disconnect(); undefined');
+  await js("state.language='en'; window.settingsTask=openSettings('general'); undefined");
+  await wait("$('modal').open && Boolean($('lanProtocol'))");
+  assert.equal(await js("$('lanProtocol').value"),'http','LAN defaults to HTTP');
+  await js("$('lanProtocol').value='https'; $('lanProtocol').dispatchEvent(new Event('change')); $('modal').close(); undefined");
+  await js('window.settingsTask');
+  await wait("!$('modal').open");
+  assert.notEqual(await js('state.lanProtocol'),'https','Cancelling does not save the protocol');
+  await js("window.settingsTask=openSettings('general'); undefined");
+  await wait("$('modal').open && Boolean($('lanProtocol'))");
+  await js("$('lanProtocol').value='https'; $('lanProtocol').dispatchEvent(new Event('change')); $('modal').close('ok'); undefined");
+  await js('window.settingsTask');
+  await wait("state.lanProtocol === 'https' && !$('modal').open");
+  assert.equal((await js('api.initial()')).options.lanProtocol,'https','Protocol is persisted');
+  await js("(async () => { activeLan = await api.lan((await api.interfaces())[0]); })()");
+  assert.match(await js('activeLan.url'),/^https:/);
+  assert.ok(await js('Boolean(activeLan.fingerprint)'));
+  await js("window.settingsTask=openSettings('general'); undefined");
+  await wait("$('modal').open && Boolean($('lanProtocol'))");
+  assert.equal(await js("$('lanProtocol').value"),'https','Saved selection reopens correctly');
+  await js("$('lanProtocol').value='http'; $('lanProtocol').dispatchEvent(new Event('change')); $('modal').close('ok'); undefined");
+  await js('window.settingsTask');
+  await wait("state.lanProtocol === 'http' && activeLan?.protocol === 'http'");
+  assert.match(await js('activeLan.url'),/^http:/,'Active sharing restarts with the selected protocol');
+  assert.equal(await js('Boolean(activeLan.fingerprint)'),false,'HTTP does not expose certificate actions');
+  await js("(async () => { await api.lan(''); activeLan=null; })()");
   await js("state.language='en'; openSettings('ai'); undefined");
   await wait("$('modal').open");
   await js(`(() => {
@@ -91,7 +116,7 @@ module.exports = async ({window}) => {
   await wait("$('modal').open && document.querySelector('.share-list')");
   assert.equal(await js("[...document.querySelectorAll('.share-list>div')].filter(row=>!row.hidden).map(row=>row.textContent.trim()).join('')"),'Queue video');
   assert.match(await js("document.querySelector('.share-selection-hint').textContent"),/1 selected items are outside/);
-  assert.match(await js("document.querySelector('.lan-security-warning').textContent"),/unencrypted HTTP.*trusted private network/);
+  assert.match(await js("document.querySelector('.lan-security-warning').textContent"),/uses HTTP.*not encrypted/);
   await js("[...$('dialogFields').querySelectorAll('button')].find(b=>b.textContent==='Share only items shown').click()");
   assert.equal(await js("[...document.querySelectorAll('.share-list input')].filter(c=>c.checked).length"),1);
   await js("$('modal').close(); undefined");

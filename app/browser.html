@@ -32,7 +32,7 @@
             <button id="previous" aria-label="前へ" data-en-aria="Previous">⏮</button><button id="togglePlay" class="primary" aria-label="再生／一時停止" data-en-aria="Play / Pause">▶</button><button id="stopLocal" aria-label="停止" data-en-aria="Stop">⏹</button><button id="next" aria-label="次へ" data-en-aria="Next">⏭</button>
             <button id="shuffleLocal" type="button" aria-pressed="false" data-en="Shuffle">シャッフル</button>
             <label><span data-en="Repeat">リピート</span> <select id="repeatLocal"><option value="off" data-en="Off">オフ</option><option value="one" data-en="Track">1曲</option><option value="all" data-en="Queue">全曲</option></select></label>
-            <label><span data-en="Speed">速度</span> <select id="speed"><option>.25</option><option>.5</option><option>.75</option><option selected>1</option><option>1.25</option><option>1.5</option><option>2</option><option>3</option></select></label>
+            <label><span data-en="Speed">速度</span> <select id="speed"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="2.5">2.5×</option><option value="3">3×</option></select></label>
             <button id="retryLocal" hidden data-en="Retry">再試行</button>
             <button id="convertLocal" hidden data-en="Play converted version">変換して再生</button>
           </div>
@@ -53,7 +53,7 @@
       <div class="seekline"><output id="hostTime">0:00</output><input id="seek" type="range" aria-label="ホストの再生位置" data-en-aria="Host position" min="0" max="1" value="0" step=".1"><output id="hostDuration">0:00</output></div>
       <div class="row host-controls"><button data-action="previous" aria-label="前へ" data-en-aria="Previous">⏮</button><button data-action="toggle" class="primary" aria-label="再生／一時停止" data-en-aria="Play / Pause">▶</button><button data-action="stop" aria-label="停止" data-en-aria="Stop">⏹</button><button data-action="next" aria-label="次へ" data-en-aria="Next">⏭</button>
       <button data-action="subtitle" id="hostSubtitle" aria-pressed="false" data-en="Subtitles">字幕</button>
-      <label><span data-en="Speed">速度</span> <select id="hostSpeed"><option>.25</option><option>.5</option><option>.75</option><option selected>1</option><option>1.25</option><option>1.5</option><option>2</option><option>3</option></select></label>
+      <label><span data-en="Speed">速度</span> <select id="hostSpeed"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="2.5">2.5×</option><option value="3">3×</option></select></label>
       <label><span data-en="Volume">音量</span> <input id="volume" type="range" min="0" max="1" value="0" step=".01"></label></div>
       <details id="hostSoundPanel"><summary data-en="Sound controls">音質・環境音</summary>
         <div class="browser-sounds">

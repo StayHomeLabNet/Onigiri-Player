@@ -1,5 +1,11 @@
 const {contextBridge,ipcRenderer,webUtils} = require('electron');
 const api = {};
+api.lanInfo = () => ipcRenderer.invoke('lanInfo');
+api.lanRotateCode = () => ipcRenderer.invoke('lanRotateCode');
+api.lanDevice = (id,patch) => ipcRenderer.invoke('lanDevice',id,patch);
+api.playlistMatch = entries => ipcRenderer.invoke('playlistMatch',entries);
+api.playlistExport = ids => ipcRenderer.invoke('playlistExport',ids);
+api.lanCertificateSave = () => ipcRenderer.invoke('lanCertificateSave');
 api.ttsInstall = (id,pythonPath) => ipcRenderer.invoke('ttsInstall',id,pythonPath);
 api.ttsInstallCancel = () => ipcRenderer.invoke('ttsInstallCancel');
 api.onTtsInstallProgress = callback => {

@@ -4,13 +4,31 @@ const media = $('media');
 const sameComputer = location.hostname === '127.0.0.1';
 const translatePage = OnigiriLocale.bind(document);
 let language = OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language);
-let queue = [], index = -1, revision = 0, fade, polling = false, hostState;
+let queue = [], index = -1, revision = 0, fade, polling = false, hostState, accessRevision;
 let effects, graphPromise, conversion = false, prepare, remoteMode = false, paired = false;
 let preference = {};
 let lastSave = 0;
 const soundFields = ['speed','repeatLocal','browserTuning','browserAmbience','browserAmbienceVolume'];
+function speedOption(select,rate) {
+  const speed = Math.min(3,Math.max(.25,Number(rate) || 1));
+  let option = Array.from(select.options).find(option => Number(option.value) === speed);
+  if (!option) {
+    option = document.createElement('option');
+    option.value = String(speed); option.textContent = speed+'×';
+    select.append(option);
+  }
+  select.value = option.value;
+  return speed;
+}
+function applyPlaybackSpeed() {
+  const speed = speedOption($('speed'),$('speed').value);
+  media.defaultPlaybackRate = speed;
+  media.playbackRate = speed;
+}
 try { preference = JSON.parse(localStorage.getItem('onigiri.browser.player') || '{}') || {}; } catch {}
 for (const field of soundFields) if (preference[field] !== undefined) $(field).value = preference[field];
+speedOption($('speed'),preference.speed ?? 1);
+applyPlaybackSpeed();
 let localShuffle = Boolean(preference.shuffleLocal);
 $('shuffleLocal').setAttribute('aria-pressed',String(localShuffle));
 if (Number.isFinite(preference.volume)) media.volume = Math.min(1,Math.max(0,preference.volume));
@@ -105,6 +123,7 @@ function syncTransport() {
   updateMediaSession();
 }
 function clearMedia() {
+  applyPlaybackSpeed();
   media.pause();
   effects?.clearReverb();
   media.removeAttribute('src');
@@ -120,6 +139,12 @@ function clearMedia() {
   syncTransport();
 }
 function disconnect(pairAgain = false) {
+  accessRevision = undefined;
+  if (pairAgain) {
+    savePreferences(true);
+    queue = []; index = -1;
+    $('library').replaceChildren();
+  }
   paired = false;
   hostState = undefined;
   connected(false);
@@ -157,7 +182,9 @@ async function enableEffects() {
 }
 async function fadeTrack() {
   if (fade) return fade;
-  if (media.paused) return;
+  // Hidden tabs can stop delivering animation frames (including lock-screen
+  // track changes), so never wait for a visual fade before changing sources.
+  if (media.paused || document.hidden) return;
   if (effects) {
     const now = effects.context.currentTime, gain = effects.fade.gain;
     gain.cancelScheduledValues(now);
@@ -248,6 +275,7 @@ async function select(next, {manual = true,converted = false,position} = {}) {
   media.hidden = false;
   media.onloadedmetadata = () => {
     if (token !== revision) return;
+    applyPlaybackSpeed();
     const audioOnly = media.videoWidth === 0;
     $('local').classList.toggle('audio-only',audioOnly);
     $('empty').hidden = !audioOnly;
@@ -265,7 +293,7 @@ async function select(next, {manual = true,converted = false,position} = {}) {
   media.oncanplay = () => { if (token === revision) status(); };
   media.src = src;
   media.preservesPitch = true;
-  media.playbackRate = Number($('speed').value);
+  applyPlaybackSpeed();
   attachSubtitles(item.id,token);
   if (effects) effects.context.resume();
   try { await media.play(); }
@@ -279,6 +307,7 @@ async function refresh() {
   if (!response) return;
   if (response.status === 401) return disconnect(true);
   if (!response.ok) return;
+  accessRevision = response.headers.get('X-Onigiri-Library-Revision');
   if (capabilities?.ok) conversion = (await capabilities.json()).conversion;
   paired = true;
   connected(true);
@@ -356,7 +385,15 @@ $('stopLocal').onclick = () => {
   syncTransport();
 };
 $('convertLocal').onclick = () => select(index,{converted:true,position:media.currentTime});
-$('speed').onchange = () => { media.playbackRate = Number($('speed').value); savePreferences(); };
+$('speed').onchange = () => { applyPlaybackSpeed(); savePreferences(); updateMediaSession(); };
+media.onratechange = () => {
+  // Source loading may emit a reset event before metadata is available.
+  if (media.readyState < 1 || !media.getAttribute('src')) return;
+  speedOption($('speed'),media.playbackRate);
+  applyPlaybackSpeed();
+  savePreferences();
+  updateMediaSession();
+};
 media.onplay = syncTransport;
 media.onended = () => {
   syncTransport();
@@ -416,6 +453,9 @@ async function poll() {
     if (response.status === 401) return disconnect(true);
     if (!response.ok) return;
     if (!paired) { await refresh(); return; }
+    const nextAccessRevision = response.headers.get('X-Onigiri-Library-Revision');
+    if (accessRevision !== undefined && nextAccessRevision !== accessRevision) await refresh();
+    accessRevision = nextAccessRevision;
     hostState = await response.json();
     if (!remoteMode) return;
     $('title').textContent = hostState.title || '—';
@@ -425,7 +465,7 @@ async function poll() {
     $('seek').max = hostState.duration || 1;
     if (document.activeElement !== $('seek')) $('seek').value = hostState.time || 0;
     if (document.activeElement !== $('volume')) $('volume').value = hostState.volume || 0;
-    if (document.activeElement !== $('hostSpeed')) $('hostSpeed').value = String(hostState.speed ?? 1);
+    if (document.activeElement !== $('hostSpeed')) speedOption($('hostSpeed'),hostState.speed ?? 1);
     $('hostSubtitle').setAttribute('aria-pressed',String(Boolean(hostState.subtitle?.enabled)));
     $('hostSubtitle').disabled = !hostState.control || hostState.external || !hostState.subtitle?.available;
     for (const el of $('host').querySelectorAll('input,button,select')) {

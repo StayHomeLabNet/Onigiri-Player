@@ -25,8 +25,8 @@ function releaseBundle(app,platform = process.platform) {
   const expected = platform === 'win32' ? 'Onigiri Player' : 'Onigiri Player.app';
   const appPath = paths.join(target,platform === 'win32' ? 'resources' : 'Contents/Resources','app');
   const equal = (a,b) => platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
-  return paths.basename(target) === expected &&
-    (platform !== 'win32' || paths.basename(executable) === 'Onigiri Player.exe') &&
+  return equal(paths.basename(target),expected) &&
+    (platform !== 'win32' || equal(paths.basename(executable),'Onigiri Player.exe')) &&
     equal(paths.normalize(app.getAppPath()),paths.normalize(appPath));
 }
 function releaseAsset(release, {platform = process.platform,arch = process.arch,current = version,allowCurrent = false} = {}) {
@@ -150,11 +150,8 @@ function createUpdater({app,progress}) {
       const expected = windows ? 'Onigiri Player' : 'Onigiri Player.app';
       let directory;
       try {
-        if (windows && await fs.stat(path.join(target,'Uninstall.exe')).catch(error => {
-          if (error.code !== 'ENOENT') throw error;
-          return null;
-        })) throw Error('This copy was installed with Windows Setup. Download the new Setup from GitHub Releases and use a separate empty folder.');
-        if (!releaseBundle(app) || path.basename(target) !== expected || (windows && path.basename(exe) !== 'Onigiri Player.exe') ||
+        if (!releaseBundle(app) || (windows ? path.win32.basename(target).toLowerCase() !== expected.toLowerCase() : path.basename(target) !== expected) ||
+            (windows && path.win32.basename(exe).toLowerCase() !== 'Onigiri Player.exe'.toLowerCase()) ||
             (!windows && target.includes('/AppTranslocation/'))) {
           throw Error('Move the extracted Onigiri Player application folder to a writable location and try again.');
         }

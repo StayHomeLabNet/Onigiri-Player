@@ -135,7 +135,11 @@ dialog h2 {font-size:1.35rem;margin-bottom:1rem}
 #dialogFields .youtube-setup-steps {margin:.65rem 0;padding-left:1.5rem;color:var(--muted);font-size:.85rem;line-height:1.5}
 #dialogFields .youtube-setup-links {justify-content:flex-start;gap:.4rem;flex-wrap:wrap}
 #dialogFields .youtube-setup-links button {font-size:.8rem}
-.lan-card {display:grid;grid-template-columns:auto 1fr;align-items:center;gap:1rem;padding:.8rem;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.lan-card {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:1rem;padding:.8rem;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.lan-fingerprint {display:block;overflow-wrap:anywhere;font-size:.75rem;line-height:1.5;margin:.4rem 0}
+.lan-device-card {padding:.7rem;margin:.6rem 0;border:1px solid var(--line);border-radius:8px}
+.lan-device-scope {max-height:180px;overflow:auto;margin:.5rem 0}
+.lan-device-scope label {display:flex;align-items:center;gap:.5rem;margin:.3rem 0;overflow-wrap:anywhere}
 .lan-card canvas {width:116px;height:116px;border-radius:7px}
 .lan-code {display:block;font-size:1.9rem;letter-spacing:.13em;font-variant-numeric:tabular-nums}
 .lan-url {display:inline-flex;align-items:center;gap:.45rem;flex-wrap:wrap;padding:.24rem .5rem;margin:.2rem 0 .45rem;border:1px solid var(--line);border-radius:7px;background:transparent;color:inherit;text-align:left;cursor:pointer}

@@ -84,6 +84,7 @@ const fs = require("fs");
 })().catch(e => { console.error(e); process.exit(1); });
 ' "$runtime_dir/resedit/node_modules/resedit/cjs.cjs" "$appdir/Onigiri Player.exe" "$source_dir/icon.ico"
     ditto "$source_dir" "$appdir/resources/app"
+    node scripts/windows-file-manifest.cjs "$appdir"
     archive="$out/Onigiri-Player-$version-Windows-$arch.zip"
     ditto -c -k --keepParent "$appdir" "$archive"
     unzip -tq "$archive"
@@ -131,6 +132,7 @@ Section "Install"
   WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OnigiriPlayer" "DisplayName" "Onigiri Player"
   WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OnigiriPlayer" "DisplayIcon" "\$INSTDIR\\resources\\app\\icon.ico"
   WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OnigiriPlayer" "DisplayVersion" "$version"
+  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OnigiriPlayer" "InstallLocation" "\$INSTDIR"
   WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OnigiriPlayer" "Publisher" "StayHomeLabNet"
   WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OnigiriPlayer" "UninstallString" '"\$INSTDIR\\Uninstall.exe"'
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'

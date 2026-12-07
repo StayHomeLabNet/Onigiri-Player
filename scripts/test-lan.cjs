@@ -3,6 +3,24 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const { networkInterfaces } = require('node:os');
 const { startServer, range } = require('../app/server.cjs');
+const {generateCertificate} = require('../app/lan-tls.cjs');
+const https = require('node:https');
+const {IncomingMessage} = require('node:http');
+
+// Trust only the certificate created by this test, including IP verification.
+function secureFetch(url,init = {},cert) {
+  return new Promise((resolve,reject) => {
+    const body = init.body;
+    const req = https.request(url,{method:init.method,ca:cert,agent:false,
+      headers:{...init.headers,...(body && {'Content-Length':Buffer.byteLength(body)})}},res => {
+      const chunks = [];
+      res.on('data',chunk => chunks.push(chunk));
+      res.on('end',() => resolve(new Response(Buffer.concat(chunks),{status:res.statusCode,headers:res.headers})));
+      res.on('error',reject);
+    });
+    req.on('error',reject); req.end(body);
+  });
+}
 
 test('byte ranges clamp to file size and reject unsatisfiable ranges', () => {
   assert.deepEqual(range('bytes=2-99',10),[2,9]);
@@ -47,9 +65,11 @@ test('same-computer browser uses a single-use launch ticket and an authenticated
   assert.equal((await get('/desktop/file?key='+server.desktopKey,{Range:'bytes=0-7'})).status,206);
 });
 
-test('revoking a media request during file open closes the file before streaming', {timeout:5000}, async t => {
+for (const mode of ['revoke','scope','expire']) {
+test(`${mode}: media opened during permission changes is closed before streaming`, {timeout:5000}, async t => {
+  let clock = Date.now();
   const server = await startServer({address:'127.0.0.1',files:new Map([['file',{name:'fixture',path:__filename}]]),
-    shared:() => new Set(['file']),state:() => ({}),control:() => {}});
+    shared:() => new Set(['file']),state:() => ({}),control:() => {},now:()=>clock});
   const opening = Promise.withResolvers(), release = Promise.withResolvers(), closed = Promise.withResolvers();
   t.after(() => { release.resolve(); server.close(); });
   const token = new URLSearchParams(new URL(server.browserUrl()).hash.slice(1)).get('connect');
@@ -72,21 +92,115 @@ test('revoking a media request during file open closes the file before streaming
   const cookie = response.headers.get('set-cookie').split(';')[0];
   const request = assert.rejects(() => fetch(server.url+'/media/file',{headers:{Cookie:cookie}}));
   await opening.promise;
-  server.permission(server.devices()[0].id,null);
+  const id = server.devices()[0].id;
+  if (mode === 'revoke') server.permission(id,null);
+  else if (mode === 'scope') server.configureDevice(id,{sharedIds:[]});
+  else { server.configureDevice(id,{minutes:1}); clock += 60001; server.devices(); }
   release.resolve();
   await Promise.all([request,closed.promise]);
   assert.equal(streaming,false);
 });
+}
 
 const ip = Object.values(networkInterfaces()).flat().find(entry => !entry.internal && entry.family === 'IPv4')?.address;
-test('LAN pairing, sharing, host permissions, and revocation', {skip:!ip}, async t => {
+for (const mode of ['revoke','scope','expire']) {
+  test(`${mode}: permissions are rechecked after a control body finishes uploading`,{timeout:5000},async t => {
+    let clock = Date.now();
+    const received = [];
+    const server = await startServer({address:'127.0.0.1',files:new Map(),shared:()=>new Set(['file']),
+      state:()=>({currentId:'file'}),control:command=>received.push(command),now:()=>clock});
+    const reading = Promise.withResolvers(), release = Promise.withResolvers();
+    t.after(()=>{release.resolve();server.close();});
+    const ticket = new URLSearchParams(new URL(server.browserUrl()).hash.slice(1)).get('connect');
+    const pairing = await fetch(server.url+'/connect',{method:'POST',headers:{Origin:server.url,'Content-Type':'application/json'},body:JSON.stringify({token:ticket})});
+    const cookie = pairing.headers.get('set-cookie').split(';')[0];
+    const original = IncomingMessage.prototype[Symbol.asyncIterator];
+    const descriptor = Object.getOwnPropertyDescriptor(IncomingMessage.prototype,Symbol.asyncIterator);
+    t.after(()=>{ if (descriptor) Object.defineProperty(IncomingMessage.prototype,Symbol.asyncIterator,descriptor); else delete IncomingMessage.prototype[Symbol.asyncIterator]; });
+    IncomingMessage.prototype[Symbol.asyncIterator] = async function* () {
+      reading.resolve(); await release.promise; yield* original.call(this);
+    };
+    const request = fetch(server.url+'/control?action=sound',{method:'POST',headers:{Cookie:cookie,Origin:server.url,'Content-Type':'application/json'},body:JSON.stringify({sound:{mode:'rock'}})});
+    await reading.promise;
+    const id = server.devices()[0].id;
+    if (mode === 'revoke') server.permission(id,null);
+    else if (mode === 'scope') server.configureDevice(id,{sharedIds:[]});
+    else { server.configureDevice(id,{minutes:1}); clock += 60001; }
+    release.resolve();
+    assert.equal((await request).status,403);
+    assert.deepEqual(received,[]);
+  });
+}
+for (const protocol of ['http','https']) {
+test(`LAN ${protocol}: expiring codes and sessions, rotation, and device-scoped access`,{skip:!ip},async t => {
+  const tls = protocol === 'https' ? await generateCertificate(ip) : null;
+  const fetch = tls ? (url,init) => secureFetch(url,init,tls.trust) : globalThis.fetch;
+  let clock = Date.now();
+  const files = new Map(['a','b'].map(id => [id,{id,name:id,path:__filename,subtitles:[{name:'test',cues:[]}]}]));
+  const queue = [{id:'a',index:0,name:'a'},{id:'b',index:1,name:'private title'}];
+  const commands = [];
+  const server = await startServer({address:ip,protocol,tls,files,shared:()=>new Set(['a','b']),now:()=>clock,
+    sessionMinutes:120,codeMinutes:10,state:()=>({currentId:'b',title:'private title',index:1,queue,lists:[{index:0,name:'mixed',ids:['a','b']}]}),control:command=>commands.push(command)});
+  t.after(()=>server.close());
+  const post = (route,cookie,body) => fetch(server.url+route,{method:'POST',headers:{Origin:server.url,...(cookie && {Cookie:cookie}),...(body && {'Content-Type':'application/json'})},body:body && JSON.stringify(body)});
+  const pair = async code => {
+    const response = await post('/pair',null,{code});
+    assert.equal(response.status,200);
+    return response.headers.get('set-cookie').split(';')[0];
+  };
+  const get = (route,cookie) => fetch(server.url+route,{headers:{Cookie:cookie}});
+  const originalCode = server.code;
+  const first = await pair(originalCode), second = await pair(originalCode);
+  const device = server.devices()[0];
+  server.permission(device.id,true);
+  server.configureDevice(device.id,{sharedIds:['a']});
+  assert.deepEqual(await (await get('/library',first)).json(),[{id:'a',name:'a'}]);
+  assert.equal((await get('/media/b',first)).status,404);
+  assert.equal((await get('/subtitles/b',first)).status,404);
+  assert.equal((await get('/media/b',second)).status,200,'other device retains its own scope');
+  const host = await (await get('/state',first)).json();
+  assert.equal(host.title,'');
+  assert.deepEqual(host.queue,[queue[0]]);
+  assert.deepEqual(host.lists,[]);
+  assert.equal((await post('/control?action=selectTrack&value=1',first)).status,403);
+  assert.equal((await post('/control?action=selectList&value=0',first)).status,403);
+  assert.equal((await post('/control?action=toggle',first)).status,403);
+  assert.equal((await post('/control?action=selectTrack&value=0',first)).status,200);
+  assert.deepEqual(commands,[{action:'selectTrack',value:0}]);
+  const revision = (await get('/state',first)).headers.get('X-Onigiri-Library-Revision');
+  server.configureDevice(device.id,{sharedIds:[]});
+  assert.deepEqual(await (await get('/library',first)).json(),[]);
+  assert.notEqual((await get('/state',first)).headers.get('X-Onigiri-Library-Revision'),revision);
+  server.configureDevice(device.id,{sharedIds:null});
+  assert.equal((await (await get('/library',first)).json()).length,2);
+  const issued = server.rotateCode();
+  assert.notEqual(issued.code,originalCode);
+  assert.equal((await post('/pair',null,{code:originalCode})).status,403);
+  assert.equal((await get('/library',first)).status,200,'rotation preserves paired sessions');
+  clock += 11*60000;
+  assert.equal((await post('/pair',null,{code:issued.code})).status,403,'expired code is refused');
+  assert.equal((await get('/library',first)).status,200,'code expiry does not revoke a session');
+  server.configureDevice(device.id,{minutes:1});
+  clock += 60001;
+  assert.equal((await get('/library',first)).status,401);
+  assert.equal((await get('/library',second)).status,200);
+  assert.equal(server.devices().some(item=>item.id===device.id),false);
+  server.setPolicy({sessionMinutes:15,codeMinutes:5});
+  const fresh = await pair(server.rotateCode().code);
+  clock += 15*60000+1;
+  assert.equal((await get('/library',fresh)).status,401,'updated policy applies to new devices');
+});
+test(`LAN ${protocol}: pairing, sharing, host permissions, and revocation`, {skip:!ip}, async t => {
+  const tls = protocol === 'https' ? await generateCertificate(ip) : null;
+  const fetch = protocol === 'https' ? (url,init) => secureFetch(url,init,tls.trust) : globalThis.fetch;
   const files = new Map([
     ['file',{name:'fixture',path:__filename,subtitles:[{name:'ja',cues:[{startTime:0,endTime:2,text:'テスト <example>'}]}]}],
     ['private',{name:'private',path:__filename}]
   ]);
   const shared = new Set(['file']);
   const received = [];
-  const server = await startServer({address:ip,files,shared:() => shared,state:() => ({title:'host'}),control:command => received.push(command)});
+  // Omitting protocol explicitly exercises the HTTP default.
+  const server = await startServer({address:ip,files,tls,...(protocol === 'https' && {protocol}),shared:() => shared,state:() => ({title:'host'}),control:command => received.push(command)});
   t.after(() => server.close());
   const get = (route,headers) => fetch(server.url+route,{headers});
   const post = (route,headers,body) => fetch(server.url+route,{headers:{Origin:server.url,
@@ -95,6 +209,12 @@ test('LAN pairing, sharing, host permissions, and revocation', {skip:!ip}, async
   assert.equal((await post('/pair',null,{code:'invalid'})).status,403);
   const pairing = await post('/pair',null,{code:server.code});
   assert.equal(pairing.status,200);
+  assert.ok(server.url.startsWith(protocol+'://'));
+  if (protocol === 'https') {
+    assert.match(pairing.headers.get('set-cookie'),/; Secure/);
+    await assert.rejects(() => secureFetch(server.url+'/library'),/self.signed/i);
+    await assert.rejects(() => globalThis.fetch(server.url.replace('https:','http:')+'/library'));
+  } else assert.doesNotMatch(pairing.headers.get('set-cookie'),/; Secure/);
   const cookie = pairing.headers.get('set-cookie').split(';')[0];
   const headers = {Cookie:cookie};
   const cssResponse = await get('/style.css');
@@ -141,3 +261,4 @@ test('LAN pairing, sharing, host permissions, and revocation', {skip:!ip}, async
   server.close();
   await assert.rejects(() => get('/library',headers));
 });
+}

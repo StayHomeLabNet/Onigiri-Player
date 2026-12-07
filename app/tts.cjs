@@ -11,9 +11,9 @@ const qwenWorkers = new Map();
 const cacheJobs = new Map();
 const CACHE_VERSION = 1;
 function stopChild(child) {
-  if (!child || child.killed) return;
+  if (!child || child.exitCode != null || child.signalCode != null) return;
   try { child.kill('SIGTERM'); } catch {}
-  setTimeout(() => { try { if (!child.killed) child.kill('SIGKILL'); } catch {} },1500).unref?.();
+  setTimeout(() => { try { if (child.exitCode == null && child.signalCode == null) child.kill('SIGKILL'); } catch {} },1500).unref?.();
 }
 
 const qwenScript = [
@@ -33,44 +33,52 @@ const qwenScript = [
 function qwenWorker(executable,model) {
   const key = executable+'\0'+model;
   let worker = qwenWorkers.get(key);
-  if (worker?.child && !worker.child.killed) return worker;
+  if (worker?.child && !worker.closed && !worker.child.killed) return worker;
   const child = spawn(executable,['-u','-c',qwenScript,model],{stdio:['pipe','pipe','pipe'],windowsHide:true});
-  worker = {child,key,nextId:1,busy:false,queue:[],pending:new Map(),buffer:'',error:''};
+  worker = {child,key,nextId:1,busy:false,closed:false,queue:[],pending:new Map(),buffer:'',error:''};
   qwenWorkers.set(key,worker); activeChildren.add(child);
   const fail = error => {
+    worker.closed = true;
+    if (qwenWorkers.get(key) === worker) qwenWorkers.delete(key);
     const message = String(error || worker.error || 'Qwen process stopped').slice(-1200);
-    for (const item of worker.pending.values()) item.reject(Error(message));
+    for (const item of worker.pending.values()) { clearTimeout(item.timer); item.reject(Error(message)); }
     worker.pending.clear();
-    for (const item of worker.queue) item.reject(Error(message));
+    for (const item of worker.queue) { clearTimeout(item.timer); item.reject(Error(message)); }
     worker.queue = []; worker.busy = false;
   };
   const pump = () => {
-    if (worker.busy || !worker.queue.length || child.killed) return;
+    if (worker.closed || worker.busy || !worker.queue.length || child.killed) return;
     const item = worker.queue.shift(); worker.busy = true;
     const id = worker.nextId++; worker.pending.set(id,item);
-    child.stdin.write(JSON.stringify({...item.request,id})+'\n');
+    try { child.stdin.write(JSON.stringify({...item.request,id})+'\n'); }
+    catch (error) { fail(error); stopChild(child); }
   };
   child.stdout.on('data',chunk => {
+    if (worker.closed) return;
     worker.buffer += String(chunk);
+    if (worker.buffer.length > 32*1024*1024) { fail('Qwen response is too large'); stopChild(child); return; }
     const lines = worker.buffer.split('\n'); worker.buffer = lines.pop() || '';
     for (const line of lines) {
       if (!line.trim()) continue;
       let response; try { response = JSON.parse(line); } catch { continue; }
       const item = worker.pending.get(response.id); if (!item) continue;
+      clearTimeout(item.timer);
       worker.pending.delete(response.id); worker.busy = false;
       response.error ? item.reject(Error(response.error)) : item.resolve(response);
       pump();
     }
   });
   child.stderr.on('data',chunk => { worker.error = (worker.error+String(chunk)).slice(-4000); });
+  child.stdin.on('error',error => { fail(error); stopChild(child); });
   child.once('error',error => { activeChildren.delete(child); fail(error); });
-  child.once('close',code => { activeChildren.delete(child); qwenWorkers.delete(key); if (code !== 0) fail(worker.error || 'Qwen process stopped'); });
-  worker.request = request => new Promise((resolve,reject) => { worker.queue.push({request,resolve,reject}); pump(); });
+  child.once('close',() => { activeChildren.delete(child); fail(worker.error || 'Qwen process stopped before responding'); });
+  worker.request = request => new Promise((resolve,reject) => {
+    if (worker.closed) return reject(Error('Qwen process stopped'));
+    const timer = setTimeout(() => { fail('Qwen speech generation timed out'); stopChild(child); },300000);
+    worker.queue.push({request,resolve,reject,timer}); pump();
+  });
   worker.cancel = () => {
-    const error = Error('TTS process stopped');
-    for (const item of worker.pending.values()) item.reject(error);
-    for (const item of worker.queue) item.reject(error);
-    worker.pending.clear(); worker.queue = []; worker.busy = false;
+    fail('TTS process stopped');
     stopChild(child);
   };
   return worker;

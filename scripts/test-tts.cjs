@@ -2,6 +2,49 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const tts = require('../app/tts.cjs');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const {EventEmitter} = require('node:events');
+
+function workerFixture() {
+  const source = fs.readFileSync(require.resolve('../app/tts.cjs'),'utf8');
+  const code = source.slice(source.indexOf('function qwenWorker('),source.indexOf('async function qwenSpeak('));
+  const children = [], timers = new Set();
+  const context = {qwenScript:'test',qwenWorkers:new Map(),activeChildren:new Set(),
+    spawn:() => {
+      const child = new EventEmitter(); child.stdout = new EventEmitter(); child.stderr = new EventEmitter();
+      child.stdin = new EventEmitter(); child.stdin.write = () => {};
+      children.push(child); return child;
+    },stopChild:child=>{child.killed=true;},
+    setTimeout:callback=>{timers.add(callback);return callback;},clearTimeout:timer=>timers.delete(timer)};
+  vm.runInNewContext(code+';globalThis.getWorker=()=>qwenWorker("python","model");',context);
+  return {context,children,timers};
+}
+test('Qwen exit without response rejects active and queued requests, then starts a new worker',async () => {
+  const {context,children,timers} = workerFixture();
+  const worker = context.getWorker();
+  const first = assert.rejects(worker.request({text:'one'}),/stopped/);
+  const second = assert.rejects(worker.request({text:'two'}),/stopped/);
+  children[0].emit('close',0);
+  await Promise.all([first,second]);
+  assert.equal(timers.size,0);
+  assert.notEqual(context.getWorker(),worker);
+});
+test('Qwen timeout kills a stalled worker and releases the queue',async () => {
+  const {context,children,timers} = workerFixture();
+  const worker = context.getWorker();
+  const pending = assert.rejects(worker.request({text:'one'}),/timed out/);
+  [...timers][0]();
+  await pending;
+  assert.equal(children[0].killed,true);
+  assert.equal(timers.size,0);
+});
+test('Qwen broken stdin rejects the request instead of leaving speech pending',async () => {
+  const {context,children} = workerFixture();
+  const pending = assert.rejects(context.getWorker().request({text:'one'}),/broken pipe/);
+  children[0].stdin.emit('error',Error('broken pipe'));
+  await pending;
+});
 
 test('Japanese workout readings preserve anatomical meaning and leave English unchanged', () => {
   assert.equal(tts.speechText('仰向けで腰を床に近づけ、呼吸を止めずに手足を動かします。'), 'あおむけでこしをゆかに近づけ、こきゅうを止めずにてあしを動かします。');

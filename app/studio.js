@@ -1563,6 +1563,32 @@ async function openSettings(section = '') {
   const generalPane = element('div',null,'settings-pane');
   generalPane.append(element('div',null,'settings-card'));
   generalPane.firstElementChild.append(generalGrid);
+  const lanProtocol = element('select');
+  lanProtocol.id = 'lanProtocol';
+  lanProtocol.replaceChildren(option(tr('HTTP（初期設定）','HTTP (default)'),'http'),option('HTTPS','https'));
+  lanProtocol.value = state.lanProtocol === 'https' ? 'https' : 'http';
+  const lanCard = element('section',null,'settings-card');
+  const lanHelp = element('p',null,'setup-intro');
+  const renderLanHelp = () => {
+    lanHelp.textContent = lanProtocol.value === 'https' ?
+      tr('通信を暗号化します。初回接続ではLAN画面で証明書を確認してください。共有中に変更して保存すると接続を再開するため、端末の再接続が必要です。','Encrypts traffic. Verify the certificate in the LAN screen on first connection. Saving a change while sharing restarts the connection; devices must reconnect.') :
+      tr('これまで通り証明書なしで接続できます。通信は暗号化されません。共有中に変更して保存すると、端末の再接続が必要です。','Connect without a certificate, as before. Traffic is not encrypted. Saving a change while sharing requires devices to reconnect.');
+  };
+  lanProtocol.onchange = renderLanHelp;
+  renderLanHelp();
+  lanCard.append(element('h3',tr('LAN共有','LAN sharing')),labelled(tr('通信方式','Protocol'),lanProtocol),lanHelp);
+  const lanSessionMinutes = element('select');
+  lanSessionMinutes.id = 'lanSessionMinutes';
+  lanSessionMinutes.replaceChildren(...[15,30,120,480,1440].map(minutes => option(tr('{minutes}分','{minutes} minutes',{minutes}),String(minutes))));
+  lanSessionMinutes.value = String(state.lanSessionMinutes || 120);
+  const lanCodeMinutes = element('select');
+  lanCodeMinutes.id = 'lanCodeMinutes';
+  lanCodeMinutes.replaceChildren(...[5,10,30,60].map(minutes => option(tr('{minutes}分','{minutes} minutes',{minutes}),String(minutes))));
+  lanCodeMinutes.value = String(state.lanCodeMinutes || 10);
+  lanCard.append(labelled(tr('新規端末の接続期限','New device connection lifetime'),lanSessionMinutes),
+    labelled(tr('ペアリングコードの有効期間','Pairing code lifetime'),lanCodeMinutes),
+    element('p',tr('接続期限は新しく接続する端末に適用します。接続中の端末の期限延長・共有範囲の設定、コード再発行はLAN画面で行えます。','Connection lifetime applies to newly paired devices. Extend existing connections, set device share scopes, and reissue codes in the LAN screen.'),'setup-intro'));
+  generalPane.firstElementChild.append(lanCard);
   const modeVisibility = Object.fromEntries(['relax','meditation','workout'].map(id => [id,state.modeVisibility?.[id] !== false]));
   const modeVisibilityFields = [
     ['relax',tr('リラクゼーション','Relaxation')],
@@ -1626,12 +1652,24 @@ async function openSettings(section = '') {
   ai.close();
   tts.close?.();
   if (accepted) {
+    const previousLanProtocol = state.lanProtocol === 'https' ? 'https' : 'http';
+    state.lanProtocol = lanProtocol.value === 'https' ? 'https' : 'http';
+    state.lanSessionMinutes = Number(lanSessionMinutes.value) || 120;
+    state.lanCodeMinutes = Number(lanCodeMinutes.value) || 10;
     state.language = languagePicker.value;
     state.theme = theme.value;
     state.modeVisibility = Object.fromEntries(Object.entries(modeVisibility).map(([id,visible]) => [id,Boolean(visible)]));
     state.integrations = {...config,ai:ai.value(),tts:tts.value(),...Object.fromEntries(Object.entries(paths).map(([key,input]) => [key,input.value.trim().slice(0,4096)])),convert:convert.checked,losslessConvert:losslessConvert.checked};
     state.integrations.region = state.integrations.region.toUpperCase();
     await save(true);
+    if (activeLan && state.lanProtocol !== previousLanProtocol) {
+      const address = activeLan.address;
+      try {
+        activeLan = await api.lan(address);
+        status(tr('LAN共有の通信方式を変更しました。LAN画面の新しいURLから端末を再接続してください。','LAN protocol changed. Reconnect devices using the new URL in the LAN screen.'));
+      } catch (error) { activeLan = null; status(error.message); }
+      $('sharing').setAttribute('aria-pressed',String(Boolean(activeLan)));
+    }
     language();
     trackControls();
   }

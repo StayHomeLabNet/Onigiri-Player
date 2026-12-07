@@ -4,11 +4,11 @@
 
 Onigiri Player is a desktop app for video and music playback, subtitle and transcript search and translation, relaxation and meditation, and playback and host controls from a browser on your local network. Its interface supports eight languages: Japanese, English, Simplified Chinese, Traditional Chinese, Korean, Spanish, French, and German.
 
-[Download the latest release](https://github.com/StayHomeLabNet/Onigiri-Player/releases/latest) · [English manual](docs/MANUAL.en.md) · [Japanese manual](docs/MANUAL.ja.md) · [Release notes (v1.1.0)](docs/RELEASE-NOTES-v1.1.0.md)
+[Download the latest release](https://github.com/StayHomeLabNet/Onigiri-Player/releases/latest) · [English manual](docs/MANUAL.en.md) · [Japanese manual](docs/MANUAL.ja.md) · [Release notes (v1.1.1)](docs/RELEASE-NOTES-v1.1.1.md)
 
 Manuals in other languages: [简体中文](docs/MANUAL.zh-CN.md) · [繁體中文](docs/MANUAL.zh-TW.md) · [한국어](docs/MANUAL.ko.md) · [Español](docs/MANUAL.es.md) · [Français](docs/MANUAL.fr.md) · [Deutsch](docs/MANUAL.de.md)
 
-Version 1.0.0 brings video, music, relaxation, meditation, learning/AI, and LAN remote control together in the stable release. It includes a two-pane settings screen, in-app updates with release notes, dual subtitles, AI subtitle translation, AI summaries and chapters, video adjustments, a visualizer, smart speed, favorites, full JSON backup, `.m3u8` support, and online manuals in multiple languages.
+Version 1.1.1 adds expiring LAN sessions and pairing codes, code reissue, per-device share scopes, and optional HTTPS (HTTP remains the default). It also improves playback speed persistence, Windows updates, voice generation reliability, and playlist matching alongside video, music, relaxation, meditation, learning/AI, and LAN remote control.
 
 ## Downloads
 
@@ -27,7 +27,7 @@ On Windows, keep the extracted runtime alongside the executable. The macOS build
 - **Subtitles, transcripts, AI, and notes:** Automatically load matching `.srt`, `.vtt`, or `.lrc` files from the same folder; show two subtitle languages at once and adjust their size; transcribe locally; search scenes, translate subtitles, and generate summaries and chapters with AI; add one-key bookmarks (`B`) and timestamped notes, export Markdown, or copy notes for Onigiri Notes.
 - **Relaxation and meditation:** Generate rain, fire, wind, waves, and brown noise in real time; play 12 Solfeggio and other tone frequencies; use breathing guides (4-4, box 4-4-4-4, and 4-7-8), completed-session history, and a sleep timer.
 - **Workout guidance:** Follow animated WebGL movement demonstrations with a 2D fallback, exercise timing, and voice cues. Use built-in OS speech or configure an optional local or cloud voice engine.
-- **Browser and LAN remote:** Connect a phone or other device with a QR code and six-digit code. Play media on that device with Media Session, search, shuffle, and repeat, or remotely control playback, queue selection, sound, and the sleep timer on the host.
+- **Browser and LAN remote:** Connect a phone or other device with a QR code and six-digit code. Settings → General & display lets you choose HTTP (default, no certificate) or HTTPS (encrypted, requires certificate verification on first connection). The LAN panel can export the HTTPS certificate. Play media on that device with Media Session, search, shuffle, and repeat, or remotely control playback, queue selection, sound, and the sleep timer on the host.
 - **Playlists, settings, and updates:** Import and export `.m3u8` playlists, use favorites and smart lists, back up and restore all data as JSON, access two-pane settings and online manuals, view release notes, and update or reinstall the same version in the app.
 
 FFmpeg, ffprobe, whisper.cpp, Whisper models, AI CLIs, and Ollama models are optional external tools. Install and configure only what you need.
@@ -83,11 +83,15 @@ The Linux launcher uses Chromium's sandbox. On a desktop that blocks unprivilege
 
 Windows Setup requires an empty destination. For a previous Setup installation, back up personal files from the old program folder and install into a separate empty folder. The legacy uninstaller can delete the entire old program folder.
 
+In-app Windows updates preserve the complete previous folder in `.onigiri-update-…/previous` beside the installation. Recover additional files from there after checking the new version. Setup updates also refresh the installed version and use a new manifest-based uninstaller that removes only shipped files.
+
 ```sh
 ./scripts/build-mac-windows.sh
 node --test scripts/test-*.cjs
 ```
 
 To include real media conversions in the tests, set `ONIGIRI_TEST_FFMPEG` and `ONIGIRI_TEST_FFPROBE` to the respective executable paths. The LAN tests temporarily use a non-loopback IPv4 interface.
+
+Set `ONIGIRI_TEST_POWERSHELL` to a PowerShell executable to exercise update ZIP extraction, backup preservation, rollback, and manifest-based uninstall. These tests replace registry and shortcut access with isolated test objects; Windows-specific integration still requires a Windows machine.
 
 The packages include Electron and Chromium license documents. QR code generation uses Kazuhiko Arase's MIT-licensed implementation; see the [bundled license](app/vendor/QR-LICENSE.txt).

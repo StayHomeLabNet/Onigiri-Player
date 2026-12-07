@@ -52,11 +52,17 @@ Switch between four modes from the top bar:
 
 ## 5. Browser & LAN Sharing
 1. Open `LAN` → `LAN sharing` in the top bar and pick a network interface.
-2. Scan the QR code or click the URL to copy it, then enter the 6-digit pairing code.
-3. **Play on this device**: Stream shared media with search, shuffle, repeat, sound controls, and Media Session lock-screen controls.
-4. **Control host**: Enable **Host control** for the paired device on the desktop to remotely control playback, queue/playlist selection, sound controls, and sleep timer.
+2. In Settings → **General & display** → **LAN sharing**, choose **HTTP (default)** or **HTTPS**. HTTP connects without certificates and does not encrypt traffic. HTTPS encrypts traffic. Saving a changed protocol while sharing restarts the connection; reconnect devices using the new URL and pairing code in the LAN screen.
+   For HTTPS on first connection, compare the server certificate's SHA-256 fingerprint with the desktop's LAN screen before trusting it. Alternatively, select **Save certificate**, transfer the private CA certificate to your device through a trusted channel, verify its displayed fingerprint, and install/trust it in the device's certificate settings. iOS also requires enabling full trust for the installed root certificate. Never accept a mismatching certificate.
+3. Scan the QR code or click the URL to copy it, then enter the 6-digit pairing code. An IP address change or certificate renewal can require trusting a new certificate.
+4. **Play on this device**: Stream shared media with search, shuffle, repeat, sound controls, and Media Session lock-screen controls.
+5. **Control host**: Enable **Host control** for the paired device on the desktop to remotely control playback, queue/playlist selection, sound controls, and sleep timer.
+
+In Settings → General & display → LAN sharing, set the default **New device connection lifetime** (2 hours) and **Pairing code lifetime** (10 minutes). The LAN screen shows both expiry times. Use **Reissue code** to invalidate the old code immediately without disconnecting paired devices. For each paired device, use **Reset expiry** to set a new lifetime from now, **Revoke** to disconnect it, or **This device’s share scope** → **Apply share scope** to allow all globally shared items or selected files. Selecting no files denies media access. A scoped device cannot use host controls to select excluded media. Scope reductions and expiry close affected streams and refresh the browser library; downloaded or buffered content cannot be recalled.
 
 ## 6. Playlists, Backup & Updates
 - **Playlists**: Favorites (`★`), Most Played smart lists, and `.m3u8` export/import.
+- M3U exports include full media paths. Imports prefer exact paths and skip ambiguous same-name files rather than playing a different file.
 - **Settings & Backup**: Open Settings (`⚙`) for the two-pane configuration dialog, including full **JSON backup export/restore**.
 - **Updates & Reinstall**: Open `Help` → `Check for updates` (or Settings → `App updates`) to view release notes, save the installer, apply in-app updates, or **reinstall the same version**.
+- Windows in-app updates retain the previous installation, including additional files, in `.onigiri-update-…/previous` next to the application folder. Keep it until you have checked the new version and recovered any files you added. Setup installations receive an updated manifest-based uninstall command and version registration. User-added files are not removed by this uninstall command.

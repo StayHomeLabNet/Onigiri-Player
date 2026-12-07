@@ -959,7 +959,7 @@ function fadeOld() {
   fadePromise = delay(milliseconds).finally(() => { fadePromise = null; });
   return fadePromise;
 }
-async function select(index,{reset = false,manual = true,position,autoplay = true,converted = false,audioStream = null} = {}) {
+async function select(index,{reset = false,manual = true,position,autoplay = true,converted = false,audioStream = null,speed} = {}) {
   const item = items.get(state.queue[index]);
   if (!item) return;
   const revision = ++generation;
@@ -990,13 +990,14 @@ async function select(index,{reset = false,manual = true,position,autoplay = tru
   state.playCounts[item.id] = (state.playCounts[item.id] || 0) + 1;
   syncFavoriteButton();
   restoreTrackSettings(item.id);
+  if (Number.isFinite(speed)) setSpeed(speed);
   replayRate = undefined;
   selectedTextTrack = undefined;
   $('title').textContent = itemName(item.id);
   $('convertDesktop').hidden = converted || !state.integrations?.convert || Boolean(item.youtube || item.url);
   const retry = async (options = {}) => {
     const slot = state.queue[state.index] === item.id ? state.index : state.queue.indexOf(item.id);
-    return slot >= 0 && select(slot,{converted,audioStream,position,autoplay,...options});
+    return slot >= 0 && select(slot,{converted,audioStream,position,autoplay,speed,...options});
   };
   $('retry').onclick = () => retry().catch(error => status(error.message));
   $('external').hidden = !item.youtube;
@@ -1134,17 +1135,18 @@ function seek(time) {
 }
 function jump(step, natural = false) {
   if (natural && timer?.waiting) return finishSleep();
-  if (natural && value('repeat') === 'one') return select(state.index,{manual:false,position:0});
+  if (natural && value('repeat') === 'one') return select(state.index,{manual:false,position:0,speed:limit(value('fineSpeed'),.25,3)});
   // Metadata and media callbacks can briefly update `current` before the
   // queue index is persisted. Resolve the active position from the item too,
   // so transport buttons never become no-ops during playback.
   const activeIndex = current ? state.queue.indexOf(current.id) : -1;
   const baseIndex = activeIndex >= 0 ? activeIndex : state.index;
+  const speed = limit(value('fineSpeed'),.25,3);
   if (activeIndex >= 0 && state.index !== activeIndex) state.index = activeIndex;
   let index = baseIndex + step;
   if (step < 0 && playbackTime() > 3) return seek(0);
   if (value('repeat') === 'all' && state.queue.length) index = (index + state.queue.length) % state.queue.length;
-  if (index >= 0 && index < state.queue.length) return select(index,{manual:!natural,position:natural ? 0 : undefined});
+  if (index >= 0 && index < state.queue.length) return select(index,{manual:!natural,position:natural ? 0 : undefined,speed});
 }
 function enqueue(list, reset, position) {
   const entries = list.filter(Boolean);
@@ -1616,7 +1618,7 @@ function pollSmartSpeed() {
     if (smartSilenceCount >= 2 && !smartBoosted) {
       smartBoosted = true;
       const base = limit(value('fineSpeed'),.25,3);
-      media.playbackRate = Math.min(2.2,Math.max(base,base*1.75));
+      media.playbackRate = Math.max(base,Math.min(3,base*1.75));
     }
   } else {
     smartSilenceCount = 0;
@@ -1674,12 +1676,12 @@ function updateTime() {
     const sleep = timer ? {active:true,remaining:Math.max(0,Math.ceil((timer.end-now)/1000)),waiting:Boolean(timer.waiting),finishTrack:Boolean(value('finishTrack'))} :
       {active:false,finishTrack:Boolean(value('finishTrack'))};
     api.state({title:current ? itemName(current.id) : '',time:playbackTime(),duration:Number.isFinite(playbackLength()) ? playbackLength() : 0,
-      playing:available && !playbackPaused(),volume:Number(value('volume')),speed:Number(value('fineSpeed')),external:Boolean(current?.youtube),
+      currentId:current?.id,playing:available && !playbackPaused(),volume:Number(value('volume')),speed:Number(value('fineSpeed')),external:Boolean(current?.youtube),
       subtitle:{available:$('subtitleTrack').options.length > 1,enabled:Boolean(value('subtitleTrack')),label:$('subtitleTrack').selectedOptions[0]?.textContent || ''},
       tuning:Number(value('tuning')),ambience,ambienceVolume:topVolume,sound:state.sound,sleep,
       meditation:session ? {active:true,paused:Boolean(session.pausedAt),remaining:Math.max(0,Math.ceil((session.end-now)/1000)),phase:session.phase || '',name:session.name} : {active:false},
-      index:state.index,queue:state.queue.map((id,idx) => ({index:idx,name:itemName(id)})),
-      lists:state.lists.map((list,idx) => ({index:idx,name:list.name,count:list.ids.length}))}).catch(console.error);
+      index:state.index,queue:state.queue.map((id,idx) => ({id,index:idx,name:itemName(id)})),
+      lists:state.lists.map((list,idx) => ({ids:list.ids,index:idx,name:list.name,count:list.ids.length}))}).catch(console.error);
   }
   if (available && !playbackPaused() && now-lastPosition > 3500) { lastPosition = now; rememberPosition(); save(); }
 }
@@ -2014,8 +2016,8 @@ async function sharing() {
       return;
     }
     for (const device of list) {
-      const line = document.createElement('div');
-      line.className = 'row';
+      const line = element('section',null,'lan-device-card');
+      const actions = element('div',null,'row');
       const check = textInput('checkbox');
       check.checked = device.control;
       check.onchange = async () => {
@@ -2023,14 +2025,54 @@ async function sharing() {
         updateDevices(true);
       };
       const label = device.name ? `${device.name} (${device.id.slice(0,6)})` : device.id;
-      line.append(label,labelled(tr('ホスト操作','Host control'),check),button(tr('解除','Revoke'),async () => {
+      actions.append(label,labelled(tr('ホスト操作','Host control'),check),button(tr('解除','Revoke'),async () => {
         await api.permission(device.id,null);
         updateDevices(true);
       }));
+      const expiry = element('p',device.expiresAt ? tr('接続期限: {time}','Connection expires: {time}',{time:new Date(device.expiresAt).toLocaleString(state.language)}) : tr('接続期限なし','No connection expiry'));
+      const lifetime = element('select');
+      lifetime.replaceChildren(...[15,30,120,480,1440].map(minutes => option(tr('{minutes}分','{minutes} minutes',{minutes}),String(minutes))));
+      lifetime.value = '120';
+      const renew = button(tr('期限を再設定','Reset expiry'),async () => {
+        try { await api.lanDevice(device.id,{minutes:Number(lifetime.value)}); await updateDevices(true); }
+        catch (error) { expiry.textContent = error.message; }
+      });
+      const scope = element('select');
+      scope.replaceChildren(option(tr('共有中のすべての項目','All globally shared items'),'all'),option(tr('この端末用に選択','Choose for this device'),'custom'));
+      scope.value = device.sharedIds === null ? 'all' : 'custom';
+      const scopeList = element('div',null,'lan-device-scope');
+      const scopeChecks = new Map(files.filter(item => config.shared.includes(item.id)).map(item => {
+        const input = textInput('checkbox');
+        input.checked = device.sharedIds === null || device.sharedIds.includes(item.id);
+        scopeList.append(labelled(item.name,input));
+        return [item.id,input];
+      }));
+      scopeList.hidden = scope.value === 'all';
+      scope.onchange = () => { scopeList.hidden = scope.value === 'all'; };
+      const scopeResult = element('span');
+      const saveScope = button(tr('共有範囲を適用','Apply share scope'),async () => {
+        try {
+          await api.lanDevice(device.id,{sharedIds:scope.value === 'all' ? null : [...scopeChecks].filter(([,input]) => input.checked).map(([id]) => id)});
+          await updateDevices(true);
+        } catch (error) { scopeResult.textContent = error.message; }
+      });
+      const scopeDetails = element('details');
+      scopeDetails.append(element('summary',tr('この端末の共有範囲','This device’s share scope')),scope,scopeList,saveScope,scopeResult);
+      line.append(actions,expiry,labelled(tr('今からの有効期間','Lifetime from now'),lifetime),renew,scopeDetails);
       devices.append(line);
     }
   };
   let urlCopyTimer;
+  let pairingCode,codeExpiry;
+  const updateConnectionInfo = async () => {
+    if (!activeLan || !pairingCode) return;
+    const info = await api.lanInfo();
+    if (!info) return;
+    Object.assign(activeLan,info);
+    pairingCode.textContent = info.code;
+    codeExpiry.textContent = info.codeExpiresAt <= Date.now() ? tr('コードの期限が切れました。再発行してください。','Code expired. Reissue it to pair a new device.') :
+      tr('コードの期限: {time}','Code expires: {time}',{time:new Date(info.codeExpiresAt).toLocaleString(state.language)});
+  };
   if (activeLan) {
     const body = element('div');
     const urlHint = element('span',tr('クリックでコピー','Click to copy'),'lan-url-hint');
@@ -2042,15 +2084,35 @@ async function sharing() {
     },'lan-url');
     urlButton.append(element('code',activeLan.url),urlHint);
     controlHint(urlButton,'URLをコピー','Copy URL');
-    body.append(element('div',tr('ペアリングコード','Pairing code')),element('strong',activeLan.code,'lan-code'),
-      urlButton,element('br'),
-      button(tr('接続端末を更新','Refresh paired devices'),() => updateDevices(true)));
+    pairingCode = element('strong',activeLan.code,'lan-code');
+    codeExpiry = element('p');
+    body.append(element('div',tr('ペアリングコード','Pairing code')),pairingCode,codeExpiry,
+      button(tr('コードを再発行','Reissue code'),async () => {
+        try { await api.lanRotateCode(); await updateConnectionInfo(); }
+        catch (error) { codeExpiry.textContent = error.message; }
+      }),
+      urlButton,element('br'));
+    if (activeLan.protocol === 'https') body.append(
+      element('p',tr('初回接続では証明書のSHA-256指紋を下の値と照合してから信頼してください。証明書を保存して端末に転送・インストールすることもできます。','Before trusting the certificate on first connection, compare its SHA-256 fingerprint with the value below. You can also save and transfer the certificate to your device.')),
+      element('code',activeLan.fingerprint || '','lan-fingerprint'),
+      element('p',tr('インストール用証明書のSHA-256指紋','SHA-256 fingerprint of the certificate to install')),
+      element('code',activeLan.trustFingerprint || '','lan-fingerprint'),
+      button(tr('証明書を保存','Save certificate'),async () => {
+        try { await api.lanCertificateSave(); } catch (error) { status(error.message); }
+      }));
+    body.append(button(tr('接続端末を更新','Refresh paired devices'),() => updateDevices(true)));
     connection.append(qrImage(activeLan.url),body);
     updateDevices(true);
+    updateConnectionInfo();
   }
-  const deviceTimer = activeLan ? setInterval(() => updateDevices(),1000) : null;
+  const deviceTimer = activeLan ? setInterval(() => {
+    updateDevices().catch(error => status(error.message));
+    updateConnectionInfo().catch(error => status(error.message));
+  },1000) : null;
+  const secureLan = (activeLan?.protocol || state.lanProtocol) === 'https';
   const accepted = await modal(tr('ブラウザ・LAN共有','Browser and LAN sharing'),labelled(tr('ネットワーク','Network'),network),
-      element('p',tr('LAN共有は暗号化されないHTTP通信です。共有ファイル、字幕、ペアリング情報がネットワーク上で見える可能性があります。信頼できるプライベートネットワークでのみ利用してください。','LAN sharing uses unencrypted HTTP. Shared files, subtitles, and pairing information may be visible on the network. Use it only on a trusted private network.'),'lan-security-warning'),
+      element('p',secureLan ? tr('LAN共有はHTTPSで暗号化されます。初回はホストの証明書を確認してください。証明書が一致しない場合は接続しないでください。','LAN sharing is encrypted with HTTPS. Verify the host certificate on first connection. Do not connect if the certificate does not match.') :
+        tr('LAN共有はHTTP通信です。証明書なしで接続できますが、通信は暗号化されません。設定の「全般・表示」でHTTPSに変更できます。','LAN sharing uses HTTP. No certificate is needed, but traffic is not encrypted. Select HTTPS in Settings → General & display to encrypt traffic.'),'lan-security-warning'),
       connection,devices,labelled(tr('表示する項目','Show items'),picker),selectionHint,selectShown,clearSelection,shareList);
   if (deviceTimer) clearInterval(deviceTimer);
   clearTimeout(urlCopyTimer);
@@ -2066,16 +2128,11 @@ async function sharing() {
   }
   $('sharing').setAttribute('aria-pressed',Boolean(activeLan));
 }
-function exportM3u(list) {
-  const lines = ['#EXTM3U'];
-  for (const id of list.ids) {
-    const item = items.get(id);
-    if (!item) continue;
-    const duration = Math.round(state.metadata[id]?.duration || -1);
-    lines.push(`#EXTINF:${duration},${itemName(id).replace(/\r?\n/g,' ')}`);
-    lines.push(item.path || item.url || (item.youtube ? 'https://www.youtube.com/watch?v='+item.youtube : item.name));
-  }
-  const url = URL.createObjectURL(new Blob([lines.join('\n')+'\n'],{type:'application/vnd.apple.mpegurl;charset=utf-8'}));
+async function exportM3u(list) {
+  let text;
+  try { await save(true); text = await api.playlistExport(list.ids); }
+  catch (error) { status(error.message); return; }
+  const url = URL.createObjectURL(new Blob([text],{type:'application/vnd.apple.mpegurl;charset=utf-8'}));
   const link = document.createElement('a');
   link.href = url;
   link.download = (list.name || 'playlist').replace(/[\\/:*?"<>|]/g,'_') + '.m3u8';
@@ -2086,24 +2143,18 @@ async function importM3u(file) {
   if (!file || file.size > 2*1024*1024) return;
   const text = await file.text();
   const lines = text.split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith('#'));
-  const catalog = [...items.values()];
-  const ids = [];
-  for (const rawEntry of lines) {
-    let entry = rawEntry;
-    if (entry.startsWith('file://')) {
-      try { entry = decodeURIComponent(new URL(entry).pathname); } catch {}
-    }
-    const base = entry.split(/[\\/]/).pop().toLowerCase();
-    const match = catalog.find(item => item.path === entry || item.url === entry || item.name.toLowerCase() === base);
-    if (match) ids.push(match.id);
-  }
+  let result;
+  try { await save(true); result = await api.playlistMatch(lines); }
+  catch (error) { status(error.message); return; }
+  const {ids,ambiguous,missing} = result;
   if (!ids.length) {
-    status(tr('一致する曲がライブラリに見つかりませんでした。','No matching tracks found in library.'));
+    status(ambiguous ? tr('同名のファイルが複数あるため特定できません。フルパス付きのプレイリストを使用してください。','Multiple files have the same name. Use a playlist with full paths.') : tr('一致する曲がライブラリに見つかりませんでした。','No matching tracks found in library.'));
     return;
   }
   state.lists.push({name:file.name.replace(/\.m3u8?$/i,'') || tr('インポート','Imported'),ids});
   renderLists(); save();
-  status(tr('{count}曲のプレイリストを読み込みました。','Imported {count} tracks.',{count:ids.length}));
+  status(tr('{count}曲のプレイリストを読み込みました。','Imported {count} tracks.',{count:ids.length})+
+    (ambiguous || missing ? tr(' 特定できない項目を{count}件スキップしました。',' Skipped {count} unresolved entries.',{count:ambiguous+missing}) : ''));
 }
 function exportCues(asLrc) {
   const entries = cues();

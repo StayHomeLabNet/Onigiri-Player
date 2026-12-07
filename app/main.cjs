@@ -13,6 +13,8 @@ const locale = require('./locales.js');
 const {appMenu} = require('./app-menu.cjs');
 const { createUpdater } = require('./updater.cjs');
 const { createCredentialStore } = require('./credential-store.cjs');
+const {lanCertificate} = require('./lan-tls.cjs');
+const {matchPlaylist,playlistText} = require('./playlists.cjs');
 const mainPage = path.join(__dirname,'index.html');
 const mainPageUrl = pathToFileURL(mainPage).href;
 
@@ -112,8 +114,14 @@ function handle(name, callback) {
     return callback(...args);
   });
 }
-const start = address => startServer({address,files,shared:() => shared,shareItem,state:() => playback,converter,conversion:() => Boolean(config().convert),
-  control:command => window?.webContents.send('control', command)});
+const start = async (address,protocol = options.lanProtocol === 'https' ? 'https' : 'http') => {
+  if (address === '127.0.0.1') protocol = 'http';
+  const tls = protocol === 'https' ? await lanCertificate(app.getPath('userData'),address) : null;
+  const server = await startServer({address,files,shared:() => shared,shareItem,state:() => playback,converter,tls,protocol,
+    sessionMinutes:options.lanSessionMinutes ?? 120,codeMinutes:options.lanCodeMinutes ?? 10,conversion:() => Boolean(config().convert),
+    control:command => window?.webContents.send('control', command)});
+  return Object.assign(server,{protocol,fingerprint:tls?.fingerprint,trustFingerprint:tls?.trustFingerprint,certificate:tls?.trust});
+};
 async function createWindow() {
   window = new BrowserWindow({width:1370,height:820,minWidth:620,minHeight:580,backgroundColor:'#0f1219',icon:path.join(__dirname,'icon.png'),
     webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,backgroundThrottling:false}});
@@ -185,6 +193,15 @@ app.whenReady().then(async () => {
   });
   handle('initial', settings);
   handle('files', async () => { await pruneMissingFiles(); return [...files.values()].map(publicItem); });
+  const playlistCatalog = () => [...files.values(),...Object.values(options.external || {}).filter(item => item?.url || item?.youtube)];
+  handle('playlistMatch',entries => {
+    if (!Array.isArray(entries) || entries.length > 2000) throw Error('Playlist has too many entries.');
+    return matchPlaylist(entries,playlistCatalog());
+  });
+  handle('playlistExport',ids => {
+    if (!Array.isArray(ids) || ids.length > 2000) throw Error('Playlist has too many entries.');
+    return playlistText(ids,playlistCatalog(),options.metadata);
+  });
   handle('removeFile', async id => {
     if (typeof id !== 'string') return false;
     const removed = files.delete(id);
@@ -208,6 +225,7 @@ app.whenReady().then(async () => {
     const previous = options.integrations?.convert;
     const language = options.language;
     options = value;
+    lan?.setPolicy({sessionMinutes:options.lanSessionMinutes,codeMinutes:options.lanCodeMinutes});
     if (!locale.supported(options.language)) options.language = language;
     if (options.language !== language) setMenu();
     if (previous && !config().convert) converter.abort();
@@ -461,9 +479,25 @@ app.whenReady().then(async () => {
     if (!interfaces().includes(address)) throw Error('Unknown network interface');
     lan = await start(address);
     lanAddress = address;
-    return {url:lan.url,code:lan.code,address:lanAddress};
+    return {url:lan.url,...lan.info(),address:lanAddress,protocol:lan.protocol,fingerprint:lan.fingerprint,trustFingerprint:lan.trustFingerprint};
   });
   handle('devices', () => lan?.devices() || []);
+  handle('lanInfo',() => lan ? {...lan.info(),url:lan.url} : null);
+  handle('lanRotateCode',() => {
+    if (!lan) throw Error('Start LAN sharing first.');
+    return lan.rotateCode();
+  });
+  handle('lanDevice',(id,patch) => {
+    if (typeof id !== 'string' || !patch || typeof patch !== 'object' || Array.isArray(patch)) throw Error('Invalid device settings.');
+    return lan?.configureDevice(id,patch) || false;
+  });
+  handle('lanCertificateSave',async () => {
+    if (!lan?.certificate) throw Error('Start LAN sharing first.');
+    const selected = await dialog.showSaveDialog(window,{defaultPath:'Onigiri-Player-LAN.crt',filters:[{name:'TLS certificate',extensions:['crt']}]});
+    if (selected.canceled) return '';
+    await fs.writeFile(selected.filePath,lan.certificate);
+    return selected.filePath;
+  });
   handle('permission',(id,allowed) => lan?.permission(id,allowed));
   handle('state', value => { playback = value; });
   handle('fullscreen', enabled => { if (typeof enabled === 'boolean') window.setFullScreen(enabled); });
@@ -501,14 +535,28 @@ app.whenReady().then(async () => {
       files.get(video.id).subtitles = [{name:'日本語',cues:[{startTime:0,endTime:8,text:'テスト字幕'}]}];
       const address = interfaces()[0];
       if (address) {
-        lan = await start(address);
-        smokeInfo = {url:lan.url,code:lan.code,video:video.id,permission:lan.permission,devices:lan.devices};
+        lan = await start(address,'https');
+        smokeInfo = {url:lan.url,code:lan.code,fingerprint:lan.fingerprint,video:video.id,permission:lan.permission,devices:lan.devices};
       }
     }
   }
   await createWindow();
   if (smokeDirectory) {
-    if (process.env.ONIGIRI_SETTINGS_SMOKE === '1') await require('../scripts/smoke-settings.cjs')({window});
+    if (process.env.ONIGIRI_SETTINGS_SMOKE === '1') {
+      await require('../scripts/smoke-settings.cjs')({window});
+      if (process.env.ONIGIRI_SMOKE_VIDEO) {
+        const copy = path.join(smokeDirectory,'second-video.mp4');
+        await fs.copyFile(process.env.ONIGIRI_SMOKE_VIDEO,copy);
+        const testFiles = await register([process.env.ONIGIRI_SMOKE_VIDEO,copy]);
+        shared = new Set(testFiles.map(item => item.id));
+        const address = interfaces()[0];
+        if (!address) throw Error('HTTPS smoke requires a LAN IPv4 interface.');
+        const server = await start(address,'https');
+        lan = server; lanAddress = address;
+        try { await require('../scripts/smoke-lan.cjs')({server,window,address}); }
+        finally { server.close(); lan = undefined; lanAddress = undefined; }
+      }
+    }
     else await require('./smoke.cjs')({window,settings,smokeInfo,browserUrl:loopback.browserUrl,sleepBlocked:() => blocker !== undefined});
     await writes;
     app.quit();
