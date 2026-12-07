@@ -55,7 +55,7 @@ test('desktop and browser HTML labels have six additional-language entries', () 
   }
 });
 
-test('OnigiriDSPCore supports Hermite interpolation, exciter, and crossfeed', () => {
+test('OnigiriDSPCore supports exact bypass, exciter, and crossfeed', () => {
   require('../app/dsp-core.js');
   const rate = 48000, n = 2048;
   const inL = new Float32Array(n), inR = new Float32Array(n);

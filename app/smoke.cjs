@@ -23,6 +23,10 @@ module.exports = async ({window,settings,smokeInfo,browserUrl,sleepBlocked}) => 
   await wait('document.querySelector("video").readyState >= 2');
   await js('document.getElementById("play").click()',true);
   await wait('Boolean(audio && audio.context.state === "running" && !media.paused && media.currentTime > .15)');
+  if (process.env.ONIGIRI_AUDIO_SMOKE_ONLY === '1') {
+    await require('../scripts/smoke-audio.cjs')({js,wait});
+    return;
+  }
   assert.deepEqual(await js(`Array.from(new Set(Array.from($('top-bar').querySelectorAll('button,select,summary'),
     control => getComputedStyle(control).fontSize)))`),['12px'],'All header control labels use the same font size');
   const initialBounds = window.getBounds();

@@ -311,6 +311,7 @@ async function named(title,label) {
 function localSource(id) { return config.url + '/desktop/' + id + '?key=' + config.key; }
 function useControls(saved) {
   const values = {...saved};
+  if (Number(values.tuning) === 21.31) values.tuning = 15.641287;
   if (Object.hasOwn(values,'ambience')) {
     for (const name of ambienceModes) {
       const id = name+'Volume';
@@ -1185,6 +1186,40 @@ function setSpeed(speed) {
   if (wasGapless && speed !== 1) pausePlayback();
   setSourceRate();
   if (wasGapless && speed !== 1) play();
+}
+async function resetAudioPlayback() {
+  const resume = Boolean(gapless?.active);
+  if (resume) pausePlayback();
+  state.sound = OnigiriSound.settings();
+  state.trackSettings = {};
+  segment = [];
+  replayRate = undefined;
+  smartBoosted = false;
+  smartSilenceCount = 0;
+  for (const id of ['fineSpeed','smartSpeed','pitch','subtitleOffset','audioOffset','fade','fadeMs','normalize','tuning','repeat','gaplessToggle',...mixerFields,'mixerMaster','toneFrequency']) {
+    const el = $(id);
+    if (el.type === 'checkbox') el.checked = el.defaultChecked;
+    else if (el.tagName === 'SELECT') el.selectedIndex = Math.max(0,Array.from(el.options).findIndex(option => option.defaultSelected));
+    else el.value = el.defaultValue;
+  }
+  state.mixerMutes = {};
+  $('relaxScene').value = '';
+  $('presets').value = '';
+  $('videoReset').click();
+  setSpeed(1);
+  soundPanel.replace(state.sound);
+  syncOutputProfile();
+  syncMixer();
+  updateAudio();
+  audio?.clearReverb();
+  updateAmbience();
+  updateTone();
+  gapless?.schedule();
+  showCaption();
+  updateTime();
+  await save(true);
+  if (resume) await play();
+  status(tr('音響・再生設定を初期化しました。','Sound and playback settings reset.'));
 }
 function refreshArt() {
   const cover = art.get(current?.id);
@@ -2309,6 +2344,7 @@ function wire() {
       const name = await named(tr('プレイリストを保存','Save playlist'),tr('名前','Name'));
       if (name) { state.lists.push({name,ids:[...state.queue]}); renderLists(); save(); }
     },
+    resetAudioPlayback,
     presetSave:async () => {
       const name = await named(tr('再生設定プリセット','Playback preset'),tr('名前','Name'));
       if (name) {
@@ -2713,7 +2749,8 @@ function wire() {
     else if (action === 'selectTrack') { if (Number.isInteger(argument) && argument >= 0 && argument < state.queue.length) select(argument,{autoplay:true}); }
     else if (action === 'selectList') { if (Number.isInteger(argument) && state.lists[argument]) loadList(state.lists[argument].ids); }
     else if (action === 'tuning') {
-      if (['0','-31.77','21.31'].includes(String(argument))) {
+      if (Number(argument) === 21.31) argument = 15.641287;
+      if (['0','-31.77','15.641287'].includes(String(argument))) {
         write('tuning',String(argument));
         if (await awakeAudio()) updateAudio();
         save();

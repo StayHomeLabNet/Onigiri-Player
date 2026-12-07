@@ -9,6 +9,8 @@ const OnigiriLocale = (() => {
   // Each entry follows the language order above. English doubles as a readable
   // key, with the Japanese text kept alongside its UI call site.
   const messages = Object.freeze({
+    "Reset sound and playback": ["重置音效和播放设置", "重設音效與播放設定", "음향 및 재생 설정 초기화", "Restablecer sonido y reproducción", "Réinitialiser le son et la lecture", "Klang und Wiedergabe zurücksetzen"],
+    "Reset effects, tuning and playback settings. Keep volume, playback position, library and saved presets.": ["重置音效、调音和播放设置。保留音量、播放位置、媒体库和已保存的预设。", "重設音效、調音和播放設定。保留音量、播放位置、媒體庫及已儲存的預設。", "효과, 조율 및 재생 설정을 초기화합니다. 음량, 재생 위치, 라이브러리 및 저장된 프리셋은 유지됩니다.", "Restablece efectos, afinación y ajustes de reproducción. Conserva el volumen, la posición, la biblioteca y los preajustes guardados.", "Réinitialise les effets, l’accordage et la lecture. Conserve le volume, la position, la bibliothèque et les préréglages enregistrés.", "Setzt Effekte, Stimmung und Wiedergabeeinstellungen zurück. Lautstärke, Wiedergabeposition, Mediathek und gespeicherte Voreinstellungen bleiben erhalten."],
     "Timestamped notes": ["时间戳笔记", "時間戳記筆記", "타임스탬프 메모", "Notas con marca de tiempo", "Notes horodatées", "Zeitstempel-Notizen"],
     "Media": ["媒体", "媒體", "미디어", "Multimedia", "Médias", "Medien"],
     "Browse library": ["浏览媒体库", "瀏覽媒體庫", "라이브러리 열기", "Abrir biblioteca", "Ouvrir la bibliothèque", "Mediathek öffnen"],

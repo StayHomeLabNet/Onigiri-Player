@@ -187,9 +187,10 @@ app.whenReady().then(async () => {
     return shell.openExternal(prefix);
   });
   handle('openManual',() => {
-    const lang = locale.supported(options.language) ? options.language : 'en';
-    const repo = require('./package.json').releaseRepository;
-    return shell.openExternal(`https://github.com/${repo}/blob/main/docs/MANUAL.${lang}.md`);
+    const url = options.language === 'ja'
+      ? 'https://stayhomelab.net/help/onigiri-player/'
+      : 'https://stayhomelab.net/en/help/onigiri-player/';
+    return shell.openExternal(url);
   });
   handle('initial', settings);
   handle('files', async () => { await pruneMissingFiles(); return [...files.values()].map(publicItem); });

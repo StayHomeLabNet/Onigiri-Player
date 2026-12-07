@@ -27,6 +27,7 @@ function applyPlaybackSpeed() {
   media.playbackRate = speed;
 }
 try { preference = JSON.parse(localStorage.getItem('onigiri.browser.player') || '{}') || {}; } catch {}
+if (Number(preference.browserTuning) === 21.31) preference.browserTuning = 15.641287;
 for (const field of soundFields) if (preference[field] !== undefined) $(field).value = preference[field];
 speedOption($('speed'),preference.speed ?? 1);
 applyPlaybackSpeed();
