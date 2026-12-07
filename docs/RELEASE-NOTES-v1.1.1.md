@@ -12,6 +12,7 @@
 
 ### Playback and reliability fixes
 
+- Same-version rebuild: replaced the LAN video's native controls with app controls. The bottom-right Playback Speed menu offers up to 3×, including 2.5×, and retains the selection when switching videos. Playback, seeking, subtitles, chapters, mute, and supported picture-in-picture remain available. Devices without element fullscreen use in-page expansion so the custom speed menu remains accessible. OS controls outside the page are not modified.
 - LAN browser playback keeps the selected speed when switching videos. Changes made through the browser's native video controls also synchronize with the app. Added clearer speed labels and a 2.5× option alongside 3×.
 - Smart speed no longer slows 2.5× or 3× playback during silent sections.
 - Windows in-app updates preserve the previous installation and user-added files in `.onigiri-update-…/previous` beside the app folder. Setup installations receive updated version registration and a manifest-based uninstaller that removes shipped files without deleting user additions. Failed replacement/start operations restore the previous installation.
@@ -38,6 +39,7 @@
 
 ### 再生・安定性の修正
 
+- 同一バージョンでの再ビルド：LAN動画内の標準操作をアプリ独自の操作UIに置き換えました。右下の「再生速度」から2.5倍速・3倍速まで選択でき、次の動画にも引き継ぎます。再生・シーク・字幕・チャプター・ミュート・対応端末のピクチャーインピクチャーも利用できます。全画面API非対応の端末ではページ内拡大に切り替え、速度メニューを維持します。ページ外のOS標準操作は変更しません。
 - LANブラウザーで次の動画へ移っても再生速度を維持します。ブラウザー標準の動画操作から変更した速度もアプリに同期します。速度表示を明確にし、3倍速に加えて2.5倍速の選択肢を追加しました。
 - スマート速度で、2.5倍速・3倍速が無音区間で遅くなる問題を修正しました。
 - Windowsのアプリ内更新では、旧インストールと利用者の追加ファイルを、アプリの親フォルダ内の `.onigiri-update-…/previous` に保持します。Setup版では登録バージョンと、配布ファイルだけを削除する新しいアンインストール処理を更新します。置換・起動処理に失敗した場合は旧版に復元します。

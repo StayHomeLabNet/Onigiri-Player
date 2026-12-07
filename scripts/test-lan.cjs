@@ -43,6 +43,7 @@ test('same-computer browser uses a single-use launch ticket and an authenticated
   assert.equal(launch.search,'');
   const browserPage = await get('/');
   assert.equal(browserPage.status,200);
+  assert.equal((await get('/browser-controls.js')).status,200);
   assert.equal(browserPage.headers.get('referrer-policy'),'strict-origin-when-cross-origin');
   assert.match(await browserPage.text(),/<meta name="referrer" content="strict-origin-when-cross-origin">/);
   for (const route of ['/library','/media/file','/state','/capabilities']) assert.equal((await get(route)).status,401);

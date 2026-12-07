@@ -248,6 +248,7 @@ async function startServer({address, files, shared, state, control:dispatchContr
     }
     if (!['GET','HEAD'].includes(req.method)) return send(405, {});
     const page = {'/':'browser.html','/browser.js':'browser.js','/style.css':'style.css','/dsp-core.js':'dsp-core.js','/dsp.js':'dsp.js','/audio-engine.js':'audio-engine.js','/locales.js':'locales.js','/sound-settings.js':'sound-settings.js','/sound-controls.js':'sound-controls.js'};
+    page['/browser-controls.js'] = 'browser-controls.js';
     if (Object.hasOwn(page,url.pathname)) {
       const file = page[url.pathname];
       // YouTube embeds need an origin Referer; other routes keep the no-referrer policy.

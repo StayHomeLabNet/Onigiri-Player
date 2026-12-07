@@ -3,7 +3,7 @@ const {BrowserWindow} = require('electron');
 const {X509Certificate} = require('node:crypto');
 const {setTimeout:delay} = require('node:timers/promises');
 module.exports = async ({server,window,address}) => {
-  const view = new BrowserWindow({show:false,webPreferences:{sandbox:true,backgroundThrottling:false,partition:'smoke-https-speed'}});
+  const view = new BrowserWindow({show:false,width:390,height:844,webPreferences:{sandbox:true,backgroundThrottling:false,partition:'smoke-https-speed'}});
   view.webContents.session.setCertificateVerifyProc(({hostname,certificate},callback) => {
     let valid = false;
     try { valid = hostname === new URL(server.url).hostname && new X509Certificate(certificate.data).fingerprint256 === server.fingerprint; } catch {}
@@ -21,10 +21,39 @@ module.exports = async ({server,window,address}) => {
     await wait('paired && queue.length === 2');
     await js('select(0); undefined');
     await wait('media.readyState >= 2 && !media.paused');
+    assert.equal(await js('media.controls'),false,'Use app controls instead of the browser’s fixed speed menu');
+    await js("$('browserVideoMenu').click(); $('browserVideoSpeed').value='3'; $('browserVideoSpeed').dispatchEvent(new Event('change')); undefined");
+    await wait("media.playbackRate === 3 && Number($('speed').value) === 3");
+    assert.equal(await js("$('browserVideoMenu').getAttribute('aria-expanded')"),'true');
+    assert.equal(await js('document.documentElement.scrollWidth <= innerWidth'),true,'Overlay fits a phone viewport');
+    await js("Object.defineProperty(document,'fullscreenEnabled',{configurable:true,value:false}); $('browserVideoFullscreen').click(); undefined");
+    await wait("$('browserStage').classList.contains('browser-video-expanded')");
+    assert.equal(await js('media.playbackRate'),3,'In-page fullscreen keeps 3x playback');
+    await js("$('browserVideoFullscreen').click(); undefined");
+    await wait("!$('browserStage').classList.contains('browser-video-expanded')");
+    // Hidden automation windows may suspend visual fade frames.
+    await js('advance(1,false); undefined');
+    await wait('index === 1 && media.readyState >= 2 && media.playbackRate === 3');
+    await js('advance(-1,false); undefined');
+    await wait('index === 0 && media.readyState >= 2 && media.playbackRate === 3');
+    await js("$('browserVideoMenu').click(); $('browserVideoPlay').click(); undefined");
+    await wait('media.paused');
+    await js("$('browserVideoPlay').click(); undefined");
+    await wait('!media.paused');
+    await js("$('browserVideoSeek').value='12'; $('browserVideoSeek').dispatchEvent(new Event('input')); undefined");
+    await wait('media.currentTime >= 12');
+    await js("$('browserVideoMute').click(); undefined");
+    assert.equal(await js('media.muted'),true);
+    await js("$('browserVideoMute').click(); undefined");
+    await js("(() => { const track=media.addTextTrack('subtitles','Overlay test','en'); track.addCue(new VTTCue(0,100,'Overlay caption')); const chapter=media.addTextTrack('chapters','Chapters','en'); chapter.addCue(new VTTCue(0,100,'First chapter')); })()");
+    await wait("$('browserVideoSubtitles').options.length > 1 && $('browserVideoChapters').options.length > 1");
+    await js("$('browserVideoSubtitles').value='0'; $('browserVideoSubtitles').dispatchEvent(new Event('change')); $('browserVideoChapters').value='0'; $('browserVideoChapters').dispatchEvent(new Event('change')); undefined");
+    assert.equal(await js("[...media.textTracks].find(track=>track.kind==='subtitles').mode"),'showing');
+    console.log('Video overlay controls passed: 3x menu, next/previous speed retention, play/pause, seek, and mute');
     // Use the native media property, exactly as a browser's own speed menu does.
     await js('media.playbackRate=2.5');
     await wait("Number($('speed').value) === 2.5 && media.defaultPlaybackRate === 2.5");
-    await js('advance(1); undefined');
+    await js('advance(1,false); undefined');
     await wait('index === 1 && media.readyState >= 2 && !media.paused && media.playbackRate === 2.5');
     assert.equal(await js("Number(JSON.parse(localStorage.getItem('onigiri.browser.player')).speed)"),2.5);
     // Give queued ratechange events time to settle; they must not cause a loop.
@@ -32,7 +61,7 @@ module.exports = async ({server,window,address}) => {
     assert.equal(await js('media.playbackRate'),2.5);
     await js('media.playbackRate=.5');
     await wait("Number($('speed').value) === .5 && media.defaultPlaybackRate === .5");
-    await js('advance(-1); undefined');
+    await js('advance(-1,false); undefined');
     await wait('index === 0 && media.readyState >= 2 && media.playbackRate === .5');
     if (window) {
       const host = code => window.webContents.executeJavaScript(code,true);

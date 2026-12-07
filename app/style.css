@@ -165,6 +165,19 @@ html:has(.browser-app),.browser-app {width:100%;max-width:100%;overflow-x:clip}
 .browser-grid .panel {margin:0}
 .browser-stage {height:clamp(230px,45vh,520px)}
 .browser-stage video {background:#050807}
+.browser-video-controls {position:absolute;inset:0;z-index:3;pointer-events:none;color:#fff;text-align:left}
+.browser-video-top {position:absolute;right:.4rem;top:calc(.3rem + env(safe-area-inset-top,0px));display:flex;gap:.25rem}
+.browser-video-bottom {position:absolute;bottom:0;left:0;right:0;padding:1.3rem .5rem calc(.35rem + env(safe-area-inset-bottom,0px));background:linear-gradient(transparent,#000c)}
+.browser-video-buttons {display:flex;align-items:center;gap:.25rem;min-width:0}
+.browser-video-controls button {pointer-events:auto;min-width:40px;min-height:40px;padding:.3rem .45rem;background:#101712cc;color:#fff;border:1px solid #ffffff38;border-radius:8px;font-size:.85rem;touch-action:manipulation}
+.browser-video-clock {font-size:.72rem;white-space:nowrap;margin:0 .15rem;font-variant-numeric:tabular-nums}
+#browserVideoMenu {margin-left:auto;white-space:nowrap}
+#browserVideoSeek {display:block;width:100%;height:22px;margin:0;pointer-events:auto;touch-action:pan-x}
+.browser-video-settings {position:absolute;right:.5rem;bottom:78px;pointer-events:auto;width:min(260px,calc(100% - 1rem));max-height:calc(100% - 92px);overflow:auto;padding:.65rem;background:#111b17f5;border:1px solid #ffffff40;border-radius:12px;box-shadow:0 6px 24px #0008}
+.browser-video-settings label {display:flex;align-items:center;justify-content:space-between;gap:.5rem;font-size:.85rem;margin:.3rem 0;min-width:0}
+.browser-video-settings select {max-width:55%;min-width:0;color:#fff;background:#22362b;padding:.45rem;border:1px solid #ffffff50}
+.browser-stage.browser-video-expanded {position:fixed!important;inset:0;width:100vw!important;height:100vh!important;height:100dvh!important;z-index:1000;border:0;border-radius:0;background:#000}
+.browser-video-expanded-page {overflow:hidden}
 .browser-sounds {display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:.8rem;padding-block:.8rem .2rem}
 .browser-sounds label,.pairing form label {display:grid;gap:.32rem}
 .browser-transport details,.host-card details {margin-top:1rem;padding-top:.65rem;border-top:1px solid var(--line);text-align:left}

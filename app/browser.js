@@ -8,6 +8,7 @@ let queue = [], index = -1, revision = 0, fade, polling = false, hostState, acce
 let effects, graphPromise, conversion = false, prepare, remoteMode = false, paired = false;
 let preference = {};
 let lastSave = 0;
+let videoControls;
 const soundFields = ['speed','repeatLocal','browserTuning','browserAmbience','browserAmbienceVolume'];
 function speedOption(select,rate) {
   const speed = Math.min(3,Math.max(.25,Number(rate) || 1));
@@ -80,8 +81,13 @@ function renderLanguage() {
   connected(paired);
   soundPanel.relabel();
   hostSoundPanel.relabel();
+  videoControls?.relabel();
   status(...lastMessage);
 }
+videoControls = mountBrowserVideoControls({stage:$('browserStage'),media,translate:tr,formatTime:time,
+  getSpeed:() => $('speed').value,
+  setSpeed:rate => {speedOption($('speed'),rate);applyPlaybackSpeed();savePreferences();updateMediaSession();},
+  togglePlay:() => $('togglePlay').click(),isVisible:() => !remoteMode && !queue[index]?.youtube});
 OnigiriLocale.languageOptions($('language'));
 $('language').onchange = () => { language = $('language').value; renderLanguage(); savePreferences(); };
 async function request(endpoint, parameters, method, signal, body) {
@@ -121,6 +127,7 @@ function syncTransport() {
   $('togglePlay').disabled = youtube || !queue.length;
   $('stopLocal').disabled = youtube || !hasMedia;
   updateMediaSession();
+  videoControls?.update();
 }
 function clearMedia() {
   applyPlaybackSpeed();
@@ -137,6 +144,7 @@ function clearMedia() {
   $('emptyTitle').textContent = tr('再生する項目を選んでください','Choose an item to play');
   $('local').classList.remove('audio-only');
   syncTransport();
+  videoControls?.update();
 }
 function disconnect(pairAgain = false) {
   accessRevision = undefined;

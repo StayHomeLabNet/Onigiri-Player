@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Onigiri Player</title><link rel="stylesheet" href="/style.css">
-<script defer src="/dsp-core.js"></script><script defer src="/locales.js"></script><script defer src="/sound-settings.js"></script><script defer src="/sound-controls.js"></script><script defer src="/audio-engine.js"></script><script defer src="/browser.js"></script>
+<script defer src="/dsp-core.js"></script><script defer src="/locales.js"></script><script defer src="/sound-settings.js"></script><script defer src="/sound-controls.js"></script><script defer src="/audio-engine.js"></script><script defer src="/browser-controls.js"></script><script defer src="/browser.js"></script>
 </head>
 <body class="browser-app">
 <header class="bar">
@@ -21,7 +21,7 @@
     <div class="tabs browser-tabs"><button id="independent" aria-current="true" data-en="Play on this device">この端末で再生</button><button id="remote" data-en="Control host">ホストを操作</button></div>
     <section id="local" class="browser-grid">
       <div class="player-card">
-        <div class="stage browser-stage">
+        <div id="browserStage" class="stage browser-stage">
           <video id="media" controls playsinline preload="metadata" hidden></video>
           <div id="empty"><span class="mark hero-mark" aria-hidden="true"></span><p id="emptyTitle" data-en="Choose an item to play">再生する項目を選んでください</p></div>
           <iframe id="browserEmbed" title="YouTube" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" hidden></iframe>
