@@ -3,6 +3,13 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const tts = require('../app/tts.cjs');
 
+test('Japanese workout readings preserve anatomical meaning and leave English unchanged', () => {
+  assert.equal(tts.speechText('仰向けで腰を床に近づけ、呼吸を止めずに手足を動かします。'), 'あおむけでこしをゆかに近づけ、こきゅうを止めずにてあしを動かします。');
+  assert.equal(tts.speechText('四つ這いで対角の手足を伸ばし、骨盤を安定させます。'), 'よつばいでたいかくのてあしを伸ばし、こつばんを安定させます。');
+  assert.equal(tts.speechText('サイドプランク（右）'), 'サイドプランク、みぎ');
+  assert.equal(tts.speechText('Keep your form.','en'), 'Keep your form.');
+});
+
 test('TTS catalog contains native, local and cloud providers', () => {
   assert.equal(tts.providers.native.kind,'native');
   assert.equal(tts.providers.piper.kind,'local');

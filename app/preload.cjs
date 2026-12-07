@@ -1,14 +1,19 @@
 const {contextBridge,ipcRenderer,webUtils} = require('electron');
 const api = {};
-api.ttsInstall = id => ipcRenderer.invoke('ttsInstall',id);
+api.ttsInstall = (id,pythonPath) => ipcRenderer.invoke('ttsInstall',id,pythonPath);
 api.ttsInstallCancel = () => ipcRenderer.invoke('ttsInstallCancel');
 api.onTtsInstallProgress = callback => {
   const listener = (_event,value) => callback(value);
   ipcRenderer.on('ttsInstallProgress',listener);
   return () => ipcRenderer.removeListener('ttsInstallProgress',listener);
 };
+api.onTtsCacheProgress = callback => {
+  const listener = (_event,value) => callback(value);
+  ipcRenderer.on('ttsCacheProgress',listener);
+  return () => ipcRenderer.removeListener('ttsCacheProgress',listener);
+};
 api.clearPersonalCredentials = scope => ipcRenderer.invoke('clearPersonalCredentials',scope);
-for (const name of ['initial','persist','files','removeFile','clearLibrary','open','openFolder','copyNotes','browser','share','interfaces','lan','devices','permission','state','fullscreen','mini','awake','youtube','youtubePlaylist','inspect','extract','transcribe','cancelTranscript','sidecarSubtitles','updateCheck','updateInfo','updateInstall','updateSave','updateOpenRelease','openManual','integrationStatus','youtubeKey','youtubeSetup','mediaToolDetect','mediaToolStatus','mediaToolSetup','mediaToolPick','ttsDiagnose','ttsDetect','ttsTest','ttsSpeak','ttsKey','ttsSetup','ttsPick','googleClient','googleConnect','googleDisconnect','youtubeSearch','youtubeExport','aiDiscover','aiModels','aiGenerate','aiCancel','aiKey','aiDocs']) {
+for (const name of ['initial','persist','files','removeFile','clearLibrary','open','openFolder','copyNotes','browser','share','interfaces','lan','devices','permission','state','fullscreen','mini','awake','youtube','youtubePlaylist','inspect','extract','transcribe','cancelTranscript','sidecarSubtitles','updateCheck','updateInfo','updateInstall','updateSave','updateOpenRelease','openManual','integrationStatus','youtubeKey','youtubeSetup','mediaToolDetect','mediaToolStatus','mediaToolSetup','mediaToolPick','ttsDiagnose','ttsPythonDetect','ttsPythonSetup','ttsDetect','ttsTest','ttsSpeak','ttsCacheList','ttsCacheRead','ttsCacheDelete','ttsCacheClear','ttsCachePrepare','ttsCacheProgress','ttsCacheRegenerate','ttsKey','ttsSetup','ttsPick','googleClient','googleConnect','googleDisconnect','youtubeSearch','youtubeExport','aiDiscover','aiModels','aiGenerate','aiCancel','aiKey','aiDocs']) {
   api[name] = (...args) => ipcRenderer.invoke(name,...args);
 }
 let droppedPaths = [];

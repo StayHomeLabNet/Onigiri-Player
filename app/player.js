@@ -51,7 +51,8 @@ const trackInfo = new Map();
 let gapless, gaplessSeek = 0, gaplessAttempt = 0;
 let sourceConversion, selectedAudio, configVersion = '1.0.0';
 let state, config, current, generation = 0, sourceGeneration = 0, mini = false, fullScreen = false;
-let soundPanel, audio, audioPending, fadePromise, timer, session, workoutSession, segment = [], sleepFactor = 1, replayRate, activeLan, guideAudio, subtitleToggleSelection = '';
+let soundPanel, audio, audioPending, fadePromise, timer, session, workoutSession, segment = [], sleepFactor = 1, replayRate, activeLan, guideAudio, guideAudioContext, guideAudioSource, subtitleToggleSelection = '';
+let workoutCacheKey = '', guideSpeechRevision = 0;
 let saveTimeout, statusTimer, lastStatus = 0, lastPosition = 0, selectedTextTrack, draggedIndex;
 let selectTarget, trackAnchor, tooltipTarget, tooltipTimer;
 const tr = (jp,en,parameters) => OnigiriLocale.translate(state?.language || defaults.language,en,jp,parameters);
@@ -69,33 +70,98 @@ const status = (message, timeout = 0) => {
     },timeout);
   }
 };
-function cancelGuideAudio() {
-  if (!guideAudio) return;
-  guideAudio.pause();
-  guideAudio.src = '';
-  guideAudio = undefined;
+function showWorkoutCacheProgress(progress) {
+  const target = $('workoutCacheStatus');
+  if (!target || state?.purpose !== 'workout') return;
+  if (progress.state === 'started' || progress.state === 'progress') {
+    target.textContent = tr('音声ファイルを準備中… {done}/{total}','Preparing voice files… {done}/{total}',{done:progress.completed || 0,total:progress.total || 0});
+  } else if (progress.state === 'complete') {
+    target.textContent = tr('音声ファイルの準備が完了しました。','Voice files are ready.');
+  } else if (progress.state === 'error') {
+    target.textContent = tr('音声ファイルの生成に失敗しました。','Voice file generation failed.')+' '+(progress.error || '');
+  }
 }
-function speakGuidance(text) {
+api.onTtsCacheProgress?.(showWorkoutCacheProgress);
+function cancelGuideAudio() {
+  guideSpeechRevision++;
+  if (guideAudio) {
+    guideAudio.pause();
+    guideAudio.src = '';
+    guideAudio = undefined;
+  }
+  try { guideAudioSource?.stop(); } catch {}
+  guideAudioSource = undefined;
+}
+function prepareGuideAudio() {
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) return null;
+  guideAudioContext ||= new AudioContextClass();
+  guideAudioContext.resume().catch(() => {});
+  return guideAudioContext;
+}
+function speakImmediateNative(text) {
+  if (!('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = state?.language === 'ja' ? 'ja-JP' : 'en-US';
+  speechSynthesis.speak(utterance);
+}
+async function playGeneratedGuide(result,revision) {
+  const context = prepareGuideAudio();
+  if (!context) throw Error('Web Audio is unavailable');
+  const binary = Uint8Array.from(atob(result.data),character => character.charCodeAt(0));
+  const buffer = await context.decodeAudioData(binary.buffer.slice(0));
+  if (revision !== guideSpeechRevision) return false;
+  try { guideAudioSource?.stop(); } catch {}
+  guideAudioSource = context.createBufferSource();
+  guideAudioSource.buffer = buffer;
+  guideAudioSource.connect(context.destination);
+  guideAudioSource.start();
+  return true;
+}
+function speakGuidance(text,{cache = false} = {}) {
+  cancelGuideAudio();
+  const revision = guideSpeechRevision;
   const provider = state?.integrations?.tts?.provider || 'native';
   const style = state?.integrations?.tts?.style || 'auto';
+  const voiceGender = state?.integrations?.tts?.voiceGender || 'auto';
   const speakNative = () => {
-    if ('speechSynthesis' in window) {
-      speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = state?.language === 'ja' ? 'ja-JP' : 'en-US';
-      speechSynthesis.speak(utterance);
-    }
+    speakImmediateNative(text);
+    return Promise.resolve({ok:true,mode:'native'});
   };
   if (provider === 'native' || !api.ttsSpeak) {
-    speakNative();
-    return;
+    return speakNative();
   }
-  api.ttsSpeak(text,state?.language === 'ja' ? 'ja' : 'en',style).then(result => {
-    if (!result?.ok || result.mode === 'native') return speakNative();
-    cancelGuideAudio();
-    guideAudio = new Audio(`data:${result.mime};base64,${result.data}`);
-    guideAudio.play().catch(() => { guideAudio = undefined; speakNative(); });
-  }).catch(speakNative);
+  // Resume the audio context during the user gesture that starts a session.
+  // This prevents Chromium's autoplay policy from blocking generated audio
+  // after the asynchronous local model request completes.
+  prepareGuideAudio();
+  return api.ttsSpeak(text,state?.language === 'ja' ? 'ja' : 'en',style,voiceGender,cache).then(async result => {
+    if (revision !== guideSpeechRevision) return {ok:false,mode:'cancelled'};
+    if (!result?.ok) {
+      const detail = result.detail ? ' '+String(result.detail).replace(/\s+/g,' ').slice(-240) : '';
+      status(tr('音声ガイドを再生できませんでした。OS標準音声に切り替えます。','Voice guidance could not be played. Falling back to OS speech.')+detail,7000);
+      return speakNative();
+    }
+    if (result.mode === 'native') return speakNative();
+    try {
+      return await playGeneratedGuide(result,revision) ? {ok:true,mode:'audio'} : {ok:false,mode:'cancelled'};
+    } catch (error) {
+      if (revision !== guideSpeechRevision) return {ok:false,mode:'cancelled'};
+      status(tr('生成音声を再生できませんでした。OS標準音声に切り替えます。','Generated audio could not be played. Falling back to OS speech.')+' '+error.message,7000);
+      return speakNative();
+    }
+  }).catch(error => {
+    if (revision !== guideSpeechRevision) return {ok:false,mode:'cancelled'};
+    status(tr('音声ガイドでエラーが発生しました。OS標準音声に切り替えます。','Voice guidance failed. Falling back to OS speech.')+' '+error.message,7000);
+    return speakNative();
+  });
+}
+function workoutCountdownMessage(text) {
+  // A generated Qwen warning can finish several seconds after the timer
+  // reaches the threshold. Use the OS voice for this short, time-critical
+  // cue so "10 seconds" is heard while there are actually about 10 seconds.
+  speakImmediateNative(text);
 }
 function save(immediate = false) {
   state.controls = Object.fromEntries(fields.map(id => [id,value(id)]));
@@ -281,19 +347,74 @@ function renderTheme() {
   for (const icon of $('themeToggle').querySelectorAll('[data-theme-icon]')) icon.toggleAttribute('hidden',icon.dataset.themeIcon !== state.theme);
 }
 function currentWorkoutPlan() { return workoutPlans[value('workoutPreset')] || workoutPlans.core; }
+let workoutGuide;
+function movementGuide() {
+  return workoutGuide ||= createWorkoutGuide($('workoutGuide'),tr);
+}
+function ensureWorkoutControls() {
+  const card = $('workout')?.querySelector('.workout-card');
+  if (!card) return;
+  let presets = card.querySelector('.workout-presets');
+  if (!presets) {
+    presets = element('div',null,'workout-presets');
+    card.querySelector('.workout-stage')?.before(presets);
+  }
+  const addSelect = (id,labelText,options) => {
+    if ($(id)) return;
+    const label = element('label');
+    label.append(document.createTextNode(labelText));
+    const select = element('select');
+    select.id = id;
+    options.forEach(([valueText,text]) => select.add(new Option(text,valueText)));
+    label.append(select);
+    presets.append(label);
+  };
+  addSelect('workoutPreset',tr('目的','Goal'),[
+    ['core',tr('体幹を作る','Core stability')],['posture',tr('姿勢・肩まわり','Posture and mobility')],
+    ['lower',tr('下半身','Lower body')],['full',tr('全身','Full body')],['quick',tr('5分リセット','Quick five-minute reset')]
+  ]);
+  addSelect('workoutVoiceLevel',tr('音声ガイド','Voice guidance'),[
+    ['detailed',tr('詳細','Detailed')],['standard',tr('標準','Standard')],['minimal',tr('最小限','Minimal')]
+  ]);
+}
 function workoutMessage(text, detailed = true) {
-  if (!value('workoutVoiceEnabled')) return;
+  if (!value('workoutVoiceEnabled')) return Promise.resolve({ok:false,mode:'disabled'});
   const level = value('workoutVoiceLevel');
-  if (level === 'minimal' && detailed) return;
-  speakGuidance(text);
+  if (level === 'minimal' && detailed) return Promise.resolve({ok:false,mode:'disabled'});
+  return speakGuidance(text,{cache:true});
+}
+function prepareWorkoutCache(plan) {
+  if (!api.ttsCachePrepare || !value('workoutVoiceEnabled')) return;
+  api.ttsCacheProgress?.().then(showWorkoutCacheProgress).catch(() => {});
+  const selected = state?.integrations?.tts || {};
+  if (!selected.provider || selected.provider === 'native') return;
+  const texts = plan.entries.map(entry => tr('{name}を開始します。{instruction}', 'Start {name}. {instruction}', {name:entry[0],instruction:entry[2]}));
+  const key = JSON.stringify([selected.provider,selected.modelPath,selected.executable,selected.style,selected.voiceGender,state?.language,plan.name,texts]);
+  if (key === workoutCacheKey) return;
+  workoutCacheKey = key;
+  showWorkoutCacheProgress({state:'started',completed:0,total:texts.length});
+  api.ttsCachePrepare(texts,state?.language === 'ja' ? 'ja' : 'en').catch(() => {
+    if (workoutCacheKey === key) workoutCacheKey = '';
+  });
+}
+function workoutVoiceTexts() {
+  return [...new Set(Object.values(workoutPlans).flatMap(plan => plan.entries.map(entry => tr('{name}を開始します。{instruction}', 'Start {name}. {instruction}', {name:entry[0],instruction:entry[2]}))))];
 }
 function renderWorkout() {
-  const plan = currentWorkoutPlan();
+  ensureWorkoutControls();
+  const plan = workoutSession?.plan || currentWorkoutPlan();
   const active = workoutSession;
+  prepareWorkoutCache(plan);
+  $('workoutPreset').disabled = Boolean(active);
   $('workoutSummary').textContent = plan.name + ' · ' + plan.entries.length + tr('種目',' exercises');
   $('workoutPlan').replaceChildren(...plan.entries.map((entry,index) => {
     const li = element('li',null,index === active?.index ? 'active' : '');
     li.append(element('span',String(index+1).padStart(2,'0')),element('strong',entry[0]),element('small',entry[1]+'秒'));
+    if (movementGuide().supports(entry[0])) {
+      const preview = button(tr('動作を見る','View movement'),() => movementGuide().show(entry[0]));
+      preview.disabled = Boolean(active);
+      li.append(preview);
+    }
     return li;
   }));
   $('workoutStart').hidden = Boolean(active);
@@ -301,6 +422,15 @@ function renderWorkout() {
   $('workoutSkip').hidden = !active;
   $('workoutEnd').hidden = !active;
   $('workoutPause').textContent = active?.pausedAt ? tr('再開','Resume') : tr('一時停止','Pause');
+  movementGuide().show(active ? plan.entries[active.index][0] : undefined,Boolean(active?.pausedAt || active?.announcing));
+  if (active?.announcing) {
+    const entry = plan.entries[active.index];
+    $('workoutPhase').textContent = tr('音声を準備中','Preparing voice guidance');
+    $('workoutExercise').textContent = entry[0];
+    $('workoutInstruction').textContent = tr('音声の再生が始まってからカウントします。','The timer starts when the voice begins playing.');
+    $('workoutTime').value = '00:00';
+    $('workoutProgress').value = 0;
+  }
   if (!active) {
     $('workoutPhase').textContent = tr('準備完了','Ready');
     $('workoutExercise').textContent = plan.name;
@@ -308,6 +438,25 @@ function renderWorkout() {
     $('workoutTime').value = '00:00';
     $('workoutProgress').value = 0;
   }
+}
+function beginWorkoutEntry() {
+  const currentWorkout = workoutSession;
+  if (!currentWorkout || currentWorkout.announcing) return;
+  const entry = currentWorkout.plan.entries[currentWorkout.index];
+  currentWorkout.announcing = true;
+  currentWorkout.pausedAt = Date.now();
+  currentWorkout.start = 0;
+  currentWorkout.end = 0;
+  currentWorkout.phaseStarted = true;
+  renderWorkout();
+  workoutMessage(tr('{name}を開始します。{instruction}', 'Start {name}. {instruction}', {name:entry[0],instruction:entry[2]}),false).finally(() => {
+    if (workoutSession !== currentWorkout || !currentWorkout.announcing) return;
+    currentWorkout.announcing = false;
+    currentWorkout.pausedAt = 0;
+    currentWorkout.start = Date.now();
+    currentWorkout.end = currentWorkout.start + entry[1]*1000;
+    renderWorkout();
+  });
 }
 function endWorkout(completed = false) {
   if (!workoutSession) return;
@@ -325,18 +474,19 @@ function endWorkout(completed = false) {
 }
 async function startWorkout() {
   if (workoutSession || session) return;
+  prepareGuideAudio();
   if (!await awakeAudio()) return;
   const plan = currentWorkoutPlan();
-  const start = Date.now();
-  workoutSession = {plan,index:0,start,end:start+plan.entries[0][1]*1000,pausedAt:0,phaseStarted:false};
+  workoutSession = {plan,index:0,start:0,end:0,pausedAt:Date.now(),phaseStarted:false,announcing:false};
   $('workoutStatus').textContent = '';
   renderWorkout();
-  workoutMessage(tr('まもなく開始します。準備してください。','Get ready. Your workout is about to begin.'),false);
+  beginWorkoutEntry();
   pollTimers();
   save();
 }
 function pauseWorkout() {
   if (!workoutSession) return;
+  if (workoutSession.announcing) return;
   if (workoutSession.pausedAt) {
     const shift = Date.now()-workoutSession.pausedAt;
     workoutSession.end += shift;
@@ -352,17 +502,21 @@ function pauseWorkout() {
 }
 function skipWorkout() {
   if (!workoutSession) return;
+  if (workoutSession.announcing) return;
   const plan = workoutSession.plan;
   workoutSession.index++;
   if (workoutSession.index >= plan.entries.length) return endWorkout(true);
-  workoutSession.end = Date.now()+plan.entries[workoutSession.index][1]*1000;
+  workoutSession.start = 0;
+  workoutSession.end = 0;
+  workoutSession.pausedAt = Date.now();
   workoutSession.phaseStarted = false;
   renderWorkout();
+  beginWorkoutEntry();
   pollTimers();
 }
 function pollWorkout() {
   const currentWorkout = workoutSession;
-  if (!currentWorkout || currentWorkout.pausedAt) return;
+  if (!currentWorkout || currentWorkout.pausedAt || currentWorkout.announcing) return;
   const now = Date.now();
   const entry = currentWorkout.plan.entries[currentWorkout.index];
   const remaining = Math.max(0,(currentWorkout.end-now)/1000);
@@ -372,11 +526,9 @@ function pollWorkout() {
   $('workoutInstruction').textContent = entry[2];
   $('workoutTime').value = clock(remaining);
   $('workoutProgress').value = Math.min(1,Math.max(0,1-remaining/duration));
-  if (!currentWorkout.phaseStarted) {
-    currentWorkout.phaseStarted = true;
-    workoutMessage(tr('{name}を開始します。{instruction}', 'Start {name}. {instruction}', {name:entry[0],instruction:entry[2]}),false);
-  }
-  if (remaining <= 10 && remaining > 9.7) workoutMessage(tr('あと10秒です。フォームを保ちます。','10 seconds left. Keep your form.'),true);
+  // SpeechSynthesis may take a few seconds to start on the first utterance.
+  // Trigger early so the spoken cue is heard at roughly ten seconds left.
+  if (remaining <= 15 && remaining > 14.7) workoutCountdownMessage(tr('あと10秒です。フォームを保ちます。','10 seconds left. Keep your form.'));
   if (now >= currentWorkout.end) skipWorkout();
 }
 function renderMode() {
@@ -774,9 +926,10 @@ function rememberTrackSettings() {
 }
 function restoreTrackSettings(id) {
   const saved = state?.trackSettings?.[id];
+  const currentSpeed = limit(value('fineSpeed'),.25,3);
   smartBoosted = false;
   smartSilenceCount = 0;
-  setSpeed(saved?.speed ?? 1);
+  setSpeed(currentSpeed !== 1 ? currentSpeed : (saved?.speed ?? 1));
   segment = Array.isArray(saved?.segment) && saved.segment.length === 2 ? [...saved.segment] : [];
 }
 function syncOutputProfile() {
@@ -851,7 +1004,6 @@ async function select(index,{reset = false,manual = true,position,autoplay = tru
   $('results').replaceChildren();
   $('caption').textContent = '';
   $('placeholder').hidden = Boolean(item.youtube || !item.videoHint);
-  if (reset) setSpeed(1);
   if (audio) {
     const time = audio.context.currentTime;
     audio.fade.gain.cancelScheduledValues(time);
@@ -889,6 +1041,7 @@ async function select(index,{reset = false,manual = true,position,autoplay = tru
   setSourceRate();
   media.onloadedmetadata = () => {
     if (sourceGeneration !== revision || revision !== generation) return;
+    setSourceRate();
     if (!gapless?.active) seek(position ?? state.positions[item.id] ?? 0);
     state.metadata[item.id] = {...state.metadata[item.id], duration:Number.isFinite(media.duration) ? media.duration : (state.metadata[item.id]?.duration || 0)};
     trackControls();
@@ -982,10 +1135,16 @@ function seek(time) {
 function jump(step, natural = false) {
   if (natural && timer?.waiting) return finishSleep();
   if (natural && value('repeat') === 'one') return select(state.index,{manual:false,position:0});
-  let index = state.index + step;
+  // Metadata and media callbacks can briefly update `current` before the
+  // queue index is persisted. Resolve the active position from the item too,
+  // so transport buttons never become no-ops during playback.
+  const activeIndex = current ? state.queue.indexOf(current.id) : -1;
+  const baseIndex = activeIndex >= 0 ? activeIndex : state.index;
+  if (activeIndex >= 0 && state.index !== activeIndex) state.index = activeIndex;
+  let index = baseIndex + step;
   if (step < 0 && playbackTime() > 3) return seek(0);
   if (value('repeat') === 'all' && state.queue.length) index = (index + state.queue.length) % state.queue.length;
-  if (index >= 0 && index < state.queue.length) select(index,{manual:!natural,position:natural ? 0 : undefined});
+  if (index >= 0 && index < state.queue.length) return select(index,{manual:!natural,position:natural ? 0 : undefined});
 }
 function enqueue(list, reset, position) {
   const entries = list.filter(Boolean);
@@ -1011,7 +1170,11 @@ function appendToQueue(ids) {
   gapless?.schedule(); renderLists(); save();
   status(tr('再生キューの末尾に{count}曲を追加しました。','Added {count} tracks to the end of the queue.',{count:added.length}));
 }
-function setSourceRate() { media.playbackRate = limit(value('fineSpeed'),.25,3); }
+function setSourceRate() {
+  const rate = limit(value('fineSpeed'),.25,3);
+  media.defaultPlaybackRate = rate;
+  media.playbackRate = rate;
+}
 function setSpeed(speed) {
   speed = limit(speed,.25,3);
   write('fineSpeed',speed);

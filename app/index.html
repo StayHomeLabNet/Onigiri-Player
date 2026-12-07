@@ -5,7 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; media-src 'self' blob: http://127.0.0.1:* https:; img-src 'self' blob: data:; connect-src 'self' http://127.0.0.1:*; frame-src http://127.0.0.1:*">
 <title>Onigiri Player</title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="desktop.css">
-<script defer src="vendor/qrcode.js"></script><script defer src="locales.js"></script><script defer src="sound-settings.js"></script><script defer src="sound-controls.js"></script><script defer src="audio-engine.js"></script><script defer src="gapless.js"></script><script defer src="studio.js"></script><script defer src="player.js"></script>
+<script defer src="vendor/qrcode.js"></script><script defer src="locales.js"></script><script defer src="sound-settings.js"></script><script defer src="sound-controls.js"></script><script defer src="audio-engine.js"></script><script defer src="gapless.js"></script><script defer src="studio.js"></script><script defer src="workout-guide.js"></script><script defer src="player.js"></script>
 </head>
 <body class="desktop-player">
 <header class="desktop-header" id="top-bar">
@@ -239,10 +239,13 @@
 
     <section id="workout" class="workout-view" hidden>
       <div class="workout-card desktop-card">
-        <div class="section-heading"><h2><span aria-hidden="true">⚡</span> <span data-en="Workout coach">筋トレ・音声コーチ</span></h2><span id="workoutSummary" class="workout-muted"></span></div>
-        <div class="workout-presets">
-          <label><span data-en="Goal">目的</span> <select id="workoutPreset"><option value="core" data-en="Core stability">体幹を作る</option><option value="posture" data-en="Posture and mobility">姿勢・肩まわり</option><option value="lower" data-en="Lower body">下半身</option><option value="full" data-en="Full body">全身</option><option value="quick" data-en="Quick five-minute reset">5分リセット</option></select></label>
-          <label><span data-en="Voice guidance">音声ガイド</span> <select id="workoutVoiceLevel"><option value="detailed" data-en="Detailed">詳細</option><option value="standard" data-en="Standard">標準</option><option value="minimal" data-en="Minimal">最小限</option></select></label>
+        <div class="workout-toolbar">
+          <div class="section-heading"><h2><span aria-hidden="true">⚡</span> <span data-en="Workout coach">筋トレ・音声コーチ</span></h2><span id="workoutSummary" class="workout-muted"></span></div>
+          <div class="workout-presets">
+            <label><span data-en="Goal">目的</span> <select id="workoutPreset"><option value="core" data-en="Core stability">体幹を作る</option><option value="posture" data-en="Posture and mobility">姿勢・肩まわり</option><option value="lower" data-en="Lower body">下半身</option><option value="full" data-en="Full body">全身</option><option value="quick" data-en="Quick five-minute reset">5分リセット</option></select></label>
+            <label><span data-en="Voice guidance">音声ガイド</span> <select id="workoutVoiceLevel"><option value="detailed" data-en="Detailed">詳細</option><option value="standard" data-en="Standard">標準</option><option value="minimal" data-en="Minimal">最小限</option></select></label>
+          </div>
+          <p id="workoutCacheStatus" class="tts-generation-status" role="status" aria-live="polite">音声ファイル：待機中</p>
         </div>
         <div class="workout-stage">
           <p id="workoutPhase" class="workout-phase" data-en="Ready">準備完了</p>
@@ -259,6 +262,7 @@
         </div>
         <label class="workout-voice-toggle"><input id="workoutVoiceEnabled" type="checkbox" checked> <span data-en="Use detailed voice guidance">詳細な音声ガイドを使う</span></label>
         <ol id="workoutPlan" class="workout-plan"></ol>
+        <section id="workoutGuide" class="workout-guide" hidden></section>
         <p id="workoutStatus" class="workout-muted" role="status"></p>
       </div>
     </section>

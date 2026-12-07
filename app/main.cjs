@@ -19,6 +19,7 @@ const mainPageUrl = pathToFileURL(mainPage).href;
 let window, loopback, lan, saveFile, blocker, lanAddress;
 let options = {};
 let conversionDir, converter, transcript, youtube, ai;
+let ttsCacheState = {state:'idle',completed:0,total:0,created:0,skipped:0};
 const exportsById = new Map();
 const inspections = new Map();
 const config = () => options.integrations || {};
@@ -114,7 +115,7 @@ function handle(name, callback) {
 const start = address => startServer({address,files,shared:() => shared,shareItem,state:() => playback,converter,conversion:() => Boolean(config().convert),
   control:command => window?.webContents.send('control', command)});
 async function createWindow() {
-  window = new BrowserWindow({width:1270,height:820,minWidth:620,minHeight:580,backgroundColor:'#0f1219',icon:path.join(__dirname,'icon.png'),
+  window = new BrowserWindow({width:1370,height:820,minWidth:620,minHeight:580,backgroundColor:'#0f1219',icon:path.join(__dirname,'icon.png'),
     webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,backgroundThrottling:false}});
   const session = window.webContents.session;
   const permit = (contents,permission,{isMainFrame,requestingUrl} = {}) => {
@@ -307,20 +308,73 @@ app.whenReady().then(async () => {
     return answer.canceled ? '' : answer.filePaths[0] || '';
   });
   handle('ttsDiagnose',() => tts.diagnoseMachine());
+  handle('ttsPythonDetect',() => tts.findPython());
+  handle('ttsPythonSetup',action => {
+    const setup = tts.pythonSetup();
+    if (action === 'open') return shell.openExternal(setup.url);
+    return setup;
+  });
   const ttsInstaller = require('./tts-install.cjs').createInstaller({root:path.join(dir,'models','tts'),progress:value => window?.webContents.send('ttsInstallProgress',value)});
-  handle('ttsInstall',async id => {
+  handle('ttsInstall',async (id,pythonPath = '') => {
     const found = await tts.findPython();
     if (found?.path) return ttsInstaller.install(id,found.path);
+    if (typeof pythonPath === 'string' && path.isAbsolute(pythonPath)) return ttsInstaller.install(id,pythonPath);
     const python = await dialog.showOpenDialog(window,{title:translated('Python 3.10～3.12を選択','Choose Python 3.10–3.12'),message:translated('ローカル音声エンジンの導入にはPython 3.10〜3.12が必要です。','Python 3.10–3.12 is required for local voice engine installation.'),properties:['openFile']});
     if (python.canceled) return null;
     return ttsInstaller.install(id,python.filePaths[0]);
   });
   handle('ttsInstallCancel',() => ttsInstaller.cancel());
   handle('ttsDetect',configured => tts.detect({userData:dir,readCredentials,configured:configured && typeof configured === 'object' ? configured : {}}));
-  handle('ttsTest',(id,executable,model) => tts.test({id,executable,model}));
-  handle('ttsSpeak',(text,language,style) => {
+  handle('ttsTest',(id,executable,model,voiceGender) => tts.test({id,executable,model,voiceGender:voiceGender || config().tts?.voiceGender || 'auto',readCredentials}));
+  const ttsConfiguration = () => config().tts || {};
+  const ttsArguments = (language = 'ja') => {
+    const selected = ttsConfiguration();
+    return {id:selected.provider || 'native',language,style:selected.style || 'auto',voiceGender:selected.voiceGender || 'auto',executable:selected.executable,model:selected.modelPath,readCredentials};
+  };
+  handle('ttsCacheProgress',() => ttsCacheState);
+  handle('ttsCacheList',() => tts.listCache(dir));
+  handle('ttsCacheRead',async id => {
+    const cached = await tts.readCache(dir,String(id || ''));
+    if (!cached) return null;
+    return {id:cached.id,mime:cached.metadata.mime,data:(await fs.readFile(cached.audio)).toString('base64'),metadata:cached.metadata};
+  });
+  handle('ttsCacheDelete',id => tts.deleteCache(dir,String(id || '')));
+  handle('ttsCacheClear',() => tts.clearCache(dir));
+  handle('ttsCachePrepare',(texts,language = 'ja',draft) => {
+    const selected = ttsArguments(language);
+    if (draft && tts.providers[draft.provider]) Object.assign(selected,{id:draft.provider,style:draft.style || 'auto',voiceGender:draft.voiceGender || 'auto',executable:String(draft.executable || ''),model:String(draft.modelPath || '')});
+    const requested = Array.isArray(texts) ? texts.filter(text => typeof text === 'string').slice(0,200) : [];
+    if (selected.id === 'native' || !requested.length) {
+      ttsCacheState = {state:'complete',completed:requested.length,total:requested.length,created:0,skipped:requested.length};
+      return Promise.resolve(ttsCacheState);
+    }
+    const onProgress = progress => {
+      ttsCacheState = {...ttsCacheState,...progress};
+      window?.webContents.send('ttsCacheProgress',ttsCacheState);
+    };
+    return tts.prepareCache({root:dir,texts:requested,...selected,onProgress}).then(result => {
+      ttsCacheState = {...ttsCacheState,state:'complete',completed:requested.length,total:requested.length,created:result.created,skipped:result.skipped};
+      window?.webContents.send('ttsCacheProgress',ttsCacheState);
+      return result;
+    }).catch(error => {
+      ttsCacheState = {...ttsCacheState,state:'error',error:error.message};
+      window?.webContents.send('ttsCacheProgress',ttsCacheState);
+      throw error;
+    });
+  });
+  handle('ttsCacheRegenerate',async id => {
+    const cached = await tts.readCache(dir,String(id || ''));
+    if (!cached) return {ok:false,error:'not-found'};
+    const selected = ttsArguments(cached.metadata.language || 'ja');
+    if (selected.id === 'native') return {ok:false,error:'native-not-cacheable'};
+    const result = await tts.synthesizeCached({root:dir,text:cached.metadata.text,...selected,force:true});
+    if (result.ok && result.cacheId && result.cacheId !== cached.id) await tts.deleteCache(dir,cached.id);
+    return result;
+  });
+  handle('ttsSpeak',(text,language,style,voiceGender,cache = false) => {
     const selected = config().tts || {};
-    return tts.synthesize({id:selected.provider || 'native',text,language,style:style || selected.style || 'auto',executable:selected.executable,model:selected.modelPath,readCredentials});
+    const args = {id:selected.provider || 'native',text,language,style:style || selected.style || 'auto',voiceGender:voiceGender || selected.voiceGender || 'auto',executable:selected.executable,model:selected.modelPath,readCredentials};
+    return cache ? tts.synthesizeCached({root:dir,...args}) : tts.synthesize(args);
   });
   handle('ttsKey',async (provider,value) => {
     if (!['google','openai'].includes(provider) || typeof value !== 'string' || value.length > 2048 || /[^\x21-\x7e]/.test(value)) return {ok:false,code:'invalidKey'};
@@ -464,6 +518,7 @@ app.whenReady().then(async () => {
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', () => {
   loopback?.close(); lan?.close();
+  tts.cancelAll();
   transcript?.abort();
   ai?.close();
   converter?.abort();

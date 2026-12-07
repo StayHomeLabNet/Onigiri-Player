@@ -4,7 +4,7 @@
 
 Onigiri Player is a desktop app for video and music playback, subtitle and transcript search and translation, relaxation and meditation, and playback and host controls from a browser on your local network. Its interface supports eight languages: Japanese, English, Simplified Chinese, Traditional Chinese, Korean, Spanish, French, and German.
 
-[Download the latest release](https://github.com/StayHomeLabNet/Onigiri-Player/releases/latest) · [English manual](docs/MANUAL.en.md) · [Japanese manual](docs/MANUAL.ja.md) · [Release notes (v1.0.3)](docs/RELEASE-NOTES-v1.0.3.md)
+[Download the latest release](https://github.com/StayHomeLabNet/Onigiri-Player/releases/latest) · [English manual](docs/MANUAL.en.md) · [Japanese manual](docs/MANUAL.ja.md) · [Release notes (v1.1.0)](docs/RELEASE-NOTES-v1.1.0.md)
 
 Manuals in other languages: [简体中文](docs/MANUAL.zh-CN.md) · [繁體中文](docs/MANUAL.zh-TW.md) · [한국어](docs/MANUAL.ko.md) · [Español](docs/MANUAL.es.md) · [Français](docs/MANUAL.fr.md) · [Deutsch](docs/MANUAL.de.md)
 
@@ -22,10 +22,11 @@ On Windows, keep the extracted runtime alongside the executable. The macOS build
 
 ## Features
 
-- **Video and music:** Switch between video, music, relaxation, and meditation modes. Picture-in-picture (`P`), screenshots (`S`), flipping and 90° rotation, brightness and contrast, frame stepping (`,` / `.`), a visualizer, automatic skipping of silent sections (smart speed), and OS media keys are supported.
+- **Video and music:** Switch between video, music, relaxation, meditation, and workout modes. Picture-in-picture (`P`), screenshots (`S`), flipping and 90° rotation, brightness and contrast, frame stepping (`,` / `.`), a visualizer, automatic skipping of silent sections (smart speed), and OS media keys are supported.
 - **Audio, tuning, and DSP:** Ten-band graphic EQ, high- and low-cut filters, compression, reverb, stereo width, exciter, crossfeed, output profiles (speakers / headphones / night or low volume), 432 Hz / 528 Hz tuning, gapless playback at 1× speed, and per-track A–B repeat and speed memory.
 - **Subtitles, transcripts, AI, and notes:** Automatically load matching `.srt`, `.vtt`, or `.lrc` files from the same folder; show two subtitle languages at once and adjust their size; transcribe locally; search scenes, translate subtitles, and generate summaries and chapters with AI; add one-key bookmarks (`B`) and timestamped notes, export Markdown, or copy notes for Onigiri Notes.
 - **Relaxation and meditation:** Generate rain, fire, wind, waves, and brown noise in real time; play 12 Solfeggio and other tone frequencies; use breathing guides (4-4, box 4-4-4-4, and 4-7-8), completed-session history, and a sleep timer.
+- **Workout guidance:** Follow animated WebGL movement demonstrations with a 2D fallback, exercise timing, and voice cues. Use built-in OS speech or configure an optional local or cloud voice engine.
 - **Browser and LAN remote:** Connect a phone or other device with a QR code and six-digit code. Play media on that device with Media Session, search, shuffle, and repeat, or remotely control playback, queue selection, sound, and the sleep timer on the host.
 - **Playlists, settings, and updates:** Import and export `.m3u8` playlists, use favorites and smart lists, back up and restore all data as JSON, access two-pane settings and online manuals, view release notes, and update or reinstall the same version in the app.
 

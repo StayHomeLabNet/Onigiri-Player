@@ -650,8 +650,6 @@ function ttsSettings(saved = {}) {
   const selected = element('select');
   const modelPath = textInput('text',saved.modelPath || '');
   const executable = textInput('text',saved.executable || '');
-  const autoDownload = textInput('checkbox');
-  autoDownload.checked = Boolean(saved.autoDownload);
   const style = element('select');
   style.replaceChildren(
     option(tr('目的に応じて自動','Automatic by workout goal'),'auto'),
@@ -660,6 +658,13 @@ function ttsSettings(saved = {}) {
     option(tr('落ち着いて案内','Calm and instructive'),'calm')
   );
   style.value = saved.style || 'auto';
+  const voiceGender = element('select');
+  voiceGender.replaceChildren(
+    option(tr('自動（おすすめ）','Automatic (recommended)'),'auto'),
+    option(tr('女性の声','Female voice'),'female'),
+    option(tr('男性の声','Male voice'),'male')
+  );
+  voiceGender.value = saved.voiceGender || 'auto';
   selected.replaceChildren(...Object.entries(providers).map(([id,item]) => option(item.label,id)));
   selected.value = Object.hasOwn(providers,saved.provider || '') ? saved.provider : 'native';
   modelPath.placeholder = tr('/ユーザーデータ/models/tts/ またはモデルファイル','/user-data/models/tts/ or a model file');
@@ -668,12 +673,40 @@ function ttsSettings(saved = {}) {
   const machineStatus = element('p',null,'setup-intro');
   const recommendation = element('p',null,'tts-recommendation');
   const feedback = element('p',null,'key-feedback');
+  let testAudioContext, testAudioSource;
+  const playTestAudio = async result => {
+    if (!result?.data) throw Error(tr('音声データがありません。','No audio data was returned.'));
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) throw Error(tr('この環境では音声を再生できません。','Audio playback is unavailable in this environment.'));
+    testAudioContext ||= new AudioContextClass();
+    await testAudioContext.resume();
+    const binary = Uint8Array.from(atob(result.data),character => character.charCodeAt(0));
+    const buffer = await testAudioContext.decodeAudioData(binary.buffer.slice(0));
+    try { testAudioSource?.stop(); } catch {}
+    testAudioSource = testAudioContext.createBufferSource();
+    testAudioSource.buffer = buffer;
+    testAudioSource.connect(testAudioContext.destination);
+    testAudioSource.start();
+  };
+  const playNativeTest = () => {
+    if (!('speechSynthesis' in window)) throw Error(tr('この環境ではOS標準音声を再生できません。','OS speech is unavailable in this environment.'));
+    speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(tr('これは音声ガイドのテストです。','This is a voice guidance test.'));
+    utterance.lang = state?.language === 'ja' ? 'ja-JP' : 'en-US';
+    speechSynthesis.speak(utterance);
+  };
   const cards = new Map();
   let detected = {machine:null,providers:{}};
   let recommendedId = 'native';
   let installing = false;
+  const installButtons = [];
+  const currentEngine = element('p',null,'tts-recommendation');
+  const syncSelection = () => {
+    currentEngine.textContent = tr('使用予定: ','Selected: ')+(providers[selected.value]?.label || '')+tr('（「決定」で保存）',' (select OK to save)');
+    manualPaths.hidden = providers[selected.value]?.kind !== 'local';
+  };
   const statusText = {
-    ready:tr('利用可能','Available'),runtime:tr('モデルあり・実行環境が必要','Model found · runtime needed'),model:tr('実行環境あり・モデルが必要','Runtime found · model needed'),
+    ready:tr('設定済み・動作確認できます','Configured · ready to test'),runtime:tr('モデルあり・実行環境が必要','Model found · runtime needed'),model:tr('実行環境あり・モデルが必要','Runtime found · model needed'),
     setup:tr('接続設定が必要','Connection setup needed'),'not-installed':tr('未導入','Not installed'),'not-recommended':tr('動作可能・非推奨','Works · not recommended'),pending:tr('確認中','Checking')
   };
   const cardDetail = (id,item,state) => {
@@ -681,12 +714,57 @@ function ttsSettings(saved = {}) {
     const card = element('div',null,'media-setup-card tts-provider-card');
     card.append(row);
     cards.set(id,card);
+    overview.append(card);
     return card;
   };
+  const pythonPanel = element('section',null,'tts-python-help');
+  pythonPanel.hidden = true;
+  const pythonRow = (...nodes) => { const row = element('div',null,'row'); row.append(...nodes); return row; };
+  const pythonStatus = element('p',null,'setup-intro');
+  const pythonPath = textInput('text');
+  pythonPath.placeholder = tr('Python 3.10〜3.12の実行ファイル（任意）','Python 3.10–3.12 executable (optional)');
+  const pythonPick = button(tr('Pythonを指定','Choose Python'),async () => {
+    const chosen = await api.ttsPick('executable');
+    if (chosen) { pythonPath.value = chosen; pythonStatus.textContent = tr('指定したPythonを使って再度「導入」を押してください。','Press Install again to use the selected Python.'); }
+  });
+  const pythonOfficial = button(tr('公式ダウンロード','Official download'),() => api.ttsPythonSetup('open').catch(error => reportError(pythonStatus,error)));
+  const pythonTerminal = button(tr('ターミナル手順をコピー','Copy terminal steps'),async () => {
+    const setup = await api.ttsPythonSetup();
+    await api.copyNotes(setup.command);
+    pythonStatus.textContent = tr('ターミナル手順をコピーしました。導入後に「導入済みを検出」を押してください。','Terminal steps copied. After installation, select Detect installed engines.');
+  });
+  const pythonDetect = button(tr('導入済みを検出','Detect installed Python'),async () => {
+    pythonStatus.textContent = tr('Python 3.10〜3.12を確認中…','Checking for Python 3.10–3.12…');
+    const found = await api.ttsPythonDetect().catch(() => null);
+    if (found?.path) {
+      pythonPath.value = found.path;
+      pythonStatus.textContent = tr('Python {version}を検出しました。「導入」をもう一度押してください。','Python {version} found. Press Install again.',{version:found.version});
+    } else {
+      pythonStatus.textContent = tr('Python 3.10〜3.12はまだ検出できません。導入後にもう一度お試しください。','Python 3.10–3.12 was not found yet. Try again after installation.');
+    }
+  });
+  pythonPanel.append(
+    element('strong',tr('Python 3.10〜3.12が必要です','Python 3.10–3.12 is required')),
+    pythonStatus,
+    labelled(tr('指定する場合','If you already have Python'),pythonRow(pythonPath,pythonPick)),
+    pythonRow(pythonOfficial,pythonTerminal,pythonDetect)
+  );
   const installLocal = async (id,btn) => {
     if (installing) return;
-    if (!confirm(tr('専用フォルダにエンジンとモデルをダウンロードします。Python 3.10～3.12が必要です。Qwenは数GB以上の容量を使用します。続けますか？','Download the engine and model into an isolated folder? Python 3.10–3.12 is required. Qwen uses several GB of disk space.'))) return;
+    const foundPython = await api.ttsPythonDetect().catch(() => null);
+    const selectedPython = foundPython?.path || pythonPath.value.trim();
+    if (!selectedPython) {
+      pythonPanel.hidden = false;
+      pythonStatus.textContent = tr('対応するPythonを検出できませんでした。公式ダウンロード、ターミナル、または実行ファイル指定を選んでください。','No compatible Python was found. Choose the official download, terminal steps, or select an executable.');
+      pythonPanel.scrollIntoView({block:'nearest'});
+      return;
+    }
+    if (!confirm(tr('専用フォルダにエンジンとモデルをダウンロードします。検出したPython '+(foundPython?.version || '3.10〜3.12')+'を使用します。Qwenは数GB以上の容量を使用します。続けますか？','Download the engine and model into an isolated folder using Python '+(foundPython?.version || '3.10–3.12')+'? Qwen uses several GB of disk space.'))) return;
     installing = true;
+    installButtons.forEach(button => { button.disabled = true; });
+    progressPanel.hidden = false;
+    feedback.textContent = providers[id].label+tr(' の導入を開始します…',' · starting installation…');
+    progressPanel.scrollIntoView({block:'nearest'});
     if (btn) btn.disabled = true;
     const unsubscribe = api.onTtsInstallProgress(value => {
       feedback.textContent = value.stage || tr('導入中…','Installing…');
@@ -694,21 +772,24 @@ function ttsSettings(saved = {}) {
     });
     cancelInstall.hidden = false;
     try {
-      const result = await api.ttsInstall(id);
+      const result = await api.ttsInstall(id,selectedPython);
       if (result) {
         selected.value = result.provider;
         executable.value = result.executable || '';
         modelPath.value = result.modelPath || '';
+        syncSelection();
         feedback.textContent = tr('導入完了。「決定」で保存して使用できます。','Installed. Select OK to save and use it.');
         await refresh();
       } else {
         feedback.textContent = tr('導入をキャンセルしました。','Installation was cancelled.');
       }
     } catch (error) { reportError(feedback,error); }
-    finally { unsubscribe(); installing = false; if (btn) btn.disabled = false; cancelInstall.hidden = true; }
+    finally { unsubscribe(); installing = false; installButtons.forEach(button => { button.disabled = false; }); if (btn) btn.disabled = false; cancelInstall.hidden = true; }
   };
   const render = () => {
     overview.replaceChildren();
+    installButtons.length = 0;
+    installButtons.push(recommendedInstall);
     for (const [id,item] of Object.entries(providers)) {
       const state = detected.providers?.[id]?.state || 'pending';
       const card = cardDetail(id,item,state);
@@ -720,21 +801,51 @@ function ttsSettings(saved = {}) {
       if (found.executable) meta.push(tr('実行環境検出済み','Runtime found'));
       card.append(element('small',meta.join(' · '),'tts-provider-meta'));
       const actions = element('div',null,'row tts-provider-actions');
-      if (item.kind === 'local') actions.append(button(tr('エンジン＋モデルを導入','Install engine + model'),event => installLocal(id,event.currentTarget)));
-      actions.append(button(tr('選択','Select'),() => {
+      if (item.kind === 'local') {
+        card.append(element('small',tr('アプリがエンジンと音声モデルをまとめて取得し、保存先を自動設定します。','The app installs the engine and voice model together and fills in their paths.')));
+        const installButton = button(tr('この音声をダウンロードして導入','Download and install this voice'),event => installLocal(id,event.currentTarget));
+        installButton.disabled = installing;
+        installButtons.push(installButton);
+        actions.append(installButton);
+      }
+      actions.append(button(tr('この音声を使用候補に選択（保存は決定）','Select this voice (save with OK)'),() => {
         selected.value = id; executable.value = found.executable || ''; modelPath.value = found.model || '';
+        syncSelection();
       }));
-      if (item.setup || item.docs) actions.append(button(tr('導入手順','Setup guide'),() => api.ttsSetup(id).catch(error => reportError(feedback,error))));
-      if (item.installCommand) actions.append(button(tr('導入コマンドをコピー','Copy install command'),() => {
+      if (item.setup || item.docs) actions.append(button(tr('公式の導入手順','Official setup guide'),() => api.ttsSetup(id).catch(error => reportError(feedback,error))));
+      const otherMethods = optionGroup(tr('手動導入・公式ドキュメント','Manual setup and official documentation'));
+      otherMethods.classList.add('setup-details');
+      if (item.installCommand) otherMethods.append(button(tr('導入コマンドをコピー','Copy install command'),() => {
         api.copyNotes(item.installCommand);
         feedback.textContent = tr('導入コマンドをコピーしました。端末で実行後、もう一度検出してください。','Install command copied. Run it in a terminal, then detect again.');
       }));
-      if (id !== 'native' && item.kind !== 'cloud') actions.append(button(tr('動作確認','Test'),async () => {
+      const testStatus = element('span',null,'tts-test-status');
+      if (id !== 'native' || item.kind === 'native') {
+        const testButton = button(tr('動作確認','Test'),async () => {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (AudioContextClass) {
+            testAudioContext ||= new AudioContextClass();
+            testAudioContext.resume().catch(() => {});
+          }
+          testButton.disabled = true;
+          testStatus.textContent = tr('音声を生成して確認中…','Generating a test voice…');
         feedback.textContent = tr('音声エンジンを確認中…','Testing the speech engine…');
-        const result = await api.ttsTest(id,found.executable || executable.value.trim(),found.model || modelPath.value.trim());
-        feedback.textContent = result.message;
-      }));
+        progressPanel.hidden = false;
+        try {
+          const result = await api.ttsTest(id,found.executable || (selected.value === id ? executable.value.trim() : ''),found.model || (selected.value === id ? modelPath.value.trim() : ''),voiceGender.value);
+          if (result.ok) {
+            if (result.data) await playTestAudio(result);
+            else if (id === 'native') playNativeTest();
+          }
+          feedback.textContent = result.message;
+            testStatus.textContent = result.ok ? tr('確認成功','Test succeeded') : tr('確認失敗','Test failed')+' · '+result.message;
+          } catch (error) { reportError(feedback,error); testStatus.textContent = tr('確認失敗','Test failed')+' · '+error.message; }
+          finally { testButton.disabled = false; }
+        });
+        actions.append(testButton,testStatus);
+      }
       card.append(actions);
+      if (item.installCommand) card.append(otherMethods);
       if (item.kind === 'cloud') {
         const key = textInput('password');
         key.placeholder = id === 'google' ? 'Google Cloud API key' : 'OpenAI API key';
@@ -753,7 +864,8 @@ function ttsSettings(saved = {}) {
     if (recommendedInstall) {
       const ready = detected.providers?.[chosen]?.state === 'ready';
       recommendedInstall.hidden = chosen === 'native' || ready;
-      recommendedInstall.textContent = tr('おすすめを導入','Install recommendation');
+      recommendedInstall.disabled = installing || !detected.machine;
+      recommendedInstall.textContent = tr('おすすめを導入: ','Install recommended voice: ')+(providers[chosen]?.label || '');
     }
   };
   const refresh = async () => {
@@ -765,7 +877,7 @@ function ttsSettings(saved = {}) {
     render();
   };
   const pickModel = button(tr('モデルを選択','Choose model'),async () => {
-    const value = await api.ttsPick('model');
+    const value = await api.ttsPick(selected.value.startsWith('qwen') ? 'folder' : 'model');
     if (value) { modelPath.value = value; feedback.textContent = tr('モデルを指定しました。設定を保存してください。','Model selected. Save settings to apply it.'); }
   });
   const pickExecutable = button(tr('実行環境を選択','Choose runtime'),async () => {
@@ -774,29 +886,139 @@ function ttsSettings(saved = {}) {
   });
   const detectButton = button(tr('導入済みを検出','Detect installed engines'),() => refresh().catch(error => reportError(feedback,error)));
   const installLog = element('pre',null,'setup-command');
+  const logDetails = optionGroup(tr('詳しい処理ログ','Detailed installation log'),installLog);
+  logDetails.classList.add('setup-details');
+  const progressPanel = element('section',null,'tts-quickstart');
+  progressPanel.setAttribute('aria-live','polite');
   const cancelInstall = button(tr('導入を中止','Cancel installation'),() => api.ttsInstallCancel());
   cancelInstall.hidden = true;
+  progressPanel.append(element('strong',tr('導入・確認の状況','Installation and test status')),feedback,cancelInstall,logDetails);
   const recommendedInstall = button(tr('おすすめを導入','Install recommendation'),() => installLocal(recommendedId,recommendedInstall));
+  recommendedInstall.hidden = true;
   const quickStart = element('div',null,'tts-quickstart');
   quickStart.append(
-    element('strong',tr('かんたん導入','Quick setup')),
-    element('p',tr('1. このPCへのおすすめを確認 → 2. 「おすすめを導入」 → 3. 導入後に「決定」。追加ダウンロードなしで試す場合は「OS標準音声」を選びます。','1. Check the recommendation → 2. Select “Install recommendation” → 3. Select OK after installation. Choose “OS speech” to try without downloads.')),
-    recommendedInstall
+    element('strong',tr('① まず使用する音声エンジンを決める','① Choose a voice engine first')),
+    element('p',tr('すぐ試すならOS標準音声、オフラインならPiperまたはQwen、クラウドならGoogle Cloud TTSまたはOpenAI TTSを選びます。','Choose OS speech for an instant test, Piper or Qwen for offline use, or Google Cloud TTS/OpenAI TTS for cloud voices.')),
+    element('p',tr('ローカル音声の自動導入にはPython 3.10〜3.12が必要です。導入前に検出し、見つからない場合は公式ダウンロード・ターミナル・実行ファイル指定を選べます。','Local voice installation requires Python 3.10–3.12. The app checks before installation and offers an official download, terminal steps, or executable selection if none is found.')),
+    pythonPanel,
+    button(tr('OS標準音声を使用候補に選択','Select OS speech as the candidate'),() => { selected.value = 'native'; executable.value = ''; modelPath.value = ''; syncSelection(); }),
+    machineStatus,recommendation,recommendedInstall
   );
-  const providerGuide = element('p',tr('OS標準音声はすぐ使えます。ローカルモデルは必要なものだけ選んで導入してください。自動ダウンロードは初期状態で無効です。','OS speech is ready immediately. Install only the local models you need. Automatic downloads are disabled by default.'),'setup-intro');
+  const providerGuide = element('p',tr('下の一覧で、必要なら「ダウンロードして導入」→「導入済みを検出」→「動作確認」の順に進めます。「使用候補に選択」は選択だけで、最後に「決定」を押すまで保存されません。','In the list below, use “Download and install”, then “Detect installed engines”, then “Test” when needed. “Select as candidate” only changes the selection; it is not saved until you press OK.'),'setup-intro');
   const controlRow = (...nodes) => { const row = element('div',null,'row'); row.append(...nodes); return row; };
+  const manualPaths = optionGroup(tr('導入済みのエンジン・モデルを指定する','Use an existing engine and model'),
+    element('p',tr('自動導入では入力不要です。Piperは.onnxファイル、Qwenはモデルフォルダを指定します。実行環境にはPiper本体または導入に使ったPythonを指定します。','Automatic setup fills these fields. For Piper choose an .onnx file; for Qwen choose the model folder. Select the Piper executable or its Python environment.'),'setup-intro'),
+    labelled(tr('モデル','Model'),controlRow(modelPath,pickModel)),
+    labelled(tr('エンジン／Python','Engine / Python'),controlRow(executable,pickExecutable)),detectButton);
+  manualPaths.classList.add('setup-details');
+  const cacheStatus = element('p',tr('音声ファイル：待機中','Voice files: idle'),'tts-generation-status');
+  cacheStatus.setAttribute('role','status');
+  cacheStatus.setAttribute('aria-live','polite');
+  const showCacheProgress = progress => {
+    if (progress.state === 'started' || progress.state === 'progress') {
+      cacheStatus.textContent = tr('音声ファイルを準備中… {done}/{total}','Preparing voice files… {done}/{total}',{done:progress.completed || 0,total:progress.total || 0});
+    } else if (progress.state === 'complete') {
+      cacheStatus.textContent = tr('音声ファイルの準備が完了しました。','Voice files are ready.');
+      refreshCache();
+    } else if (progress.state === 'error') {
+      cacheStatus.textContent = tr('音声ファイルの生成に失敗しました。','Voice file generation failed.')+' '+(progress.error || '');
+    }
+  };
+  const cacheProgressUnsubscribe = api.onTtsCacheProgress?.(showCacheProgress);
+  api.ttsCacheProgress?.().then(showCacheProgress).catch(() => {});
+  const cacheList = element('div',null,'tts-cache-list');
+  const formatBytes = bytes => bytes > 1024 * 1024 ? (bytes / 1024 / 1024).toFixed(1)+' MB' : Math.max(1,Math.round(bytes / 1024))+' KB';
+  const renderCache = entries => {
+    cacheList.replaceChildren();
+    if (!entries?.length) {
+      cacheList.append(element('p',tr('保存済みの音声ファイルはありません。','No cached voice files.')));
+      return;
+    }
+    for (const entry of entries) {
+      const row = element('div',null,'tts-cache-entry');
+      const info = element('div',null,'tts-cache-info');
+      info.append(element('strong',(entry.text || '').slice(0,120)),element('small',`${providers[entry.provider]?.label || entry.provider} · ${entry.language} · ${formatBytes(entry.size)}`));
+      const actions = element('div',null,'row');
+      const play = button(tr('再生','Play'),async () => {
+        play.disabled = true;
+        try {
+          const result = await api.ttsCacheRead(entry.id);
+          if (!result) throw Error(tr('音声ファイルが見つかりません。','The voice file was not found.'));
+          await playTestAudio(result);
+          cacheStatus.textContent = tr('音声を再生しています。','Playing the cached voice.');
+        } catch (error) { cacheStatus.textContent = error.message; }
+        finally { play.disabled = false; }
+      });
+      const regenerate = button(tr('再生成','Regenerate'),async () => {
+        regenerate.disabled = true;
+        cacheStatus.textContent = tr('音声を再生成中…','Regenerating voice…');
+        try {
+          const result = await api.ttsCacheRegenerate(entry.id);
+          if (!result?.ok) throw Error(tr('現在の音声エンジンでは再生成できません。','The current voice engine cannot regenerate this file.'));
+          cacheStatus.textContent = tr('再生成しました。','Voice regenerated.');
+          await refreshCache();
+        }
+        catch (error) { cacheStatus.textContent = error.message; }
+        finally { regenerate.disabled = false; }
+      });
+      const remove = button(tr('削除','Delete'),async () => {
+        if (!confirm(tr('この音声ファイルを削除しますか？','Delete this voice file?'))) return;
+        await api.ttsCacheDelete(entry.id); await refreshCache();
+      });
+      actions.append(play,regenerate,remove);
+      row.append(info,actions);
+      cacheList.append(row);
+    }
+  };
+  const refreshCache = async () => {
+    try { renderCache(await api.ttsCacheList()); }
+    catch (error) { cacheStatus.textContent = error.message; }
+  };
+  const cacheRefresh = button(tr('一覧を更新','Refresh list'),() => refreshCache());
+  const cacheGenerate = button(tr('筋トレ音声を今すぐ生成','Generate workout voices now'),async () => {
+    if (selected.value === 'native') {
+      cacheStatus.textContent = tr('OS標準音声はその場で読み上げます。ファイル生成にはPiperまたはQwenなどを選択してください。','OS speech reads aloud directly. Choose Piper, Qwen, or another file-generating engine.');
+      return;
+    }
+    cacheGenerate.disabled = true;
+    cacheStatus.textContent = tr('音声ファイルを準備中…','Preparing voice files…');
+    try {
+      await api.ttsCachePrepare(workoutVoiceTexts(),state.language === 'ja' ? 'ja' : 'en',{
+        provider:selected.value,executable:executable.value.trim(),modelPath:modelPath.value.trim(),style:style.value,voiceGender:voiceGender.value
+      });
+      await refreshCache();
+    } catch (error) { cacheStatus.textContent = error.message; }
+    finally { cacheGenerate.disabled = false; }
+  });
+  const cacheClear = button(tr('すべて削除','Delete all'),async () => {
+    if (!confirm(tr('保存済みの音声ファイルをすべて削除しますか？','Delete all cached voice files?'))) return;
+    await api.ttsCacheClear();
+    await refreshCache();
+  });
+  const cacheSection = optionGroup(tr('筋トレ音声ファイルの管理','Workout voice file management'),
+    element('p',tr('筋トレの音声ガイドはバックグラウンドで準備され、次回から保存済みファイルを再利用します。ここで再生テスト・再生成・削除ができます。','Workout guidance is prepared in the background and reused next time. Test, regenerate, or delete files here.'),'setup-intro'),
+    cacheStatus,controlRow(cacheGenerate,cacheRefresh,cacheClear),cacheList);
+  cacheSection.classList.add('setup-details');
+  cacheSection.open = true;
+  const cachePoll = setInterval(() => api.ttsCacheProgress?.().then(showCacheProgress).catch(() => {}),1000);
+  refreshCache();
+  selected.onchange = () => { const found = detected.providers?.[selected.value] || {}; executable.value = found.executable || ''; modelPath.value = found.model || ''; syncSelection(); };
+  syncSelection();
   const box = optionGroup(tr('音声ガイド・TTS','Voice guidance · TTS'),
     element('h2',tr('音声ガイドのエンジン','Voice guidance engine'),'setup-title'),
     element('p',tr('筋トレや瞑想の案内に使う音声エンジンを選べます。モデルの導入状況と、このPCへのおすすめを一目で確認できます。','Choose the voice engine for workout and meditation guidance. See installation status and the recommendation for this PC at a glance.'),'setup-intro'),
-    labelled(tr('使用するエンジン','Voice engine'),selected),
+    quickStart,progressPanel,
+    element('h3',tr('② 導入・検出・動作確認を行う','② Install, detect, and test')),
+    providerGuide,overview,
+    element('h3',tr('③ 声・スタイルを選び、「決定」で保存する','③ Choose voice options and press OK to save')),
+    currentEngine,labelled(tr('使用するエンジン','Voice engine'),selected),
     labelled(tr('音声スタイル','Voice style'),style),
-    labelled(tr('モデルの保存先またはファイル','Model folder or file'),controlRow(modelPath,pickModel)),
-    labelled(tr('実行環境（任意）','Runtime (optional)'),controlRow(executable,pickExecutable)),
-    labelled(tr('モデルの自動ダウンロードを許可','Allow automatic model downloads'),autoDownload),
-    quickStart,providerGuide,machineStatus,recommendation,overview,feedback,installLog,cancelInstall,detectButton
+    labelled(tr('声の性別（Qwen3-TTS）','Voice gender (Qwen3-TTS)'),voiceGender),
+    element('p',tr('Qwen3-TTSでは女性Serena・男性Ryan、Google Cloud TTSでは性別指定、OpenAI TTSでは対応する音声を使用します。OS標準音声とPiperは音声エンジン側の設定に従います。','Qwen3-TTS uses Serena for female and Ryan for male; Google Cloud TTS uses its gender setting; OpenAI TTS selects a matching voice. OS voices and Piper follow their own engine settings.'),'setup-intro'),
+    manualPaths,cacheSection
   );
   refresh().catch(error => reportError(feedback,error));
-  return {box,value() { return {provider:selected.value,style:style.value,modelPath:modelPath.value.trim().slice(0,4096),executable:executable.value.trim().slice(0,4096),autoDownload:Boolean(autoDownload.checked)}; }};
+  return {box,close() { clearInterval(cachePoll); cacheProgressUnsubscribe?.(); },value() { return {provider:selected.value,style:style.value,voiceGender:voiceGender.value,modelPath:modelPath.value.trim().slice(0,4096),executable:executable.value.trim().slice(0,4096),autoDownload:false}; }};
 }
 
 async function openSettings(section = '') {
@@ -1402,6 +1624,7 @@ async function openSettings(section = '') {
   const accepted = await pending;
   key.value = '';
   ai.close();
+  tts.close?.();
   if (accepted) {
     state.language = languagePicker.value;
     state.theme = theme.value;
