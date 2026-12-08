@@ -4,11 +4,11 @@
 
 Onigiri Player is a desktop app for video and music playback, subtitle and transcript search and translation, relaxation and meditation, and playback and host controls from a browser on your local network. Its interface supports eight languages: Japanese, English, Simplified Chinese, Traditional Chinese, Korean, Spanish, French, and German.
 
-[Download the latest release](https://github.com/StayHomeLabNet/Onigiri-Player/releases/latest) · [English manual](docs/MANUAL.en.md) · [Japanese manual](docs/MANUAL.ja.md) · [Release notes (v1.1.1)](docs/RELEASE-NOTES-v1.1.1.md)
+[Download the latest release](https://github.com/StayHomeLabNet/Onigiri-Player/releases/latest) · [English manual](docs/MANUAL.en.md) · [Japanese manual](docs/MANUAL.ja.md) · [Release notes (v1.1.2)](docs/RELEASE-NOTES-v1.1.2.md)
 
 Manuals in other languages: [简体中文](docs/MANUAL.zh-CN.md) · [繁體中文](docs/MANUAL.zh-TW.md) · [한국어](docs/MANUAL.ko.md) · [Español](docs/MANUAL.es.md) · [Français](docs/MANUAL.fr.md) · [Deutsch](docs/MANUAL.de.md)
 
-Version 1.1.1 adds expiring LAN sessions and pairing codes, code reissue, per-device share scopes, and optional HTTPS (HTTP remains the default). It also improves playback speed persistence, Windows updates, voice generation reliability, and playlist matching alongside video, music, relaxation, meditation, learning/AI, and LAN remote control.
+Version 1.1.2 upgrades 432 Hz / 528 Hz tuning to a stereo WSOLA + cubic resampling pitch shifter, adds a sound/playback reset button, adds right-click context menus to media navigation tabs, adds a resume-or-restart prompt, shows playlist badges and removal warnings in the library, updates online manual URLs, and adopts the MIT License.
 
 ## Downloads
 

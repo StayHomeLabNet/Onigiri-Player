@@ -1,7 +1,7 @@
 {
   "name": "onigiri-player",
   "productName": "Onigiri Player",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "main": "main.cjs",
   "license": "MIT",
   "private": true,

@@ -380,6 +380,24 @@ async function named(title,label) {
   input.required = true;
   return await modal(title,labelled(label,input)) ? input.value.trim() : '';
 }
+async function chooseResumePosition(item, savedPosition) {
+  const cancelBtn = $('dialogForm').querySelector('button[value=cancel]');
+  const okBtn = $('dialogForm').querySelector('button[value=ok]');
+  const prevCancel = cancelBtn.textContent, prevOk = okBtn.textContent;
+  cancelBtn.textContent = tr('はじめから再生','Play from beginning');
+  okBtn.textContent = tr('続きから再生','Resume');
+  try {
+    const resume = await modal(
+      tr('前回の続きから再生しますか？','Resume playback?'),
+      element('p',itemName(item.id)),
+      element('p',tr('前回の停止位置: {time}','Last stopped at: {time}',{time:clock(savedPosition)}),'hint')
+    );
+    return resume ? savedPosition : 0;
+  } finally {
+    cancelBtn.textContent = prevCancel;
+    okBtn.textContent = prevOk;
+  }
+}
 function localSource(id) { return config.url + '/desktop/' + id + '?key=' + config.key; }
 function useControls(saved) {
   const values = {...saved};
@@ -768,6 +786,13 @@ function renderLists() {
   const group = value('group');
   const libraryFilter = value('libraryFilter').trim().toLowerCase();
   const groupName = id => state.metadata[id]?.[group] || tr('未設定','Unknown');
+  const inPlaylists = new Map();
+  for (const list of state.lists || []) {
+    for (const id of new Set(list.ids || [])) {
+      if (!inPlaylists.has(id)) inPlaylists.set(id,[]);
+      inPlaylists.get(id).push(list.name);
+    }
+  }
   const catalog = [...items.values()].filter(item => !item.youtube && matchesFilter(item.id,libraryFilter)).sort((a,b) => (group === 'name' ? 0 : groupName(a.id).localeCompare(groupName(b.id))) || a.name.localeCompare(b.name));
   let previous;
   for (const item of catalog) {
@@ -778,12 +803,23 @@ function renderLists() {
       header.textContent = previous;
       $('library').append(header);
     }
-    row($('library'),itemName(item.id),() => enqueue([item],true),[
+    const li = row($('library'),itemName(item.id),() => enqueue([item],true),[
       button(tr('末尾へ追加','Add to end'),() => appendToQueue([item.id])),
       controlHint(button(isFavorite(item.id) ? '★' : '☆',() => toggleFavorite(item.id)),'お気に入り','Favorite'),
       controlHint(button('⤵',() => playNext(item.id)),'次に再生','Play next'),
       controlHint(button('×',() => removeFromLibrary(item.id)),'ライブラリから削除','Remove from library')
     ]);
+    const listNames = inPlaylists.get(item.id);
+    if (listNames?.length) {
+      const label = listNames.length === 1
+        ? tr('プレイリスト: {name}','Playlist: {name}',{name:listNames[0]})
+        : tr('プレイリスト ({count}): {names}','Playlists ({count}): {names}',{count:listNames.length,names:listNames.join(', ')});
+      const tag = element('span',label,'library-playlist-tag');
+      tag.title = listNames.join(', ');
+      const tagRow = element('div',null,'library-playlist-row');
+      tagRow.append(tag);
+      li.firstElementChild.after(tagRow);
+    }
   }
   state.notes.forEach((note,index) => row($('noteItems'),clock(note.time) + ' · ' + note.text,() => {
     if (current?.id === note.id) seek(note.time);
@@ -1036,6 +1072,11 @@ async function select(index,{reset = false,manual = true,position,autoplay = tru
   const item = items.get(state.queue[index]);
   if (!item) return;
   const revision = ++generation;
+  const savedPosition = state.positions[item.id];
+  if (manual && position === undefined && autoplay && !item.youtube && Number.isFinite(savedPosition) && savedPosition >= 3) {
+    position = await chooseResumePosition(item,savedPosition);
+    if (revision !== generation) return;
+  }
   sourceConversion?.abort();
   $('retry').hidden = true;
   status(tr('読み込み中…','Loading…'));
@@ -2030,6 +2071,15 @@ async function syncLibraryFiles(liveFiles) {
   if (libraryChanged) { renderLists(); await save(true); }
 }
 async function removeFromLibrary(id) {
+  const containing = (state.lists || []).filter(list => Array.isArray(list.ids) && list.ids.includes(id));
+  if (containing.length) {
+    const ok = confirm(tr(
+      '「{name}」は次のプレイリストに含まれています：\n{lists}\n\nライブラリから削除すると、プレイリストからも再生できなくなります。削除しますか？',
+      '"{name}" is in the following playlists:\n{lists}\n\nRemoving it from the library will prevent it from playing in those playlists. Remove anyway?',
+      {name:itemName(id),lists:containing.map(list => list.name).join(', ')}
+    ));
+    if (!ok) return;
+  }
   items.delete(id);
   if (current?.id === id) clearCurrent();
   state.queue = state.queue.filter(q => q !== id);
@@ -2399,7 +2449,7 @@ function wire() {
       const entries = await api.openFolder();
       if (!entries.length) return;
       enqueue(entries,false);
-    },url:openUrl,stageUrl:openUrl,play:toggle,stop,clearCurrent,previous:() => jump(-1),next:() => jump(1),retry:() => select(state.index),
+    },url:openUrl,stageUrl:openUrl,play:toggle,stop,clearCurrent,previous:() => jump(-1),next:() => jump(1),retry:() => select(state.index,{manual:false}),
     convertDesktop:() => select(state.index,{converted:true,position:playbackTime()}),
     external:() => api.youtube(current.youtube),browser:() => { $('lanPopover').hidePopover(); return api.browser(); },sharing,
     fullscreen,stageFullscreen:fullscreen,theaterExit:fullscreen,
