@@ -29,7 +29,7 @@ const customBreathingFields = [
   ['breathingExhale', 'exhale'], ['breathingHoldOut', 'hold']
 ];
 const meditationFields = ['meditationMinutes','bellMinutes','bell','meditationEndBell','meditationFade','meditationGuideMinutes','meditationClosingMinutes','meditationGuideMinutesAdvanced','meditationStillMinutes','meditationClosingMinutesAdvanced','breathing','breathingPattern','breathingCueSound','breathingVoice','sessionSound','meditationScene',...customBreathingFields.map(([id]) => id)];
-const fields = ['volume','fineSpeed','smartSpeed','pitch','subtitleOffset','subtitleSize','audioOffset','fade','fadeMs','normalize','tuning','repeat','gaplessToggle',...mixerFields,'mixerMaster','toneFrequency','sleepMinutes','finishTrack','sleepFadeSeconds','sessionMinutes',...meditationFields,'bellTone'];
+const fields = ['volume','fineSpeed','smartSpeed','pitch','subtitleOffset','subtitleSize','audioOffset','fade','fadeMs','normalize','tuning','tuningMode','repeat','gaplessToggle',...mixerFields,'mixerMaster','toneFrequency','sleepMinutes','finishTrack','sleepFadeSeconds','sessionMinutes',...meditationFields,'bellTone'];
 const meditationDefaults = {
   breath1:{meditationMinutes:1,meditationGuideMinutes:1,meditationClosingMinutes:0,breathing:true,sessionSound:'silent',bell:true,meditationEndBell:true,meditationFade:0},
   breath5:{meditationMinutes:5,meditationGuideMinutes:5,meditationClosingMinutes:0,breathing:true,sessionSound:'rain',bell:true,meditationEndBell:true,meditationFade:0},
@@ -867,15 +867,19 @@ async function awakeAudio() {
     return null;
   }
 }
+const varispeedTuning = () => value('tuningMode') !== 'preserve' && Math.abs(Number(value('tuning'))) > .001;
+const tuningFactor = () => varispeedTuning() ? 2 ** (Number(value('tuning')) / 1200) : 1;
 function updateAudio() {
-  media.preservesPitch = value('pitch');
+  setSourceRate();
   if (!audio) { media.volume = Number(value('volume')); return; }
   media.volume = 1;
   const {context,volume,offset} = audio;
   volume.gain.setTargetAtTime(Number(value('volume')) * sleepFactor,context.currentTime,.025);
   audio.setSound(state.sound);
-  audio.setPitch(Number(value('tuning')),value('normalize'));
-  offset.delayTime.setTargetAtTime(limit(value('audioOffset'),0,2),context.currentTime,.03);
+  audio.setPitch(varispeedTuning() ? 0 : Number(value('tuning')),value('normalize'));
+  const delaySeconds = limit(value('audioOffset'),0,2);
+  offset.delayTime.setTargetAtTime(delaySeconds,context.currentTime,.03);
+  audio.setDelay?.(delaySeconds > .0001);
 }
 function syncMixer() {
   write('mixMusic',value('volume'));
@@ -985,7 +989,7 @@ function gaplessSource(index) {
   return item && !item.url && !item.youtube && /\.(wav|mp3|flac|ogg|opus|aac|m4a)$/i.test(item.name) ? localSource(item.id) : null;
 }
 function gaplessNext(index) {
-  if (!value('gaplessToggle') || Number(value('fineSpeed')) !== 1 || timer?.waiting || segment.length === 2 || replayRate) return -1;
+  if (!value('gaplessToggle') || Number(value('fineSpeed')) !== 1 || varispeedTuning() || timer?.waiting || segment.length === 2 || replayRate) return -1;
   if (value('repeat') === 'one') return index;
   if (index+1 < state.queue.length) return index+1;
   return value('repeat') === 'all' ? 0 : -1;
@@ -1189,7 +1193,7 @@ async function play(revision = generation) {
   await awakeAudio();
   if (revision !== generation || attempt !== gaplessAttempt) return;
   updateAudio();
-  if (gapless && value('gaplessToggle') && Number(value('fineSpeed')) === 1 && !replayRate && gaplessSource(state.index)) {
+  if (gapless && value('gaplessToggle') && Number(value('fineSpeed')) === 1 && !varispeedTuning() && !replayRate && gaplessSource(state.index)) {
     const offset = media.readyState >= 1 ? media.currentTime : gaplessSeek;
     const started = await gapless.start(state.index,offset);
     if (attempt !== gaplessAttempt || revision !== generation) return;
@@ -1287,9 +1291,10 @@ function appendToQueue(ids) {
   status(tr('再生キューの末尾に{count}曲を追加しました。','Added {count} tracks to the end of the queue.',{count:added.length}));
 }
 function setSourceRate() {
-  const rate = limit(value('fineSpeed'),.25,3);
+  const rate = limit(value('fineSpeed'),.25,3) * tuningFactor();
   media.defaultPlaybackRate = rate;
   media.playbackRate = rate;
+  media.preservesPitch = varispeedTuning() ? false : value('pitch');
 }
 function setSpeed(speed) {
   speed = limit(speed,.25,3);
@@ -1309,7 +1314,7 @@ async function resetAudioPlayback() {
   replayRate = undefined;
   smartBoosted = false;
   smartSilenceCount = 0;
-  for (const id of ['fineSpeed','smartSpeed','pitch','subtitleOffset','audioOffset','fade','fadeMs','normalize','tuning','repeat','gaplessToggle',...mixerFields,'mixerMaster','toneFrequency']) {
+  for (const id of ['fineSpeed','smartSpeed','pitch','subtitleOffset','audioOffset','fade','fadeMs','normalize','tuning','tuningMode','repeat','gaplessToggle',...mixerFields,'mixerMaster','toneFrequency']) {
     const el = $(id);
     if (el.type === 'checkbox') el.checked = el.defaultChecked;
     else if (el.tagName === 'SELECT') el.selectedIndex = Math.max(0,Array.from(el.options).findIndex(option => option.defaultSelected));
@@ -1766,7 +1771,7 @@ function pollSmartSpeed() {
     if (smartSilenceCount >= 2 && !smartBoosted) {
       smartBoosted = true;
       const base = limit(value('fineSpeed'),.25,3);
-      media.playbackRate = Math.max(base,Math.min(3,base*1.75));
+      media.playbackRate = Math.max(base,Math.min(3,base*1.75)) * (typeof tuningFactor === 'function' ? tuningFactor() : 1);
     }
   } else {
     smartSilenceCount = 0;
@@ -2686,7 +2691,8 @@ function wire() {
   for (const id of fields) $(id).addEventListener('input',async () => {
     if (id === 'breathingPattern') syncCustomBreathing();
     if (id === 'gaplessToggle' && gapless?.active && !value(id)) { pausePlayback(); play(); }
-    if (id === 'repeat') gapless?.schedule();
+    if ((id === 'tuning' || id === 'tuningMode') && gapless?.active && varispeedTuning()) { pausePlayback(); play(); }
+    if (id === 'repeat' || id === 'tuning' || id === 'tuningMode') gapless?.schedule();
     if (id === 'fineSpeed') {
       if (!$('fineSpeed').validity.valid || !$('fineSpeed').value) return;
       setSpeed(value(id));

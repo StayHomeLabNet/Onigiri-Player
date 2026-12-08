@@ -189,8 +189,82 @@ class OnigiriPitchShifter {
     return this.samples;
   }
 }
+class SignalsmithWasmShifter {
+  constructor(rate, wasmBytes) {
+    this.rate = rate;
+    this.blockSize = 128;
+    let mem;
+    const imports = {
+      env: { emscripten_notify_memory_growth: () => {} },
+      wasi_snapshot_preview1: {
+        random_get: (ptr, len) => {
+          const view = new Uint8Array(mem.buffer, ptr, len);
+          for (let i = 0; i < len; i++) view[i] = (Math.random() * 256) | 0;
+          return 0;
+        },
+        fd_close: () => 0, fd_write: () => 0, fd_seek: () => 0
+      }
+    };
+    const inst = new WebAssembly.Instance(new WebAssembly.Module(wasmBytes), imports);
+    this.exports = inst.exports;
+    mem = this.exports.memory;
+    this.exports._initialize?.();
+    this.ptr = this.exports.stretch_create(rate);
+    this.inPtrL = this.exports.stretch_in_ptr(this.ptr, 0) >> 2;
+    this.inPtrR = this.exports.stretch_in_ptr(this.ptr, 1) >> 2;
+    this.outPtrL = this.exports.stretch_out_ptr(this.ptr, 0) >> 2;
+    this.outPtrR = this.exports.stretch_out_ptr(this.ptr, 1) >> 2;
+    this.inL = new Float32Array(this.blockSize);
+    this.inR = new Float32Array(this.blockSize);
+    this.outL = new Float32Array(this.blockSize);
+    this.outR = new Float32Array(this.blockSize);
+    this.samples = new Float64Array(2);
+    this.lastRatio = 0;
+    this.reset();
+  }
+  reset() {
+    this.frames = 0;
+    this.cursor = 0;
+    this.lastRatio = 0;
+    this.inL.fill(0);
+    this.inR.fill(0);
+    this.outL.fill(0);
+    this.outR.fill(0);
+    this.exports.stretch_reset(this.ptr);
+  }
+  process(left, right, ratio) {
+    this.samples[0] = this.outL[this.cursor];
+    this.samples[1] = this.outR[this.cursor];
+    this.inL[this.cursor] = left;
+    this.inR[this.cursor] = right;
+    if (++this.cursor === this.blockSize) {
+      if (Math.abs(ratio - this.lastRatio) > 1e-6) {
+        this.exports.stretch_set_factor(this.ptr, ratio);
+        this.lastRatio = ratio;
+      }
+      const f32Before = new Float32Array(this.exports.memory.buffer);
+      f32Before.set(this.inL, this.inPtrL);
+      f32Before.set(this.inR, this.inPtrR);
+      this.exports.stretch_process(this.ptr, this.blockSize);
+      const f32After = new Float32Array(this.exports.memory.buffer);
+      this.outL.set(f32After.subarray(this.outPtrL, this.outPtrL + this.blockSize));
+      this.outR.set(f32After.subarray(this.outPtrR, this.outPtrR + this.blockSize));
+      this.cursor = 0;
+      this.frames++;
+    }
+    return this.samples;
+  }
+}
+
+function loadDefaultStretchWasm() {
+  if (typeof require !== 'function') return null;
+  try {
+    return require('node:fs').readFileSync(require('node:path').join(__dirname, 'vendor', 'signalsmith-stretch.wasm'));
+  } catch { return null; }
+}
+
 class OnigiriDSPCore {
-  constructor(rate) {
+  constructor(rate, wasmBytes = loadDefaultStretchWasm()) {
     this.rate = rate;
     this.lines = [new Float32Array(512),new Float32Array(512)];
     this.cursor = 0;
@@ -206,7 +280,11 @@ class OnigiriDSPCore {
     this.prevSat = [0, 0];
     this.airState = [0, 0];
     this.cfState = [0, 0];
-    this.shifter = new OnigiriPitchShifter(rate);
+    let shifter = null;
+    if (wasmBytes) {
+      try { shifter = new SignalsmithWasmShifter(rate, wasmBytes); } catch {}
+    }
+    this.shifter = shifter || new OnigiriPitchShifter(rate);
     this.drySamples = new Float64Array(2);
   }
   process(input, output, ratio, normalize, exciter = 0, crossfeed = 0) {

@@ -14,7 +14,7 @@ test('desktop, LAN playback and host controls tune C5 to 528 Hz',()=>{
   }
 });
 
-function render(input,rate,cents,block=128,right=input,core=new OnigiriDSPCore(rate)) {
+function render(input,rate,cents,block=128,right=input,core=new OnigiriDSPCore(rate,null)) {
   const output=[new Float32Array(input.length),new Float32Array(input.length)];
   for(let offset=0;offset<input.length;offset+=block) {
     const end=Math.min(input.length,offset+block);
@@ -57,7 +57,7 @@ for(const rate of [44100,48000,96000,192000]) {
 }
 test('worklet and fallback block sizes agree; disabling tuning returns to exact bypass',()=>{
   const rate=48000,input=Float32Array.from({length:rate},(_,i)=>.3*Math.sin(2*Math.PI*440*i/rate));
-  const core=new OnigiriDSPCore(rate);
+  const core=new OnigiriDSPCore(rate,null);
   const [small]=render(input,rate,-31.77,128,input,core),[large]=render(input,rate,-31.77,1024);
   assert.deepEqual(small,large);
   const [dry]=render(input,rate,0,128,input,core);
@@ -67,7 +67,7 @@ test('worklet and fallback block sizes agree; disabling tuning returns to exact 
   assert.ok(measure(again,rate).ripple<.5,'retuning after reset must warm up cleanly');
 });
 test('crossfeed uses the tuned signal without mixing the original pitch back in',()=>{
-  const rate=48000,core=new OnigiriDSPCore(rate);
+  const rate=48000,core=new OnigiriDSPCore(rate,null);
   const input=Float32Array.from({length:rate*2},(_,i)=>.4*Math.sin(2*Math.PI*440*i/rate));
   const output=new Float32Array(input.length);
   core.process([input,input],[output,new Float32Array(input.length)],432/440,false,0,1);
@@ -89,4 +89,19 @@ test('decoded MP3 remains stable at both tuning presets',t=>{
     assert.ok(Math.abs(measured.hz-target)<.1,JSON.stringify(measured));
     assert.ok(measured.ripple<.5,JSON.stringify(measured));
   }
+});
+test('Signalsmith Stretch WASM engine processes stereo audio cleanly without dropouts',()=>{
+  const rate=48000,input=Float32Array.from({length:rate*2},(_,i)=>.4*Math.sin(2*Math.PI*440*i/rate));
+  const opposite=Float32Array.from(input,x=>-x);
+  const core=new OnigiriDSPCore(rate);
+  assert.equal(core.shifter.constructor.name,'SignalsmithWasmShifter');
+  const [left,right]=render(input,rate,-31.77,128,opposite,core);
+  const measured=measure(left,rate);
+  assert.ok(Math.abs(measured.hz-432)<.5,JSON.stringify(measured));
+  assert.ok(measured.ripple<.15,JSON.stringify(measured));
+  assert.ok(measured.rms>.2);
+  assert.ok(left.every((x,i)=>Math.abs(x+right[i])<5e-4),'preserve opposite stereo phases');
+  const [large]=render(input,rate,-31.77,1024,opposite);
+  const [small]=render(input,rate,-31.77,128,opposite);
+  assert.deepEqual(small,large);
 });

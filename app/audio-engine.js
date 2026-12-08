@@ -109,14 +109,18 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
   if (!context) context = new Context({latencyHint:'playback'});
   context.resume().catch(() => {});
   let processor;
-  let ratio = 1, normalize = false, exciter = 0, crossfeed = 0, pureDirect = false;
+  let ratio = 1, normalize = false, exciter = 0, crossfeed = 0, pureDirect = false, delayActive = false, lastSettings = OnigiriSound.settings();
   try {
     if (context.audioWorklet) {
-      await context.audioWorklet.addModule('dsp.js');
-      processor = new AudioWorkletNode(context,'onigiri-dsp',{outputChannelCount:[2]});
+      const [wasmBytes] = await Promise.all([
+        fetch('vendor/signalsmith-stretch.wasm').then(r => r.ok ? r.arrayBuffer() : null).catch(() => null),
+        context.audioWorklet.addModule('dsp.js')
+      ]);
+      processor = new AudioWorkletNode(context,'onigiri-dsp',{outputChannelCount:[2],processorOptions:{wasmBytes}});
     } else if (allowLegacy && context.createScriptProcessor) {
+      const wasmBytes = await fetch('vendor/signalsmith-stretch.wasm').then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
       processor = context.createScriptProcessor(1024,2,2);
-      const dsp = new OnigiriDSPCore(context.sampleRate);
+      const dsp = new OnigiriDSPCore(context.sampleRate,wasmBytes);
       processor.onaudioprocess = event => {
         dsp.process([event.inputBuffer.getChannelData(0),event.inputBuffer.getChannelData(1)],
           [event.outputBuffer.getChannelData(0),event.outputBuffer.getChannelData(1)],ratio,normalize,exciter,crossfeed);
@@ -132,11 +136,13 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
     const offset = context.createDelay(3), limiter = context.createDynamicsCompressor();
     const directIn = context.createGain(), dspOut = context.createGain();
     const directOut = context.createGain(), limitedOut = context.createGain();
-    directIn.gain.value = 0; directOut.gain.value = 0;
-    limiter.threshold.value = -.5;
-    limiter.knee.value = 4;
-    limiter.ratio.value = 12;
-    limiter.attack.value = .003;
+    directIn.gain.value = 1; directOut.gain.value = 1;
+    dspOut.gain.value = 0; limitedOut.gain.value = 0;
+    limiter.threshold.value = -.2;
+    limiter.knee.value = 0;
+    limiter.ratio.value = 20;
+    limiter.attack.value = .001;
+    limiter.release.value = .08;
     source.connect(input);
     input.connect(processor).connect(tone.input);
     tone.output.connect(offset).connect(dspOut).connect(fade);
@@ -209,17 +215,20 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
           entry.node.stop(now+transition*6);
         }
       }
+      syncRouting();
     }
     function setAmbience(mode, level, transition) {
       setAmbienceMix({[mode]:level},transition);
     }
     function syncRouting() {
       const now = context.currentTime;
-      const bypassDsp = pureDirect && Math.abs(ratio - 1) <= .00001 && !normalize;
+      const dspNeeded = Math.abs(ratio - 1) > .00001 || normalize || OnigiriSound.active(lastSettings) || delayActive;
+      const bypassDsp = !dspNeeded;
+      const needsLimiter = !pureDirect && (dspNeeded || ambience.size > 0);
       directIn.gain.setTargetAtTime(bypassDsp ? 1 : 0,now,.015);
       dspOut.gain.setTargetAtTime(bypassDsp ? 0 : 1,now,.015);
-      directOut.gain.setTargetAtTime(pureDirect ? 1 : 0,now,.015);
-      limitedOut.gain.setTargetAtTime(pureDirect ? 0 : 1,now,.015);
+      directOut.gain.setTargetAtTime(needsLimiter ? 0 : 1,now,.015);
+      limitedOut.gain.setTargetAtTime(needsLimiter ? 1 : 0,now,.015);
       const activeExciter = pureDirect ? 0 : exciter;
       const activeCrossfeed = pureDirect ? 0 : crossfeed;
       processor.parameters?.get('exciter')?.setValueAtTime(activeExciter,now);
@@ -228,10 +237,15 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
     return {
       context,input,fade,volume,mix,offset,analyser,signalAnalyser,setAmbience,setAmbienceMix,clearReverb:tone.clearReverb,
       setSound(settings) {
-        pureDirect = Boolean(settings.pureDirect);
-        exciter = settings.enabled && !pureDirect ? (settings.exciter || 0) / 100 : 0;
-        crossfeed = settings.enabled && !pureDirect ? (settings.crossfeed || 0) / 100 : 0;
+        lastSettings = OnigiriSound.settings(settings);
+        pureDirect = lastSettings.pureDirect;
+        exciter = lastSettings.enabled && !pureDirect ? lastSettings.exciter / 100 : 0;
+        crossfeed = lastSettings.enabled && !pureDirect ? lastSettings.crossfeed / 100 : 0;
         tone.set(settings);
+        syncRouting();
+      },
+      setDelay(active) {
+        delayActive = Boolean(active);
         syncRouting();
       },
       setPitch(cents, adjustment) {

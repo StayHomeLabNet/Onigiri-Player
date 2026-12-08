@@ -9,9 +9,9 @@ class OnigiriDSP extends AudioWorkletProcessor {
       {name:'crossfeed',defaultValue:0,minValue:0,maxValue:1,automationRate:'k-rate'}
     ];
   }
-  constructor() {
+  constructor(options) {
     super();
-    this.engine = new OnigiriDSPCore(sampleRate);
+    this.engine = new OnigiriDSPCore(sampleRate, options?.processorOptions?.wasmBytes);
   }
   process(inputs, outputs, params) {
     return this.engine.process(inputs[0],outputs[0],params.ratio[0],params.normalize[0],params.exciter[0],params.crossfeed[0]);
