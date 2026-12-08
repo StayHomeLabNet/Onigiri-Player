@@ -1,15 +1,40 @@
-// Stereo WSOLA + Catmull-Rom cubic resampling pitch shifter.
-// Preserves transients, timbre, and stereo phase coherence without phase-vocoder artifacts.
+// Long-interval stereo WSOLA + 16-tap Blackman-Harris windowed-sinc resampler.
+// Eliminates cubic-interpolation aliasing hiss and short-lag comb-filter artifacts.
+const SINC_TAPS = 16;
+const SINC_HALF = SINC_TAPS / 2;
+const SINC_PHASES = 256;
+const SINC_TABLE = (() => {
+  const table = new Float64Array((SINC_PHASES + 1) * SINC_TAPS);
+  for (let p = 0; p <= SINC_PHASES; p++) {
+    const frac = p / SINC_PHASES;
+    let sum = 0;
+    for (let k = 0; k < SINC_TAPS; k++) {
+      const x = (k - SINC_HALF + 1) - frac;
+      const sinc = Math.abs(x) < 1e-9 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x);
+      const u = (x + SINC_HALF) / SINC_TAPS;
+      const w = u <= 0 || u >= 1 ? 0 : 0.35875 - 0.48829 * Math.cos(2 * Math.PI * u) + 0.14128 * Math.cos(4 * Math.PI * u) - 0.01168 * Math.cos(6 * Math.PI * u);
+      const v = sinc * w;
+      table[p * SINC_TAPS + k] = v;
+      sum += v;
+    }
+    for (let k = 0; k < SINC_TAPS; k++) table[p * SINC_TAPS + k] /= sum;
+  }
+  return table;
+})();
+
 class OnigiriPitchShifter {
   constructor(rate) {
     this.rate = rate;
-    this.overlap = Math.max(256, Math.round(rate * .014));
-    this.winLen = this.overlap * 2;
-    this.searchRadius = Math.max(128, Math.round(rate * .012));
-    this.step = Math.max(1, Math.floor(rate / 48000));
-    this.inCap = this.winLen + this.searchRadius * 2 + this.overlap * 4;
-    this.outCap = this.overlap * 4 + 16;
-    this.fadeIn = Float64Array.from({length:this.overlap}, (_, i) => .5 * (1 - Math.cos(Math.PI * i / this.overlap)));
+    this.fadeLen = Math.max(512, Math.round(rate * .020));
+    this.maxDrift = Math.max(256, Math.round(rate * .010));
+    this.jumpMin = Math.max(256, Math.round(rate * .012));
+    this.jumpMax = Math.max(1024, Math.round(rate * .032));
+    this.corrStep = Math.max(1, Math.floor(rate / 24000));
+    this.coarseStride = Math.max(2, Math.round(rate / 16000));
+    this.inCap = this.fadeLen + this.jumpMax * 3 + this.maxDrift * 2 + 2048;
+    this.outCap = this.fadeLen * 4 + 256;
+    this.prefill = this.jumpMax + this.fadeLen + this.maxDrift + 128;
+    this.fadeIn = Float64Array.from({length:this.fadeLen}, (_, i) => .5 * (1 - Math.cos(Math.PI * i / this.fadeLen)));
     this.inBuf = [new Float64Array(this.inCap), new Float64Array(this.inCap)];
     this.outBuf = [new Float64Array(this.outCap), new Float64Array(this.outCap)];
     this.samples = new Float64Array(2);
@@ -18,108 +43,144 @@ class OnigiriPitchShifter {
   reset() {
     this.frames = 0;
     this.inWrite = 0;
-    this.nominalPos = this.searchRadius;
-    this.naturalPos = this.searchRadius;
+    this.readIn = this.jumpMax + this.maxDrift;
+    this.nominalIn = this.readIn;
     this.outWrite = 0;
-    this.readPos = 1;
+    this.readPos = SINC_HALF;
     this.inBuf[0].fill(0);
     this.inBuf[1].fill(0);
     this.outBuf[0].fill(0);
     this.outBuf[1].fill(0);
   }
-  bestMatch(nominal, natural) {
-    const ov = this.overlap, step = this.step;
-    const minPos = Math.max(0, nominal - this.searchRadius);
-    const maxPos = Math.min(this.inWrite - this.winLen, nominal + this.searchRadius);
-    if (minPos >= maxPos) return Math.max(0, Math.min(this.inWrite - this.winLen, nominal));
+  bestMatch(nat, dir) {
+    const ov = this.fadeLen;
+    const minPos = dir < 0 ? Math.max(0, nat - this.jumpMax) : Math.min(this.inWrite - ov - 1, nat + this.jumpMin);
+    const maxPos = dir < 0 ? Math.max(0, nat - this.jumpMin) : Math.min(this.inWrite - ov - 1, nat + this.jumpMax);
+    if (minPos >= maxPos) return Math.max(0, Math.min(this.inWrite - ov - 1, minPos));
     const l = this.inBuf[0], r = this.inBuf[1];
+    const step = this.corrStep;
     let natEnergy = 0;
     for (let i = 0; i < ov; i += step) {
-      const a = l[natural + i], b = r[natural + i];
+      const a = l[nat + i], b = r[nat + i];
       natEnergy += a * a + b * b;
     }
-    if (natEnergy < 1e-12) return Math.max(minPos, Math.min(maxPos, nominal));
-    const scoreAt = pos => {
+    if (natEnergy < 1e-12) return Math.round((minPos + maxPos) * .5);
+    const scoreAt = (pos, st, refEnergy) => {
       let dot = 0, candEnergy = 0;
-      for (let i = 0; i < ov; i += step) {
+      for (let i = 0; i < ov; i += st) {
         const la = l[pos + i], ra = r[pos + i];
-        dot += la * l[natural + i] + ra * r[natural + i];
+        dot += la * l[nat + i] + ra * r[nat + i];
         candEnergy += la * la + ra * ra;
       }
-      return candEnergy > 1e-12 ? dot / Math.sqrt(candEnergy * natEnergy) : -1;
+      return candEnergy > 1e-12 ? dot / Math.sqrt(candEnergy * refEnergy) : -1;
     };
-    let bestPos = Math.max(minPos, Math.min(maxPos, nominal)), bestScore = -Infinity;
-    for (let pos = minPos; pos <= maxPos; pos += 2) {
-      const score = scoreAt(pos);
+    let bestPos = Math.round((minPos + maxPos) * .5), bestScore = -Infinity;
+    for (let pos = minPos; pos <= maxPos; pos += this.coarseStride) {
+      const score = scoreAt(pos, step, natEnergy);
       if (score > bestScore) { bestScore = score; bestPos = pos; }
     }
-    const fineMin = Math.max(minPos, bestPos - 1), fineMax = Math.min(maxPos, bestPos + 1);
+    const fineStep = Math.max(1, Math.floor(step / 2));
+    let fineNatEnergy = 0;
+    for (let i = 0; i < ov; i += fineStep) {
+      const a = l[nat + i], b = r[nat + i];
+      fineNatEnergy += a * a + b * b;
+    }
+    const fineMin = Math.max(minPos, bestPos - this.coarseStride);
+    const fineMax = Math.min(maxPos, bestPos + this.coarseStride);
+    bestScore = -Infinity;
     for (let pos = fineMin; pos <= fineMax; pos++) {
-      const score = scoreAt(pos);
+      const score = scoreAt(pos, fineStep, fineNatEnergy);
       if (score > bestScore) { bestScore = score; bestPos = pos; }
     }
     return bestPos;
   }
-  wsolaFrame(ratio) {
-    const ov = this.overlap;
-    const nominal = Math.round(this.nominalPos);
-    const bestPos = this.frames === 0 ? Math.max(0, Math.min(this.inWrite - this.winLen, nominal)) : this.bestMatch(nominal, this.naturalPos);
+  produceChunk(ratio) {
     const l = this.inBuf[0], r = this.inBuf[1], outL = this.outBuf[0], outR = this.outBuf[1];
-    const nat = this.naturalPos;
     if (this.frames === 0) {
-      outL[0] = l[bestPos]; outR[0] = r[bestPos];
-      this.outWrite = 1;
-      this.readPos = 1;
+      for (let i = 0; i < SINC_HALF; i++) {
+        const idx = Math.max(0, this.readIn - SINC_HALF + i);
+        outL[i] = l[idx];
+        outR[i] = r[idx];
+      }
+      this.outWrite = SINC_HALF;
+      this.readPos = SINC_HALF;
     }
-    const base = this.outWrite;
-    for (let i = 0; i < ov; i++) {
-      const w = this.fadeIn[i], inv = 1 - w;
-      outL[base + i] = l[nat + i] * inv + l[bestPos + i] * w;
-      outR[base + i] = r[nat + i] * inv + r[bestPos + i] * w;
+    const drift = this.readIn - this.nominalIn;
+    const needBack = ratio > 1 && drift > this.maxDrift;
+    const needFwd = ratio < 1 && drift < -this.maxDrift;
+    if (needBack || needFwd) {
+      const target = this.bestMatch(this.readIn, needBack ? -1 : 1);
+      const ov = this.fadeLen;
+      const base = this.outWrite;
+      for (let i = 0; i < ov; i++) {
+        const w = this.fadeIn[i], inv = 1 - w;
+        outL[base + i] = l[this.readIn + i] * inv + l[target + i] * w;
+        outR[base + i] = r[this.readIn + i] * inv + r[target + i] * w;
+      }
+      this.outWrite += ov;
+      this.readIn = target + ov;
+      this.nominalIn += ov / ratio;
+      this.frames++;
+    } else {
+      const avail = this.inWrite - this.readIn - SINC_HALF;
+      const chunk = Math.min(128, avail);
+      if (chunk <= 0) return false;
+      outL.set(l.subarray(this.readIn, this.readIn + chunk), this.outWrite);
+      outR.set(r.subarray(this.readIn, this.readIn + chunk), this.outWrite);
+      this.outWrite += chunk;
+      this.readIn += chunk;
+      this.nominalIn += chunk / ratio;
+      this.frames++;
     }
-    this.outWrite += ov;
-    this.naturalPos = bestPos + ov;
-    this.nominalPos += ov / ratio;
-    this.frames++;
-    const drop = Math.max(0, Math.min(Math.floor(this.nominalPos) - this.searchRadius, this.naturalPos - this.searchRadius));
-    if (drop > 256) {
+    const drop = Math.max(0, Math.min(Math.floor(this.nominalIn), this.readIn) - this.jumpMax - 16);
+    if (drop > 1024) {
       this.inBuf[0].copyWithin(0, drop, this.inWrite);
       this.inBuf[1].copyWithin(0, drop, this.inWrite);
       this.inWrite -= drop;
-      this.nominalPos -= drop;
-      this.naturalPos -= drop;
+      this.readIn -= drop;
+      this.nominalIn -= drop;
     }
+    return true;
   }
-  cubic(buf, pos) {
-    const i = Math.floor(pos), t = pos - i;
-    const p0 = buf[i - 1], p1 = buf[i], p2 = buf[i + 1], p3 = buf[i + 2];
-    return p1 + .5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
+  sinc(buf, pos) {
+    const i = Math.floor(pos), pf = (pos - i) * SINC_PHASES, p0 = Math.floor(pf), alpha = pf - p0;
+    const o0 = p0 * SINC_TAPS, o1 = o0 + SINC_TAPS, start = i - SINC_HALF + 1;
+    let sum = 0;
+    for (let k = 0; k < SINC_TAPS; k++) {
+      sum += buf[start + k] * (SINC_TABLE[o0 + k] + (SINC_TABLE[o1 + k] - SINC_TABLE[o0 + k]) * alpha);
+    }
+    return sum;
   }
   process(left, right, ratio) {
     if (this.inWrite >= this.inCap) {
-      const drop = Math.max(1, this.inWrite - this.winLen - this.searchRadius);
+      const drop = Math.max(1, this.inWrite - this.prefill - this.jumpMax);
       this.inBuf[0].copyWithin(0, drop, this.inWrite);
       this.inBuf[1].copyWithin(0, drop, this.inWrite);
       this.inWrite -= drop;
-      this.nominalPos = Math.max(this.searchRadius, this.nominalPos - drop);
-      this.naturalPos = Math.max(0, this.naturalPos - drop);
+      this.readIn = Math.max(this.jumpMax, this.readIn - drop);
+      this.nominalIn = Math.max(this.jumpMax, this.nominalIn - drop);
     }
     this.inBuf[0][this.inWrite] = left;
     this.inBuf[1][this.inWrite] = right;
     this.inWrite++;
-    while (this.outWrite - this.readPos < 4 && this.inWrite - Math.round(this.nominalPos) >= this.winLen + this.searchRadius && this.inWrite - this.naturalPos >= this.overlap) {
-      this.wsolaFrame(ratio);
+    while (this.outWrite - this.readPos < SINC_HALF + 1) {
+      const needLookahead = this.frames > 0
+        ? this.readIn + (ratio < 1 && this.readIn - this.nominalIn < -this.maxDrift ? this.jumpMax + this.fadeLen + SINC_HALF : this.fadeLen + SINC_HALF)
+        : this.nominalIn + this.prefill;
+      if (this.inWrite < needLookahead || !this.produceChunk(ratio)) break;
     }
-    if (this.outWrite - this.readPos >= 4) {
-      this.samples[0] = this.cubic(this.outBuf[0], this.readPos);
-      this.samples[1] = this.cubic(this.outBuf[1], this.readPos);
+    if (this.outWrite - this.readPos >= SINC_HALF + 1) {
+      this.samples[0] = this.sinc(this.outBuf[0], this.readPos);
+      this.samples[1] = this.sinc(this.outBuf[1], this.readPos);
       this.readPos += ratio;
-      const consumed = Math.floor(this.readPos) - 1;
-      if (consumed > 0) {
-        this.outBuf[0].copyWithin(0, consumed, this.outWrite);
-        this.outBuf[1].copyWithin(0, consumed, this.outWrite);
-        this.outWrite -= consumed;
-        this.readPos -= consumed;
+      if (this.readPos > this.fadeLen) {
+        const consumed = Math.floor(this.readPos) - SINC_HALF;
+        if (consumed > 0) {
+          this.outBuf[0].copyWithin(0, consumed, this.outWrite);
+          this.outBuf[1].copyWithin(0, consumed, this.outWrite);
+          this.outWrite -= consumed;
+          this.readPos -= consumed;
+        }
       }
     } else {
       this.samples[0] = 0;
