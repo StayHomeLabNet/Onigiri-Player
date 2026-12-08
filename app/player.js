@@ -267,6 +267,78 @@ function openSelect(select) {
   placeFloating(popup,select,'start');
   popup.querySelector('[aria-selected=true]:not(:disabled)')?.scrollIntoView({block:'nearest'});
 }
+let contextAnchor;
+function openContextMenu(entries, event, anchor) {
+  const menu = $('contextMenu');
+  if (!menu) return;
+  contextAnchor = anchor;
+  menu.replaceChildren(...entries.map(entry => {
+    if (entry.separator) return element('div',null,'context-menu-separator');
+    const item = button(entry.label,() => {
+      menu.hidePopover();
+      entry.action?.();
+    },entry.danger ? 'context-menu-danger' : undefined);
+    item.setAttribute('role','menuitem');
+    item.disabled = Boolean(entry.disabled);
+    return item;
+  }));
+  if (!menu.matches(':popover-open')) menu.showPopover();
+  const bounds = menu.getBoundingClientRect(), edge = 8;
+  if (event && (event.clientX || event.clientY)) {
+    menu.style.left = Math.max(edge,Math.min(event.clientX,window.innerWidth-bounds.width-edge))+'px';
+    menu.style.top = Math.max(edge,Math.min(event.clientY,window.innerHeight-bounds.height-edge))+'px';
+  } else {
+    placeFloating(menu,anchor,'start');
+  }
+  menu.querySelector('[role=menuitem]:not(:disabled)')?.focus();
+}
+async function clearLibrary() {
+  await api.clearLibrary();
+  items.clear();
+  state.queue = [];
+  state.index = -1;
+  state.history = [];
+  state.positions = {};
+  state.favorites = [];
+  state.playCounts = {};
+  state.external = {};
+  clearCurrent();
+  renderLists();
+  await save(true);
+}
+function mediaViewMenuItems(view) {
+  if (view === 'library') return [
+    {label:tr('ファイルを追加','Open files'),action:() => $('open').click()},
+    {label:tr('フォルダを開く','Open folder'),action:() => $('openFolder').click()},
+    {label:tr('URLを開く','Open URL'),action:() => $('url').click()},
+    {separator:true},
+    {label:tr('ライブラリをクリア','Clear library'),danger:true,disabled:!items.size,action:async () => {
+      if (!confirm(tr('ライブラリの登録と再生キューを消去します。元の動画・音声ファイルは削除しません。続けますか？','Clear library registrations and the playback queue? Original media files are not deleted.'))) return;
+      await clearLibrary();
+      status(tr('ライブラリを消去しました。','Library cleared.'));
+    }}
+  ];
+  if (view === 'queue') return [
+    {label:tr('シャッフル','Shuffle'),disabled:state.queue.length < 2,action:() => actions.shuffleQueue()},
+    {label:tr('キューを保存','Save queue as playlist'),disabled:!state.queue.length,action:() => actions.listSave()},
+    {separator:true},
+    {label:tr('消去','Clear queue'),danger:true,disabled:!state.queue.length,action:() => actions.clearQueue()}
+  ];
+  if (view === 'lists') return [
+    {label:tr('キューを保存','Save queue as playlist'),disabled:!state.queue.length,action:() => actions.listSave()},
+    {label:tr('M3U8読込','Import M3U8'),action:() => $('m3uFile').click()},
+    {separator:true},
+    {label:tr('プレイリストをクリア','Clear playlists'),danger:true,disabled:!state.lists.length,action:() => {
+      if (!confirm(tr('保存済みのプレイリストをすべて削除しますか？','Delete all saved playlists?'))) return;
+      state.lists = []; renderLists(); save();
+      status(tr('プレイリストを消去しました。','Playlists cleared.'));
+    }}
+  ];
+  if (view === 'history') return [
+    {label:tr('履歴を消去','Clear history'),danger:true,disabled:!state.history.length,action:() => actions.clearHistory()}
+  ];
+  return [];
+}
 function option(label,val) { return new Option(label,val); }
 function row(target,label,action,controls = []) {
   const li = document.createElement('li');
@@ -2247,6 +2319,23 @@ function wire() {
     }
   },true);
   document.addEventListener('keydown',event => {
+    const menu = $('contextMenu');
+    if (menu?.matches(':popover-open')) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        const anchor = contextAnchor;
+        menu.hidePopover();
+        anchor?.focus();
+        return;
+      }
+      const menuItems = Array.from(menu.querySelectorAll('[role=menuitem]:not(:disabled)'));
+      const index = menuItems.indexOf(document.activeElement);
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? menuItems.length-1 :
+        event.key === 'ArrowDown' ? (index+1)%menuItems.length : event.key === 'ArrowUp' ? (index-1+menuItems.length)%menuItems.length : -1;
+      if (next >= 0 && menuItems.length) { event.preventDefault(); menuItems[next]?.focus(); }
+      return;
+    }
     const popup = $('selectPopover');
     if (popup.matches(':popover-open')) {
       if (event.key === 'Escape') {
@@ -2510,9 +2599,15 @@ function wire() {
     if (tab) { state.tab = tab; renderMode(); save(); }
   };
   $('queueView').onchange = () => { state.queueView = value('queueView'); renderMode(); save(); };
-  for (const control of document.querySelectorAll('[data-media-view]')) control.onclick = () => {
-    state.queueView = control.dataset.mediaView; renderMode(); save();
-  };
+  for (const control of document.querySelectorAll('[data-media-view]')) {
+    control.onclick = () => {
+      state.queueView = control.dataset.mediaView; renderMode(); save();
+    };
+    control.oncontextmenu = event => {
+      event.preventDefault();
+      openContextMenu(mediaViewMenuItems(control.dataset.mediaView),event,control);
+    };
+  }
   $('browseLibrary').onclick = () => { state.tab = 'queue'; state.queueView = 'library'; state.drawerOpen = true; renderMode(); save(); };
   $('libraryAddFiles').onclick = () => open().catch(error => status(error.message));
   $('themeToggle').onclick = () => { state.theme = nextTheme(); renderTheme(); save(true); };

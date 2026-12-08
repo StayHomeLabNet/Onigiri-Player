@@ -1313,18 +1313,7 @@ async function openSettings(section = '') {
     resetResult.textContent = tr('再生履歴を削除しました。','Playback history cleared.');
   }));
   const clearLibraryBtn = button(tr('ライブラリを消去','Clear library'),confirmRemoval(tr('ライブラリの登録と再生キューを消去します。元の動画・音声ファイルは削除しません。続けますか？','Clear library registrations and the playback queue? Original media files are not deleted.'),async () => {
-    await api.clearLibrary();
-    items.clear();
-    state.queue = [];
-    state.index = -1;
-    state.history = [];
-    state.positions = {};
-    state.favorites = [];
-    state.playCounts = {};
-    state.external = {};
-    clearCurrent();
-    renderLists();
-    await save(true);
+    await clearLibrary();
     resetResult.textContent = tr('ライブラリを消去しました。','Library cleared.');
   }));
   const clearNotesBtn = button(tr('メモ・字幕を削除','Remove notes and subtitles'),confirmRemoval(

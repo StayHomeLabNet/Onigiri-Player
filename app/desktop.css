@@ -112,6 +112,10 @@
 .desktop-player .select-popover button:hover,.desktop-player .select-popover button:focus-visible {background:var(--hover); color:var(--ink)}
 .desktop-player .select-popover button[aria-selected=true] {background:var(--soft); color:var(--accent); font-weight:700}
 .desktop-player .select-popover .select-group {padding:.45rem .62rem .18rem; color:var(--muted); font-size:.78rem; font-weight:700}
+.desktop-player .context-menu {min-width:170px}
+.desktop-player .context-menu-separator {height:1px; margin:.3rem .4rem; background:var(--line)}
+.desktop-player .context-menu button.context-menu-danger {color:var(--danger)}
+.desktop-player .context-menu button.context-menu-danger:disabled {color:var(--muted)}
 .desktop-player .app-tooltip {
   position:fixed; z-index:2147483647; max-width:min(280px,calc(100vw - 16px)); padding:.36rem .52rem;
   border:1px solid var(--line); border-radius:6px; background:var(--ink); color:var(--bg); box-shadow:var(--shadow);
