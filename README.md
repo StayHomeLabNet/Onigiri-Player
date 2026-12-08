@@ -94,4 +94,4 @@ To include real media conversions in the tests, set `ONIGIRI_TEST_FFMPEG` and `O
 
 Set `ONIGIRI_TEST_POWERSHELL` to a PowerShell executable to exercise update ZIP extraction, backup preservation, rollback, and manifest-based uninstall. These tests replace registry and shortcut access with isolated test objects; Windows-specific integration still requires a Windows machine.
 
-The packages include Electron and Chromium license documents. QR code generation uses Kazuhiko Arase's MIT-licensed implementation; see the [bundled license](app/vendor/QR-LICENSE.txt).
+Onigiri Player is licensed under the [MIT License](LICENSE). The packages include Electron and Chromium license documents. QR code generation uses Kazuhiko Arase's MIT-licensed implementation; see the [bundled license](app/vendor/QR-LICENSE.txt).

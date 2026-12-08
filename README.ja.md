@@ -90,4 +90,4 @@ node --test scripts/test-*.cjs
 
 実変換を含めるには、テスト時に `ONIGIRI_TEST_FFMPEG` と `ONIGIRI_TEST_FFPROBE` に各実行ファイルのパスを指定します。LANテストは非ループバックのIPv4インターフェースを一時的に使います。
 
-ElectronとChromiumのライセンス文書は配布物に同梱されています。QRコード生成には Kazuhiko Arase のMITライセンスの実装を使用しています。ライセンスは [同梱文書](app/vendor/QR-LICENSE.txt) を参照してください。
+Onigiri Player 本体は [MIT License](LICENSE) のもとで公開されています。ElectronとChromiumのライセンス文書は配布物に同梱されています。QRコード生成には Kazuhiko Arase のMITライセンスの実装を使用しています。ライセンスは [同梱文書](app/vendor/QR-LICENSE.txt) を参照してください。
