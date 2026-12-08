@@ -1,106 +1,130 @@
-// Stereo phase-locked STFT pitch shifting. Each spectral peak and its
-// surrounding bins move together, instead of crossfading two delay taps.
+// Stereo WSOLA + Catmull-Rom cubic resampling pitch shifter.
+// Preserves transients, timbre, and stereo phase coherence without phase-vocoder artifacts.
 class OnigiriPitchShifter {
   constructor(rate) {
-    this.size = 2 ** Math.ceil(Math.log2(Math.max(2048,rate*.042)));
-    this.hop = this.size/8;
-    this.half = this.size/2;
-    this.rover = this.size-this.hop;
-    this.frames = 0;
-    this.window = Float64Array.from({length:this.size},(_,i)=>.5-.5*Math.cos(2*Math.PI*i/this.size));
-    this.reverse = new Uint32Array(this.size);
-    const bits = Math.log2(this.size);
-    for (let i=0;i<this.size;i++) { let x=i,y=0; for(let j=0;j<bits;j++){y=(y<<1)|(x&1);x>>=1;} this.reverse[i]=y; }
-    this.cos = Float64Array.from({length:this.half},(_,i)=>Math.cos(2*Math.PI*i/this.size));
-    this.sin = Float64Array.from({length:this.half},(_,i)=>Math.sin(2*Math.PI*i/this.size));
-    this.channels = [0,1].map(()=>({input:new Float64Array(this.size),output:new Float64Array(this.hop),
-      overlap:new Float64Array(this.size*2),real:new Float64Array(this.size),imag:new Float64Array(this.size),
-      mag:new Float64Array(this.half+1),phase:new Float64Array(this.half+1),last:new Float64Array(this.half+1),omega:new Float64Array(this.half+1)}));
-    this.power = new Float64Array(this.half+1);
-    this.synth = new Float64Array(this.half+1);
-    this.nextSynth = new Float64Array(this.half+1);
-    this.peaks = new Int32Array(this.half+1);
-    this.previous = new Int32Array(this.half+1);
-    this.guides = new Uint8Array(this.half+1);
-    this.previousGuides = new Uint8Array(this.half+1);
-    this.peakCount = this.previousCount = 0;
+    this.rate = rate;
+    this.overlap = Math.max(256, Math.round(rate * .014));
+    this.winLen = this.overlap * 2;
+    this.searchRadius = Math.max(128, Math.round(rate * .012));
+    this.step = Math.max(1, Math.floor(rate / 48000));
+    this.inCap = this.winLen + this.searchRadius * 2 + this.overlap * 4;
+    this.outCap = this.overlap * 4 + 16;
+    this.fadeIn = Float64Array.from({length:this.overlap}, (_, i) => .5 * (1 - Math.cos(Math.PI * i / this.overlap)));
+    this.inBuf = [new Float64Array(this.inCap), new Float64Array(this.inCap)];
+    this.outBuf = [new Float64Array(this.outCap), new Float64Array(this.outCap)];
     this.samples = new Float64Array(2);
+    this.reset();
   }
-  wrap(value) { return value-2*Math.PI*Math.round(value/(2*Math.PI)); }
   reset() {
-    this.rover=this.size-this.hop;this.frames=this.previousCount=0;
-    for(const channel of this.channels){channel.input.fill(0);channel.output.fill(0);channel.overlap.fill(0);}
+    this.frames = 0;
+    this.inWrite = 0;
+    this.nominalPos = this.searchRadius;
+    this.naturalPos = this.searchRadius;
+    this.outWrite = 0;
+    this.readPos = 1;
+    this.inBuf[0].fill(0);
+    this.inBuf[1].fill(0);
+    this.outBuf[0].fill(0);
+    this.outBuf[1].fill(0);
   }
-  fft(real,imag,inverse = false) {
-    const n=this.size;
-    for(let i=0;i<n;i++){const j=this.reverse[i];if(j>i){const r=real[i],m=imag[i];real[i]=real[j];imag[i]=imag[j];real[j]=r;imag[j]=m;}}
-    for(let width=2;width<=n;width*=2){
-      const half=width/2,step=n/width;
-      for(let start=0;start<n;start+=width)for(let k=0;k<half;k++){
-        const c=this.cos[k*step],s=this.sin[k*step]*(inverse?1:-1),a=start+k,b=a+half;
-        const r=real[b]*c-imag[b]*s,m=real[b]*s+imag[b]*c;
-        real[b]=real[a]-r;imag[b]=imag[a]-m;real[a]+=r;imag[a]+=m;
-      }
+  bestMatch(nominal, natural) {
+    const ov = this.overlap, step = this.step;
+    const minPos = Math.max(0, nominal - this.searchRadius);
+    const maxPos = Math.min(this.inWrite - this.winLen, nominal + this.searchRadius);
+    if (minPos >= maxPos) return Math.max(0, Math.min(this.inWrite - this.winLen, nominal));
+    const l = this.inBuf[0], r = this.inBuf[1];
+    let natEnergy = 0;
+    for (let i = 0; i < ov; i += step) {
+      const a = l[natural + i], b = r[natural + i];
+      natEnergy += a * a + b * b;
     }
-    if(inverse)for(let i=0;i<n;i++){real[i]/=n;imag[i]/=n;}
+    if (natEnergy < 1e-12) return Math.max(minPos, Math.min(maxPos, nominal));
+    const scoreAt = pos => {
+      let dot = 0, candEnergy = 0;
+      for (let i = 0; i < ov; i += step) {
+        const la = l[pos + i], ra = r[pos + i];
+        dot += la * l[natural + i] + ra * r[natural + i];
+        candEnergy += la * la + ra * ra;
+      }
+      return candEnergy > 1e-12 ? dot / Math.sqrt(candEnergy * natEnergy) : -1;
+    };
+    let bestPos = Math.max(minPos, Math.min(maxPos, nominal)), bestScore = -Infinity;
+    for (let pos = minPos; pos <= maxPos; pos += 2) {
+      const score = scoreAt(pos);
+      if (score > bestScore) { bestScore = score; bestPos = pos; }
+    }
+    const fineMin = Math.max(minPos, bestPos - 1), fineMax = Math.min(maxPos, bestPos + 1);
+    for (let pos = fineMin; pos <= fineMax; pos++) {
+      const score = scoreAt(pos);
+      if (score > bestScore) { bestScore = score; bestPos = pos; }
+    }
+    return bestPos;
   }
-  frame(ratio) {
-    const n=this.size,h=this.hop,bins=this.half,channels=this.channels;
-    this.power.fill(0);
-    for(const channel of channels){
-      for(let i=0;i<n;i++){channel.real[i]=channel.input[i]*this.window[i];channel.imag[i]=0;}
-      this.fft(channel.real,channel.imag);
-      for(let k=0;k<=bins;k++){
-        const phase=Math.atan2(channel.imag[k],channel.real[k]),expected=2*Math.PI*k*h/n;
-        const mag=Math.hypot(channel.real[k],channel.imag[k]);
-        channel.mag[k]=mag;channel.phase[k]=phase;
-        channel.omega[k]=2*Math.PI*k/n+(this.frames ? this.wrap(phase-channel.last[k]-expected)/h : 0);
-        channel.last[k]=phase;this.power[k]+=mag*mag;
-      }
+  wsolaFrame(ratio) {
+    const ov = this.overlap;
+    const nominal = Math.round(this.nominalPos);
+    const bestPos = this.frames === 0 ? Math.max(0, Math.min(this.inWrite - this.winLen, nominal)) : this.bestMatch(nominal, this.naturalPos);
+    const l = this.inBuf[0], r = this.inBuf[1], outL = this.outBuf[0], outR = this.outBuf[1];
+    const nat = this.naturalPos;
+    if (this.frames === 0) {
+      outL[0] = l[bestPos]; outR[0] = r[bestPos];
+      this.outWrite = 1;
+      this.readPos = 1;
     }
-    this.peakCount=0;
-    for(let k=1;k<bins;k++)if(this.power[k]>1e-16 && this.power[k]>=this.power[k-1] && this.power[k]>this.power[k+1])this.peaks[this.peakCount++]=k;
-    if(!this.peakCount)this.peaks[this.peakCount++]=0;
-    let nearest=0;
-    for(let p=0;p<this.peakCount;p++){
-      const k=this.peaks[p];
-      // Both peak lists are sorted: keep matching linear even for noise.
-      while(nearest+1<this.previousCount && Math.abs(this.previous[nearest+1]-k)<Math.abs(this.previous[nearest]-k))nearest++;
-      const match=this.previousCount && Math.abs(this.previous[nearest]-k)<3 ? nearest : -1;
-      const guide=match>=0 ? this.previousGuides[match] : Number(channels[1].mag[k]>channels[0].mag[k]);
-      this.guides[p]=guide;
-      const left=channels[0].mag[k]**2,right=channels[1].mag[k]**2;
-      const omega=(channels[0].omega[k]*left+channels[1].omega[k]*right)/(left+right || 1);
-      this.nextSynth[p]=match>=0 ? this.wrap(this.synth[match]+omega*ratio*h) : channels[guide].phase[k];
+    const base = this.outWrite;
+    for (let i = 0; i < ov; i++) {
+      const w = this.fadeIn[i], inv = 1 - w;
+      outL[base + i] = l[nat + i] * inv + l[bestPos + i] * w;
+      outR[base + i] = r[nat + i] * inv + r[bestPos + i] * w;
     }
-    for(const channel of channels){
-      channel.real.fill(0);channel.imag.fill(0);
-      let p=0;
-      for(let k=0;k<=bins;k++){
-        while(p+1<this.peakCount && k>(this.peaks[p]+this.peaks[p+1])/2)p++;
-        const peak=this.peaks[p],target=k+Math.round(peak*(ratio-1));
-        if(target<0||target>bins)continue;
-        const phase=this.nextSynth[p]+this.wrap(channel.phase[k]-channels[this.guides[p]].phase[peak]);
-        channel.real[target]+=channel.mag[k]*Math.cos(phase);
-        if(target>0&&target<bins)channel.imag[target]+=channel.mag[k]*Math.sin(phase);
-      }
-      for(let k=1;k<bins;k++){channel.real[n-k]=channel.real[k];channel.imag[n-k]=-channel.imag[k];}
-      this.fft(channel.real,channel.imag,true);
-      for(let i=0;i<n;i++)channel.overlap[i]+=channel.real[i]*this.window[i]/3;
-      for(let i=0;i<h;i++)channel.output[i]=channel.overlap[i];
-      channel.overlap.copyWithin(0,h);channel.overlap.fill(0,n*2-h);
-      channel.input.copyWithin(0,h);
+    this.outWrite += ov;
+    this.naturalPos = bestPos + ov;
+    this.nominalPos += ov / ratio;
+    this.frames++;
+    const drop = Math.max(0, Math.min(Math.floor(this.nominalPos) - this.searchRadius, this.naturalPos - this.searchRadius));
+    if (drop > 256) {
+      this.inBuf[0].copyWithin(0, drop, this.inWrite);
+      this.inBuf[1].copyWithin(0, drop, this.inWrite);
+      this.inWrite -= drop;
+      this.nominalPos -= drop;
+      this.naturalPos -= drop;
     }
-    for(let p=0;p<this.peakCount;p++){
-      this.previous[p]=this.peaks[p];this.previousGuides[p]=this.guides[p];this.synth[p]=this.nextSynth[p];
-    }
-    this.previousCount=this.peakCount;this.frames++;
   }
-  process(left,right,ratio) {
-    const offset=this.rover-(this.size-this.hop);
-    this.samples[0]=this.channels[0].output[offset];this.samples[1]=this.channels[1].output[offset];
-    this.channels[0].input[this.rover]=left;this.channels[1].input[this.rover]=right;
-    if(++this.rover===this.size){this.frame(ratio);this.rover=this.size-this.hop;}
+  cubic(buf, pos) {
+    const i = Math.floor(pos), t = pos - i;
+    const p0 = buf[i - 1], p1 = buf[i], p2 = buf[i + 1], p3 = buf[i + 2];
+    return p1 + .5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
+  }
+  process(left, right, ratio) {
+    if (this.inWrite >= this.inCap) {
+      const drop = Math.max(1, this.inWrite - this.winLen - this.searchRadius);
+      this.inBuf[0].copyWithin(0, drop, this.inWrite);
+      this.inBuf[1].copyWithin(0, drop, this.inWrite);
+      this.inWrite -= drop;
+      this.nominalPos = Math.max(this.searchRadius, this.nominalPos - drop);
+      this.naturalPos = Math.max(0, this.naturalPos - drop);
+    }
+    this.inBuf[0][this.inWrite] = left;
+    this.inBuf[1][this.inWrite] = right;
+    this.inWrite++;
+    while (this.outWrite - this.readPos < 4 && this.inWrite - Math.round(this.nominalPos) >= this.winLen + this.searchRadius && this.inWrite - this.naturalPos >= this.overlap) {
+      this.wsolaFrame(ratio);
+    }
+    if (this.outWrite - this.readPos >= 4) {
+      this.samples[0] = this.cubic(this.outBuf[0], this.readPos);
+      this.samples[1] = this.cubic(this.outBuf[1], this.readPos);
+      this.readPos += ratio;
+      const consumed = Math.floor(this.readPos) - 1;
+      if (consumed > 0) {
+        this.outBuf[0].copyWithin(0, consumed, this.outWrite);
+        this.outBuf[1].copyWithin(0, consumed, this.outWrite);
+        this.outWrite -= consumed;
+        this.readPos -= consumed;
+      }
+    } else {
+      this.samples[0] = 0;
+      this.samples[1] = 0;
+    }
     return this.samples;
   }
 }
