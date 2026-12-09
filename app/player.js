@@ -1781,24 +1781,28 @@ function pollSmartSpeed() {
     if (smartBoosted) { smartBoosted = false; if (typeof updateAudio === 'function') updateAudio(); else setSourceRate(); }
   }
 }
+function syncAttr(el, name, value) {
+  if (el.getAttribute(name) !== value) el.setAttribute(name,value);
+}
 function updateTime() {
   const repeatLabel = {off:tr('オフ','Off'),one:tr('1曲','Track'),all:tr('全曲','Queue')}[value('repeat')];
   const repeatText = tr('リピート','Repeat')+' · '+repeatLabel;
   if ($('footerRepeatLabel').textContent !== repeatText) $('footerRepeatLabel').textContent = repeatText;
-  $('footerRepeat').setAttribute('aria-pressed',String(value('repeat') !== 'off'));
-  $('footerRepeat').setAttribute('aria-label',repeatText);
-  $('footerRepeat').title = repeatText;
+  syncAttr($('footerRepeat'),'aria-pressed',String(value('repeat') !== 'off'));
+  syncAttr($('footerRepeat'),'aria-label',repeatText);
+  if ($('footerRepeat').dataset.tooltip !== repeatText) $('footerRepeat').dataset.tooltip = repeatText;
   const bookmarkAvailable = Boolean(current && !current.youtube);
-  $('footerBookmark').disabled = !bookmarkAvailable;
-  $('quickBookmark').disabled = !bookmarkAvailable;
+  if ($('footerBookmark').disabled !== !bookmarkAvailable) $('footerBookmark').disabled = !bookmarkAvailable;
+  if ($('quickBookmark').disabled !== !bookmarkAvailable) $('quickBookmark').disabled = !bookmarkAvailable;
   const bookmarkMessage = current?.youtube ? tr('YouTubeでは現在時刻を取得できません','YouTube current time is unavailable') : tr('時刻付きメモ','Timestamped note');
-  $('footerBookmark').setAttribute('aria-label',bookmarkMessage);
-  $('footerBookmark').title = bookmarkMessage;
-  $('quickBookmark').setAttribute('aria-label',bookmarkMessage);
-  $('quickBookmark').title = bookmarkMessage;
+  syncAttr($('footerBookmark'),'aria-label',bookmarkMessage);
+  if ($('footerBookmark').dataset.tooltip !== bookmarkMessage) $('footerBookmark').dataset.tooltip = bookmarkMessage;
+  syncAttr($('quickBookmark'),'aria-label',bookmarkMessage);
+  if ($('quickBookmark').dataset.tooltip !== bookmarkMessage) $('quickBookmark').dataset.tooltip = bookmarkMessage;
   const sleepText = timer ? $('sleepStatus').value : '';
   if ($('footerSleepStatus').textContent !== sleepText) $('footerSleepStatus').textContent = sleepText;
-  $('sleepButton').setAttribute('aria-pressed',String(Boolean(timer)));
+  const sleepPressed = String(Boolean(timer));
+  syncAttr($('sleepButton'),'aria-pressed',sleepPressed);
   const available = Boolean(current && !current.youtube);
   const youtube = Boolean(current?.youtube);
   for (const id of ['seek','volume','speed','stop','play']) if ($(id).disabled !== youtube) $(id).disabled = youtube;

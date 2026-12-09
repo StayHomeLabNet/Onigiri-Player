@@ -46,6 +46,7 @@
 .desktop-header {
   display:flex; flex-wrap:wrap; align-items:center; min-height:56px; padding:.45rem .85rem;
   column-gap:.9rem; row-gap:.45rem; background:var(--surface); border-bottom:1px solid var(--line); flex:none; z-index:2;
+  contain:layout style;
   --header-text-size:12px; --header-button-height:30px
 }
 .desktop-brand {display:flex; align-items:center; flex:none; gap:.49rem; font-size:1rem; white-space:nowrap}
@@ -141,7 +142,7 @@
   box-shadow:var(--shadow)
 }
 .desktop-stage::after {display:none}
-.stage-orb {position:absolute; border-radius:50%; z-index:-1; width:46%; height:61%; pointer-events:none; filter:blur(clamp(23px,5cqw,75px)); opacity:.72}
+.stage-orb {position:absolute; border-radius:50%; z-index:-1; width:46%; height:61%; pointer-events:none; filter:blur(clamp(23px,5cqw,75px)); opacity:.72; will-change:transform}
 .stage-orb-indigo {left:5%; top:16%; background:radial-gradient(ellipse,var(--glow-primary),color-mix(in srgb,var(--glow-primary) 42%,transparent) 52%,transparent 75%)}
 .stage-orb-teal {right:1%; bottom:-12%; background:radial-gradient(ellipse,var(--glow-secondary),color-mix(in srgb,var(--glow-secondary) 44%,transparent) 47%,transparent 72%); opacity:.68}
 .desktop-player .desktop-stage.is-playing-video {background:#08080a}
