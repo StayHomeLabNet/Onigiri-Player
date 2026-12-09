@@ -1,4 +1,9 @@
 const { app, BrowserWindow, dialog, ipcMain, shell, Menu, powerSaveBlocker, safeStorage, clipboard } = require('electron');
+if (process.platform === 'darwin') {
+  app.commandLine.appendSwitch('disable-features','SkiaGraphite');
+  app.commandLine.appendSwitch('use-gl','angle');
+  app.commandLine.appendSwitch('use-angle','gl');
+}
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const {pathToFileURL} = require('node:url');

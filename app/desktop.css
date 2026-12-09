@@ -185,7 +185,7 @@
 .desktop-feedback #status {background:var(--panel); border:1px solid var(--line); color:var(--ink); padding:.36rem .65rem; border-radius:7px; max-width:100%}
 .desktop-player .desktop-drawer {
   display:flex; flex-direction:column; width:clamp(295px,29vw,364px); min-height:0; flex:none;
-  border:0; border-left:1px solid var(--line); padding:0; background:var(--surface)
+  border:0; border-left:1px solid var(--line); padding:0; background:var(--surface); contain:layout style
 }
 .drawer-tabs.segmented {margin:.76rem .75rem .68rem; flex:none}
 .drawer-tabs button {flex:1; min-width:0}
@@ -371,7 +371,7 @@
 .desktop-transport {
   flex:none; z-index:2; display:grid; grid-template-columns:minmax(115px,.9fr) minmax(230px,1.5fr) minmax(245px,1fr);
   align-items:center; gap:.8rem; min-height:82px; padding:.48rem .9rem; color:var(--ink);
-  background:var(--surface); border-top:1px solid var(--line)
+  background:var(--surface); border-top:1px solid var(--line); contain:layout style
 }
 .transport-track,.track-meta-row,.transport-buttons,.transport-options,.main-volume {display:flex; align-items:center; gap:.45rem; min-width:0}
 .transport-thumb {flex:none; width:44px; height:44px; border-radius:8px; font-size:1.24rem}
