@@ -867,7 +867,7 @@ async function awakeAudio() {
     return null;
   }
 }
-const varispeedTuning = () => value('tuningMode') !== 'preserve' && Math.abs(Number(value('tuning'))) > .001;
+const varispeedTuning = () => value('tuningMode') !== 'preserve' && Math.abs(Number(value('tuning'))) > .001 && (!value('pitch') || (Math.abs(limit(value('fineSpeed'),.25,3) - 1) <= .001 && !smartBoosted));
 const tuningFactor = () => varispeedTuning() ? 2 ** (Number(value('tuning')) / 1200) : 1;
 function updateAudio() {
   setSourceRate();
@@ -1291,7 +1291,9 @@ function appendToQueue(ids) {
   status(tr('再生キューの末尾に{count}曲を追加しました。','Added {count} tracks to the end of the queue.',{count:added.length}));
 }
 function setSourceRate() {
-  const rate = limit(value('fineSpeed'),.25,3) * tuningFactor();
+  const base = limit(value('fineSpeed'),.25,3);
+  const effective = smartBoosted ? Math.max(base,Math.min(3,base*1.75)) : base;
+  const rate = effective * tuningFactor();
   media.defaultPlaybackRate = rate;
   media.playbackRate = rate;
   media.preservesPitch = varispeedTuning() ? false : value('pitch');
@@ -1302,7 +1304,7 @@ function setSpeed(speed) {
   $('speed').value = String(speed).replace(/^0\./,'.');
   const wasGapless = Boolean(gapless?.active);
   if (wasGapless && speed !== 1) pausePlayback();
-  setSourceRate();
+  updateAudio();
   if (wasGapless && speed !== 1) play();
 }
 async function resetAudioPlayback() {
@@ -1772,10 +1774,11 @@ function pollSmartSpeed() {
       smartBoosted = true;
       const base = limit(value('fineSpeed'),.25,3);
       media.playbackRate = Math.max(base,Math.min(3,base*1.75)) * (typeof tuningFactor === 'function' ? tuningFactor() : 1);
+      if (typeof updateAudio === 'function') updateAudio();
     }
   } else {
     smartSilenceCount = 0;
-    if (smartBoosted) { smartBoosted = false; setSourceRate(); }
+    if (smartBoosted) { smartBoosted = false; if (typeof updateAudio === 'function') updateAudio(); else setSourceRate(); }
   }
 }
 function updateTime() {
