@@ -44,6 +44,7 @@ build_target() {
     done
     codesign --force --deep --sign - "$appdir"
     codesign --verify --deep --strict "$appdir"
+    touch "$appdir"
     if [[ ${ONIGIRI_VERIFY:-0} == 1 ]]; then
       local host_arch=$arch
       [[ "$arch" != x64 ]] || host_arch=x86_64
