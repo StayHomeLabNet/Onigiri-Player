@@ -20,9 +20,10 @@ Playing a YouTube URL directly needs none of these settings. Searching YouTube i
 
 Switch between four modes from the top bar:
 - **Video**: Local/URL/YouTube playback, dual subtitles, Picture-in-Picture (`P`), PNG screenshot (`S`), and video adjustments (mirror, 90° rotate, brightness, contrast).
-- **Music**: Cover art, synced lyrics, real-time spectrum visualizer, 1× gapless playback, and library grouping.
-- **Relaxation**: Mix music with 5 synthesized ambient sounds (Rain, Fireplace, Wind, Ocean, Brown noise), 12 tone frequencies, and a fade-out sleep timer.
-- **Meditation**: Choose 3 breathing patterns (`4-4`, `4-4-4-4` Box, `4-7-8` Relax), interval bells, and track completed sessions and total minutes.
+- **Music**: Cover art, synced lyrics, 8 real-time audio visualizer modes (click to expand fullscreen with an auto-hiding HUD on mouse move), 1× gapless playback, library grouping, and brainwave tuning/play sync.
+- **Relaxation**: Mix music with 10 synthesized ambient sounds and 12 tone frequencies. Includes FX-bypassed Brainwave & Binaural Beats (Pure, Binaural, Monaural, Pulse, `-1 Oct`, Sine/Warm tone, Soft/Sharp pulse), Session Ramping (built-in & custom presets, seekable timeline), audio visualizer, and a fade-out sleep timer.
+- **Meditation**: Choose 3 breathing patterns (`4-4`, `4-4-4-4` Box, `4-7-8` Relax), optional ramping sync, interval bells, audio visualizer, and track completed sessions and total minutes.
+- **Panic Hide & System Info**: Assign any key in Settings → General & display to pause playback and show a hide screen (black, white, clock, live system telemetry dashboard, custom text, or image). View CPU, GPU, memory, and storage status in Settings → System info.
 
 ## 2. Keyboard Shortcuts (`?` to view)
 | Key | Action |

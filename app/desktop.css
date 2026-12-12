@@ -236,7 +236,7 @@
 .music-view,.calm-view,.meditation-view {width:100%; height:100%; max-width:1120px; overflow:auto; scrollbar-width:thin}
 .music-view {display:grid; grid-template-columns:minmax(140px,.55fr) minmax(0,1.45fr); gap:.8rem; overflow:hidden}
 .music-library,.music-current {min-height:0; min-width:0; padding:.85rem; overflow:auto; scrollbar-width:thin}
-.music-current {display:grid; grid-template-columns:1fr 1fr; grid-template-rows:auto 1fr; align-items:center; gap:1rem; background:radial-gradient(ellipse at 20% 10%,var(--soft),var(--panel) 56%)}
+.music-current {display:grid; grid-template-columns:1fr 1fr; grid-template-rows:auto auto 1fr; align-items:center; gap:.85rem 1.1rem; background:radial-gradient(ellipse at 20% 10%,var(--soft),var(--panel) 56%)}
 .music-tools {display:flex; justify-content:flex-end; gap:.46rem; grid-column:1/-1; flex-wrap:wrap}
 .music-cover-column,.music-lyrics-column {min-width:0; display:grid; gap:.55rem; align-content:center}
 .music-cover-column {text-align:center; justify-items:center}
@@ -591,3 +591,49 @@ dialog.settings-modal #dialogForm>.row {margin:0; padding:.85rem 1.25rem; border
   .desktop-player .stage-chip,.desktop-player #stageHint {display:none}
   .desktop-player #stageTitle {margin-top:0}
 }
+.brainwave-panel {display:grid; gap:.65rem; padding:.85rem; border:1px solid var(--line); border-radius:12px; background:var(--panel)}
+.brainwave-header {display:flex; align-items:center; justify-content:space-between; gap:.5rem}
+.fx-bypass-badge {padding:.14rem .5rem; border-radius:999px; border:1px solid color-mix(in srgb,var(--teal) 50%,var(--line)); background:color-mix(in srgb,var(--teal) 15%,transparent); color:var(--teal); font-size:.73rem; font-weight:700; cursor:help}
+.brainwave-modes {display:flex; flex-wrap:wrap}
+.brainwave-modes button {flex:1; min-width:72px}
+.brainwave-readout {font-size:.82rem; color:var(--muted); font-variant-numeric:tabular-nums}
+.brainwave-presets {display:flex; flex-wrap:wrap; gap:.35rem}
+.brainwave-delta-slider {display:flex; align-items:center; gap:.5rem; flex:1; min-width:210px}
+.brainwave-delta-slider input {flex:1; min-width:100px}
+.ramping-panel {display:grid; gap:.55rem; padding-top:.55rem; border-top:1px solid var(--line)}
+.ramping-graph {width:100%; height:72px; border:1px solid var(--line); border-radius:8px; background:var(--surface); cursor:ew-resize}
+.ramping-builder-phases {display:grid; gap:.45rem; margin:.4rem 0}
+.ramping-status {font-size:.82rem; color:var(--muted); font-variant-numeric:tabular-nums}
+.music-brainwave-bar {grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; gap:.42rem .65rem; margin:0; padding:.42rem .7rem; border:1px solid var(--line); border-radius:10px; background:color-mix(in srgb,var(--panel) 84%,transparent)}
+.music-brainwave-bar input[type=range] {width:84px}
+.music-brainwave-bar .compact {font-size:.82rem; color:var(--muted)}
+.music-brainwave-bar #musicBrainwaveDetails {margin-inline-start:auto}
+.desktop-player.simple .music-brainwave-bar {display:flex}
+:root.platform-darwin .desktop-player :is(button,.button,select,summary,.lan-url,.workout-guide-angles button,.transcript-panel summary,.ai-guide summary),
+:root.platform-darwin .desktop-player dialog.settings-modal #dialogFields details.setup-details>summary {cursor:default}
+.system-info-body {display:grid; gap:.75rem; margin-top:.75rem}
+.system-spec-block {padding:.75rem .9rem; border:1px solid var(--line); border-radius:10px; background:var(--surface)}
+.system-spec-block h4 {margin:0 0 .45rem; font-size:.88rem; color:var(--ink)}
+.system-meter {height:6px; border-radius:999px; background:var(--bg); overflow:hidden; margin-bottom:.55rem; border:1px solid var(--line)}
+.system-meter-fill {height:100%; background:var(--accent); border-radius:999px}
+.system-spec-list {display:grid; grid-template-columns:minmax(115px,auto) minmax(0,1fr); gap:.28rem .85rem; margin:0; font-size:.83rem}
+.system-spec-list dt {color:var(--muted)}
+.system-spec-list dd {margin:0; color:var(--ink); overflow-wrap:anywhere; font-variant-numeric:tabular-nums}
+.viz-style-select {min-width:140px}
+.relax-visualizer-card {display:grid; gap:.5rem; padding:.75rem .9rem; border:1px solid var(--line); border-radius:12px; background:var(--panel)}
+.relax-viz-head,.meditation-viz-head {display:flex; align-items:center; gap:.5rem; flex-wrap:wrap}
+.relax-viz-head strong {margin-inline-end:auto; font-size:.88rem}
+.meditation-visualizer-box {display:grid; gap:.45rem; width:min(100%,560px); margin-inline:auto; justify-items:center}
+.visualizer.relax-visualizer,.visualizer.meditation-visualizer {width:100%; height:112px; border-radius:10px; border:1px solid var(--line); background:color-mix(in srgb,var(--surface) 88%,transparent)}
+#visualizer {width:min(100%,360px); height:88px; border-radius:8px; border:1px solid transparent}
+#visualizer,#relaxVisualizer,#meditationVisualizer {transition:border-color .15s ease}
+#visualizer:hover,#relaxVisualizer:hover,#meditationVisualizer:hover {border-color:var(--accent)}
+.visualizer-fullscreen {position:fixed; inset:0; z-index:2147483640; background:#05070e; display:grid; place-items:center; outline:none}
+.visualizer-fullscreen[hidden] {display:none}
+.visualizer-fullscreen-canvas {width:100%; height:100%; display:block}
+.viz-fs-hud {position:fixed; left:50%; bottom:1.4rem; transform:translateX(-50%) translateY(8px); display:flex; align-items:center; flex-wrap:wrap; gap:.55rem .75rem; max-width:min(94vw,860px); padding:.55rem .85rem; border-radius:14px; border:1px solid #ffffff1f; background:#0f1219b8; backdrop-filter:blur(12px); color:var(--ink); box-shadow:0 12px 34px #0009; opacity:0; pointer-events:none; transition:opacity .25s ease,transform .25s ease}
+.visualizer-fullscreen.hud-visible .viz-fs-hud {opacity:.92; transform:translateX(-50%) translateY(0); pointer-events:auto}
+.viz-fs-title {font-size:.84rem; font-weight:600; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--ink)}
+.viz-fs-transport {display:inline-flex; gap:.3rem}
+.viz-fs-vol {display:inline-flex; align-items:center; gap:.35rem; color:var(--muted)}
+.viz-fs-vol input[type=range] {width:84px}

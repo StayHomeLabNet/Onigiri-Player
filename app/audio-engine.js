@@ -109,7 +109,7 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
   if (!context) context = new Context({latencyHint:'playback'});
   context.resume().catch(() => {});
   let processor;
-  let ratio = 1, normalize = false, exciter = 0, crossfeed = 0, pureDirect = false, delayActive = false, lastSettings = OnigiriSound.settings();
+  let ratio = 1, normalize = false, exciter = 0, crossfeed = 0, pureDirect = false, delayActive = false, brainwaveActive = false, lastSettings = OnigiriSound.settings();
   try {
     if (context.audioWorklet) {
       const [wasmBytes] = await Promise.all([
@@ -130,12 +130,13 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
     const tone = createSoundProcessor(context);
     const fade = context.createGain(), volume = context.createGain(), mix = context.createGain();
     const analyser = context.createAnalyser(), signalAnalyser = context.createAnalyser();
-    analyser.fftSize = 256; analyser.smoothingTimeConstant = .78;
+    analyser.fftSize = 512; analyser.smoothingTimeConstant = .78;
     analyser.minDecibels = -90; analyser.maxDecibels = -10;
     signalAnalyser.fftSize = 256;
     const offset = context.createDelay(3), limiter = context.createDynamicsCompressor();
     const directIn = context.createGain(), dspOut = context.createGain();
     const directOut = context.createGain(), limitedOut = context.createGain();
+    const master = context.createGain(), brainwaveBus = context.createGain();
     directIn.gain.value = 1; directOut.gain.value = 1;
     dspOut.gain.value = 0; limitedOut.gain.value = 0;
     limiter.threshold.value = -.2;
@@ -150,8 +151,11 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
     fade.connect(signalAnalyser);
     fade.connect(volume).connect(mix);
     mix.connect(analyser);
-    mix.connect(limiter).connect(limitedOut).connect(context.destination);
-    mix.connect(directOut).connect(context.destination);
+    mix.connect(master);
+    brainwaveBus.connect(analyser);
+    brainwaveBus.connect(master);
+    master.connect(limiter).connect(limitedOut).connect(context.destination);
+    master.connect(directOut).connect(context.destination);
     const ambience = new Map();
     function startAmbience(mode) {
       const buffer = context.createBuffer(1,context.sampleRate*(mode === 'fire' || mode === 'ocean' || mode === 'stream' ? 9 : 4),context.sampleRate);
@@ -224,7 +228,7 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
       const now = context.currentTime;
       const dspNeeded = Math.abs(ratio - 1) > .00001 || normalize || OnigiriSound.active(lastSettings) || delayActive;
       const bypassDsp = !dspNeeded;
-      const needsLimiter = !pureDirect && (dspNeeded || ambience.size > 0);
+      const needsLimiter = !pureDirect && (dspNeeded || ambience.size > 0 || brainwaveActive);
       directIn.gain.setTargetAtTime(bypassDsp ? 1 : 0,now,.015);
       dspOut.gain.setTargetAtTime(bypassDsp ? 0 : 1,now,.015);
       directOut.gain.setTargetAtTime(needsLimiter ? 0 : 1,now,.015);
@@ -235,7 +239,7 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
       processor.parameters?.get('crossfeed')?.setValueAtTime(activeCrossfeed,now);
     }
     return {
-      context,input,fade,volume,mix,offset,analyser,signalAnalyser,setAmbience,setAmbienceMix,clearReverb:tone.clearReverb,
+      context,input,fade,volume,mix,brainwaveBus,offset,analyser,signalAnalyser,setAmbience,setAmbienceMix,clearReverb:tone.clearReverb,
       setSound(settings) {
         lastSettings = OnigiriSound.settings(settings);
         pureDirect = lastSettings.pureDirect;
@@ -246,6 +250,10 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
       },
       setDelay(active) {
         delayActive = Boolean(active);
+        syncRouting();
+      },
+      setBrainwaveActive(active) {
+        brainwaveActive = Boolean(active);
         syncRouting();
       },
       setPitch(cents, adjustment) {

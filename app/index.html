@@ -5,7 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; media-src 'self' blob: http://127.0.0.1:* https:; img-src 'self' blob: data:; connect-src 'self' http://127.0.0.1:*; frame-src http://127.0.0.1:*">
 <title>Onigiri Player</title>
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="desktop.css">
-<script defer src="vendor/qrcode.js"></script><script defer src="locales.js"></script><script defer src="sound-settings.js"></script><script defer src="sound-controls.js"></script><script defer src="audio-engine.js"></script><script defer src="gapless.js"></script><script defer src="studio.js"></script><script defer src="workout-guide.js"></script><script defer src="player.js"></script>
+<script defer src="vendor/qrcode.js"></script><script defer src="locales.js"></script><script defer src="sound-settings.js"></script><script defer src="sound-controls.js"></script><script defer src="brainwave-engine.js"></script><script defer src="ramping-scheduler.js"></script><script defer src="visualizer-engine.js"></script><script defer src="audio-engine.js"></script><script defer src="gapless.js"></script><script defer src="studio.js"></script><script defer src="workout-guide.js"></script><script defer src="player.js"></script>
 </head>
 <body class="desktop-player">
 <header class="desktop-header" id="top-bar">
@@ -108,7 +108,20 @@
       </div>
       <div class="music-current desktop-card">
         <div class="music-tools">
-          <button id="toggleVisualizer" type="button" aria-pressed="true" data-en="Visualizer">ビジュアライザー</button><button id="mini" data-en="Mini player">ミニプレイヤー</button><button id="musicEffects" data-en="EQ and effects">EQ・エフェクト</button>
+          <button id="toggleVisualizer" type="button" aria-pressed="true" data-en="Visualizer">ビジュアライザー</button><select id="musicVizStyle" class="viz-style-select" aria-label="ビジュアライザー種類" data-en-aria="Visualizer style"></select><button id="mini" data-en="Mini player">ミニプレイヤー</button><button id="musicEffects" data-en="EQ and effects">EQ・エフェクト</button>
+        </div>
+        <div id="musicBrainwaveBar" class="music-brainwave-bar" aria-label="脳波トーン" data-en-aria="Brainwave tone">
+          <button id="musicBrainwaveToggle" type="button" aria-pressed="false" data-en="Brainwave">脳波トーン</button>
+          <select id="musicBrainwavePreset" aria-label="脳波プリセット" data-en-aria="Brainwave preset">
+            <option value="40" data-en="Gamma 40 Hz">Gamma 40 Hz</option>
+            <option value="10" data-en="Alpha 10 Hz">Alpha 10 Hz</option>
+            <option value="6" data-en="Theta 6 Hz">Theta 6 Hz</option>
+            <option value="2" data-en="Delta 2 Hz">Delta 2 Hz</option>
+          </select>
+          <input id="musicBrainwaveVol" type="range" min="0" max="1" step=".01" value=".2" aria-label="脳波トーン音量" data-en-aria="Brainwave volume">
+          <label class="compact"><input id="musicBwFollowTuning" type="checkbox"> <span data-en="Follow tuning">調律連動</span></label>
+          <label class="compact"><input id="musicBwFollowPlay" type="checkbox"> <span data-en="Follow play">再生連動</span></label>
+          <button id="musicBrainwaveDetails" type="button" data-en="Details">詳細</button>
         </div>
         <div class="music-cover-column">
           <div class="music-cover"><span aria-hidden="true">♫</span><img id="musicArtwork" alt="" hidden></div>
@@ -155,7 +168,79 @@
           <label class="mixer-channel"><span aria-hidden="true">❄</span><input id="whiteVolume" type="range" min="0" max="1" step=".01" value="0"><strong data-en="White noise">ホワイト</strong><output id="whiteVolumeLevel">0%</output><button class="mixer-mute" data-mixer-mute="white" type="button" aria-pressed="false">消音</button></label>
           <label class="mixer-channel"><span aria-hidden="true">◈</span><input id="toneVolume" type="range" min="0" max="1" step=".01" value="0"><strong id="toneName">528 Hz</strong><output id="toneVolumeLevel">0%</output><button class="mixer-mute" data-mixer-mute="tone" type="button" aria-pressed="false">消音</button></label>
         </div>
-        <label class="tone-picker"><span data-en="Tone frequency">トーンの周波数</span><select id="toneFrequency"><option value="174">174 Hz</option><option value="285">285 Hz</option><option value="396">396 Hz</option><option value="417">417 Hz</option><option value="432">432 Hz</option><option value="528" selected>528 Hz</option><option value="639">639 Hz</option><option value="741">741 Hz</option><option value="777">777 Hz</option><option value="852">852 Hz</option><option value="888">888 Hz</option><option value="963">963 Hz</option></select></label>
+        <section id="brainwavePanel" class="brainwave-panel" aria-label="脳波・バイノーラルビート" data-en-aria="Brainwave & Binaural">
+          <div class="brainwave-header">
+            <strong data-en="Brainwave & Binaural">脳波・バイノーラルビート</strong>
+            <span class="fx-bypass-badge" title="EQ・Reverbの影響を受けず純粋なL/R分離出力を行います" data-en-title="Outputs pure L/R separated audio without EQ or Reverb.">FX Bypass</span>
+          </div>
+          <div class="segmented brainwave-modes" id="brainwaveMode" role="group" aria-label="出力モード" data-en-aria="Output mode">
+            <button type="button" data-bw-mode="pure" aria-pressed="true" data-en="Pure">Pure</button>
+            <button type="button" data-bw-mode="binaural" aria-pressed="false" data-en="Binaural">Binaural</button>
+            <button type="button" data-bw-mode="monaural" aria-pressed="false" data-en="Monaural">Monaural</button>
+            <button type="button" data-bw-mode="isochronic" aria-pressed="false" data-en="Pulse">Pulse</button>
+          </div>
+          <div class="row brainwave-carrier-row">
+            <label class="tone-picker"><span data-en="Tone frequency">トーンの周波数</span><select id="toneFrequency"><option value="174">174 Hz</option><option value="285">285 Hz</option><option value="396">396 Hz</option><option value="417">417 Hz</option><option value="432">432 Hz</option><option value="528" selected>528 Hz</option><option value="639">639 Hz</option><option value="741">741 Hz</option><option value="777">777 Hz</option><option value="852">852 Hz</option><option value="888">888 Hz</option><option value="963">963 Hz</option></select></label>
+            <label class="compact"><input id="brainwaveOctave" type="checkbox"> <span>-1 Oct</span></label>
+            <button id="brainwaveLrCheck" type="button" data-en="L/R Check">L/R Check</button>
+            <output id="brainwaveFreqReadout" class="brainwave-readout"></output>
+          </div>
+          <div class="row brainwave-delta-row">
+            <div class="brainwave-presets" role="group" aria-label="脳波プリセット" data-en-aria="Brainwave preset">
+              <button type="button" data-bw-delta="2">Delta 2Hz</button>
+              <button type="button" data-bw-delta="6">Theta 6Hz</button>
+              <button type="button" data-bw-delta="10">Alpha 10Hz</button>
+              <button type="button" data-bw-delta="40">Gamma 40Hz</button>
+            </div>
+            <label class="brainwave-delta-slider"><span data-en="Target Δf">差分 Δf</span><input id="brainwaveDelta" type="range" min=".5" max="45" step=".5" value="10"><output id="brainwaveDeltaOut">10.0 Hz</output></label>
+          </div>
+          <div class="row brainwave-volume-row">
+            <span data-en="Quick level">音量プリセット</span>
+            <button type="button" data-bw-gain=".16" data-en="Subtle (-22dB)">Subtle (-22dB)</button>
+            <button type="button" data-bw-gain=".4" data-en="Normal (-14dB)">Normal (-14dB)</button>
+            <label class="compact"><span data-en="Tone">音色</span>
+              <select id="brainwaveToneShape">
+                <option value="sine" data-en="Sine (Pure)">Sine (Pure)</option>
+                <option value="warm" data-en="Warm (Soft)">Warm (Soft)</option>
+              </select>
+            </label>
+            <label class="compact"><span data-en="Pulse">パルス</span>
+              <select id="brainwavePulseShape">
+                <option value="soft" data-en="Soft">Soft</option>
+                <option value="sharp" data-en="Sharp">Sharp</option>
+              </select>
+            </label>
+          </div>
+          <div id="rampingPanel" class="ramping-panel">
+            <div class="row ramping-head">
+              <label><span data-en="Session Ramping">周波数ランピング</span>
+                <select id="rampingPreset">
+                  <option value="deepMeditation" data-en="Deep Meditation (20 min)">深い瞑想 (20分)</option>
+                  <option value="quickRelax" data-en="Quick Relax (10 min)">クイックリラックス (10分)</option>
+                  <option value="focus40" data-en="Focus 40Hz (25 min)">集中 40Hz (25分)</option>
+                </select>
+              </label>
+              <button id="rampingCreate" type="button" data-en="+ Custom">+ カスタム作成</button>
+              <button id="rampingDelete" type="button" hidden data-en="Delete">削除</button>
+              <label class="compact"><input id="rampingBell" type="checkbox" checked> <span data-en="Bell at End">終了時にベル</span></label>
+            </div>
+            <svg id="rampingGraph" class="ramping-graph" viewBox="0 0 320 72" preserveAspectRatio="none" role="slider" tabindex="0" aria-label="ランピングタイムライン" data-en-aria="Ramping timeline"></svg>
+            <div class="row ramping-controls">
+              <button id="rampingStart" class="teal-button" type="button" data-en="Start">開始</button>
+              <button id="rampingPause" type="button" hidden data-en="Pause">一時停止</button>
+              <button id="rampingReset" type="button" data-en="Reset">リセット</button>
+              <output id="rampingStatus" class="ramping-status"></output>
+            </div>
+          </div>
+        </section>
+        <section id="relaxVisualizerCard" class="relax-visualizer-card">
+          <div class="row relax-viz-head">
+            <strong data-en="Audio Visualizer">オーディオビジュアライザー</strong>
+            <button id="relaxToggleVisualizer" type="button" aria-pressed="true" data-en="Show">表示</button>
+            <select id="relaxVizStyle" class="viz-style-select" aria-label="ビジュアライザー種類" data-en-aria="Visualizer style"></select>
+          </div>
+          <canvas id="relaxVisualizer" class="visualizer relax-visualizer" width="640" height="120" aria-hidden="true"></canvas>
+        </section>
         <div id="sleepHome"><div id="sleepControls" class="timer-strip">
           <label><span data-en="Sleep timer (min)">スリープタイマー (分)</span> <input id="sleepMinutes" type="number" min=".1" max="720" step=".1" value="30"></label>
           <span class="timer-presets"><button type="button" data-sleep-preset="15">15分</button><button type="button" data-sleep-preset="30">30分</button><button type="button" data-sleep-preset="60">60分</button><button type="button" data-sleep-preset="90">90分</button></span>
@@ -179,12 +264,20 @@
         <strong id="breath" data-en="Ready">準備完了</strong>
         <output id="sessionStatus">10:00</output>
       </div>
+      <div id="meditationVisualizerBox" class="meditation-visualizer-box">
+        <div class="row meditation-viz-head">
+          <button id="meditationToggleVisualizer" type="button" aria-pressed="true" data-en="Visualizer">ビジュアライザー</button>
+          <select id="meditationVizStyle" class="viz-style-select" aria-label="ビジュアライザー種類" data-en-aria="Visualizer style"></select>
+        </div>
+        <canvas id="meditationVisualizer" class="visualizer meditation-visualizer" width="560" height="110" aria-hidden="true"></canvas>
+      </div>
       <div class="meditation-actions">
         <button id="sessionPause" type="button" hidden data-en="Pause">一時停止</button>
         <button id="sessionStart" class="teal-button" data-en="Start session">セッション開始</button>
         <button id="sessionEnd" type="button" hidden data-en="End session">終了</button>
         <button id="sessionExtend" class="meditation-standard" type="button" data-en="Add one minute">+1分</button>
         <label class="meditation-standard"><input id="breathingCueSound" type="checkbox"> <span data-en="Sound cue for breathing">呼吸の切り替え音</span></label>
+        <label class="meditation-standard"><input id="meditationRampingSync" type="checkbox"> <span data-en="Sync ramping">ランピング連動</span></label>
         <label class="meditation-advanced"><input id="breathingVoice" type="checkbox"> <span data-en="Voice cue for breathing">呼吸の音声ガイド</span></label>
       </div>
       <output id="meditationStats" class="meditation-stats meditation-standard"></output>
@@ -454,5 +547,20 @@
 <div id="contextMenu" class="select-popover context-menu" popover="auto" role="menu" aria-label="メニュー" data-en-aria="Menu"></div>
 <div id="appTooltip" class="app-tooltip" role="tooltip" hidden></div>
 <button id="dimOverlay" hidden data-en="Restore screen">画面を戻す</button>
+<div id="panicOverlay" hidden tabindex="-1" aria-hidden="true"></div>
+<div id="visualizerFullscreen" class="visualizer-fullscreen" hidden tabindex="-1" role="button" aria-label="オーディオビジュアライザーを元に戻す" data-en-aria="Restore audio visualizer">
+  <canvas id="fullscreenVisualizer" class="visualizer-fullscreen-canvas"></canvas>
+  <div id="vizFsHud" class="viz-fs-hud" role="toolbar" aria-label="ビジュアライザー操作" data-en-aria="Visualizer controls">
+    <span id="vizFsTitle" class="viz-fs-title"></span>
+    <select id="vizFsStyle" class="viz-style-select" aria-label="ビジュアライザー種類" data-en-aria="Visualizer style"></select>
+    <div class="viz-fs-transport">
+      <button id="vizFsPrev" type="button" aria-label="前の曲" data-en-aria="Previous">⏮</button>
+      <button id="vizFsPlay" type="button" aria-label="再生・一時停止" data-en-aria="Play / Pause">▶</button>
+      <button id="vizFsNext" type="button" aria-label="次の曲" data-en-aria="Next">⏭</button>
+    </div>
+    <label class="viz-fs-vol"><span aria-hidden="true">◖))</span><input id="vizFsVolume" type="range" min="0" max="1" step=".01" value=".75" aria-label="音量" data-en-aria="Volume"></label>
+    <button id="vizFsClose" type="button" data-en="Exit">戻る</button>
+  </div>
+</div>
 </body>
 </html>

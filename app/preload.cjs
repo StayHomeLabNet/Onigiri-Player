@@ -1,5 +1,5 @@
 const {contextBridge,ipcRenderer,webUtils} = require('electron');
-const api = {};
+const api = {platform:process.platform};
 api.lanInfo = () => ipcRenderer.invoke('lanInfo');
 api.lanRotateCode = () => ipcRenderer.invoke('lanRotateCode');
 api.lanDevice = (id,patch) => ipcRenderer.invoke('lanDevice',id,patch);
@@ -19,7 +19,7 @@ api.onTtsCacheProgress = callback => {
   return () => ipcRenderer.removeListener('ttsCacheProgress',listener);
 };
 api.clearPersonalCredentials = scope => ipcRenderer.invoke('clearPersonalCredentials',scope);
-for (const name of ['initial','persist','files','removeFile','clearLibrary','open','openFolder','copyNotes','browser','share','interfaces','lan','devices','permission','state','fullscreen','mini','awake','youtube','youtubePlaylist','inspect','extract','transcribe','cancelTranscript','sidecarSubtitles','updateCheck','updateInfo','updateInstall','updateSave','updateOpenRelease','openManual','integrationStatus','youtubeKey','youtubeSetup','mediaToolDetect','mediaToolStatus','mediaToolSetup','mediaToolPick','ttsDiagnose','ttsPythonDetect','ttsPythonSetup','ttsDetect','ttsTest','ttsSpeak','ttsCacheList','ttsCacheRead','ttsCacheDelete','ttsCacheClear','ttsCachePrepare','ttsCacheProgress','ttsCacheRegenerate','ttsKey','ttsSetup','ttsPick','googleClient','googleConnect','googleDisconnect','youtubeSearch','youtubeExport','aiDiscover','aiModels','aiGenerate','aiCancel','aiKey','aiDocs']) {
+for (const name of ['initial','persist','files','removeFile','clearLibrary','open','openFolder','copyNotes','browser','share','interfaces','lan','devices','permission','state','fullscreen','mini','awake','youtube','youtubePlaylist','inspect','extract','transcribe','cancelTranscript','sidecarSubtitles','updateCheck','updateInfo','updateInstall','updateSave','updateOpenRelease','openManual','integrationStatus','youtubeKey','youtubeSetup','mediaToolDetect','mediaToolStatus','mediaToolSetup','mediaToolPick','ttsDiagnose','ttsPythonDetect','ttsPythonSetup','ttsDetect','ttsTest','ttsSpeak','ttsCacheList','ttsCacheRead','ttsCacheDelete','ttsCacheClear','ttsCachePrepare','ttsCacheProgress','ttsCacheRegenerate','ttsKey','ttsSetup','ttsPick','googleClient','googleConnect','googleDisconnect','youtubeSearch','youtubeExport','aiDiscover','aiModels','aiGenerate','aiCancel','aiKey','aiDocs','systemInfo']) {
   api[name] = (...args) => ipcRenderer.invoke(name,...args);
 }
 let droppedPaths = [];

@@ -1,9 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, shell, Menu, powerSaveBlocker, safeStorage, clipboard } = require('electron');
-if (process.platform === 'darwin') {
-  app.commandLine.appendSwitch('disable-features','SkiaGraphite');
-  app.commandLine.appendSwitch('use-gl','angle');
-  app.commandLine.appendSwitch('use-angle','gl');
-}
+const { app, BrowserWindow, dialog, ipcMain, shell, Menu, powerSaveBlocker, safeStorage, clipboard, screen } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const {pathToFileURL} = require('node:url');
@@ -528,6 +523,32 @@ app.whenReady().then(async () => {
   });
   handle('youtube', id => {
     if (/^[\w-]{11}$/.test(id)) return shell.openExternal('https://www.youtube.com/watch?v=' + id);
+  });
+  handle('systemInfo', async () => {
+    const cpus = os.cpus() || [];
+    const totalMem = os.totalmem();
+    const freeMem = os.freemem();
+    const sysMem = typeof process.getSystemMemoryInfo === 'function' ? process.getSystemMemoryInfo() : null;
+    const gpuInfo = await app.getGPUInfo('basic').catch(() => null);
+    const gpuFeatures = typeof app.getGPUFeatureStatus === 'function' ? app.getGPUFeatureStatus() : null;
+    const disk = typeof fs.statfs === 'function' ? await fs.statfs(dir).catch(() => null) : null;
+    const primary = screen.getPrimaryDisplay();
+    const displays = screen.getAllDisplays();
+    const metrics = typeof app.getAppMetrics === 'function' ? app.getAppMetrics() : [];
+    const appRssBytes = metrics.reduce((sum, m) => sum + ((m.memory?.workingSetSize || 0) * 1024), 0) || process.memoryUsage().rss;
+    const cpuUsage = typeof process.getCPUUsage === 'function' ? process.getCPUUsage() : null;
+    const diskTotal = disk ? disk.bsize * disk.blocks : 0;
+    const diskAvail = disk ? disk.bsize * disk.bavail : 0;
+    const diskUsed = disk ? Math.max(0, diskTotal - disk.bsize * disk.bfree) : 0;
+    return {
+      os: { platform: process.platform, type: os.type(), release: os.release(), arch: process.arch, uptimeSec: os.uptime() },
+      versions: { app: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node },
+      cpu: { model: cpus[0]?.model || '', cores: cpus.length, speedMhz: cpus[0]?.speed || 0, loadAvg: os.loadavg(), appPercent: cpuUsage?.percentCPUUsage ?? null },
+      memory: { totalBytes: totalMem, freeBytes: freeMem, usedBytes: Math.max(0, totalMem - freeMem), swapTotalBytes: (sysMem?.swapTotal || 0) * 1024, swapFreeBytes: (sysMem?.swapFree || 0) * 1024, appBytes: appRssBytes },
+      gpu: { devices: gpuInfo?.gpuDevice || [], features: gpuFeatures },
+      storage: disk ? { path: path.parse(dir).root || dir, totalBytes: diskTotal, usedBytes: diskUsed, availBytes: diskAvail } : null,
+      display: { width: primary?.size?.width || 0, height: primary?.size?.height || 0, scaleFactor: primary?.scaleFactor || 1, count: displays.length }
+    };
   });
   setMenu();
   let smokeInfo;

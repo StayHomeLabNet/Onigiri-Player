@@ -1597,6 +1597,189 @@ async function openSettings(section = '') {
     ...modeVisibilityFields
   );
   generalPane.firstElementChild.append(modeVisibilityCard);
+  let panicKeyValue = state.panicKey && typeof state.panicKey === 'object' && state.panicKey.code ? {...state.panicKey} : '';
+  const panicKeyInput = textInput('text','');
+  panicKeyInput.readOnly = true;
+  panicKeyInput.placeholder = tr('キーを押して割り当て','Press a key to assign');
+  const renderPanicKey = () => {
+    panicKeyInput.value = panicKeyValue ? panicKeyValue.label : tr('未割り当て','Not assigned');
+  };
+  renderPanicKey();
+  panicKeyInput.addEventListener('focus',() => { panicKeyInput.value = tr('キーを押してください…','Press any key…'); });
+  panicKeyInput.addEventListener('blur',renderPanicKey);
+  panicKeyInput.addEventListener('keydown',event => {
+    event.preventDefault();
+    event.stopPropagation();
+    const captured = captureShortcutBinding(event);
+    if (!captured) return;
+    panicKeyValue = captured;
+    renderPanicKey();
+    panicKeyInput.blur();
+  });
+  const clearPanicKeyBtn = button(tr('解除','Clear'),() => { panicKeyValue = ''; renderPanicKey(); });
+  const panicKeyRow = element('div',null,'row');
+  panicKeyRow.append(panicKeyInput,clearPanicKeyBtn);
+  const panicDisplaySelect = element('select');
+  panicDisplaySelect.replaceChildren(
+    option(tr('黒画面（初期設定）','Black screen (default)'),'black'),
+    option(tr('白画面','White screen'),'white'),
+    option(tr('時計表示','Clock'),'clock'),
+    option(tr('システム情報（ダッシュボード）','System monitor'),'system'),
+    option(tr('テキスト・メモ','Custom text'),'text'),
+    option(tr('画像','Custom image'),'image')
+  );
+  panicDisplaySelect.value = ['black','white','clock','system','text','image'].includes(state.panicDisplay) ? state.panicDisplay : 'black';
+  const panicTextInput = document.createElement('textarea');
+  panicTextInput.rows = 3;
+  panicTextInput.placeholder = tr('退避中に表示するテキストを入力','Enter text to show during panic hide');
+  panicTextInput.value = state.panicText || '';
+  const panicTextField = labelled(tr('表示テキスト','Display text'),panicTextInput);
+  let panicImageValue = state.panicImage || '';
+  const panicImageInput = document.createElement('input');
+  panicImageInput.type = 'file';
+  panicImageInput.accept = 'image/*';
+  const panicImageStatus = element('span','','setup-intro');
+  const clearPanicImageBtn = button(tr('画像を削除','Remove image'),() => {
+    panicImageValue = '';
+    panicImageInput.value = '';
+    renderPanicDisplay();
+  });
+  panicImageInput.onchange = () => {
+    const file = panicImageInput.files?.[0];
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      status(tr('画像ファイルは10MB以下を選択してください。','Please choose an image file up to 10 MB.'));
+      panicImageInput.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        panicImageValue = reader.result;
+        renderPanicDisplay();
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+  const panicImageRow = element('div',null,'row');
+  panicImageRow.append(panicImageInput,clearPanicImageBtn);
+  const panicImageField = labelled(tr('表示画像','Display image'),panicImageRow);
+  panicImageField.append(panicImageStatus);
+  const renderPanicDisplay = () => {
+    const mode = panicDisplaySelect.value;
+    panicTextField.hidden = mode !== 'text';
+    panicImageField.hidden = mode !== 'image';
+    panicImageStatus.textContent = panicImageValue ? tr('画像設定済み','Image set') : tr('未設定（黒画面になります）','Not set (falls back to black)');
+    clearPanicImageBtn.hidden = !panicImageValue;
+  };
+  panicDisplaySelect.onchange = renderPanicDisplay;
+  renderPanicDisplay();
+  const panicKeyCard = element('section',null,'settings-card');
+  panicKeyCard.append(
+    element('h3',tr('強制退避','Panic hide')),
+    element('p',tr('指定したキーを押すと再生を停止して退避画面に切り替えます。もう一度同じキーを押すと元に戻り再生を開始します。初期状態では未割り当てです。','Press the assigned key to pause playback and switch to the hide screen. Press it again to restore the screen and resume playback. Unassigned by default.'),'setup-intro'),
+    labelled(tr('退避キー','Panic key'),panicKeyRow),
+    labelled(tr('退避時の表示内容','Display content'),panicDisplaySelect),
+    panicTextField,
+    panicImageField
+  );
+  generalPane.firstElementChild.append(panicKeyCard);
+  const systemPane = element('div',null,'settings-pane');
+  const systemBody = element('div',null,'system-info-body');
+  const refreshSystemBtn = button(tr('更新','Refresh'),() => loadSystemInfo());
+  const copySystemBtn = button(tr('情報をコピー','Copy info'),() => { if (lastSystemText) api.copyNotes(lastSystemText); });
+  const systemActions = element('div',null,'row');
+  systemActions.append(refreshSystemBtn,copySystemBtn);
+  const systemCard = element('section',null,'settings-card');
+  systemCard.append(element('h3',tr('システム情報・マシンスペック','System information & machine specs')),systemActions,systemBody);
+  systemPane.append(systemCard);
+  let lastSystemText = '';
+  const fmtBytes = bytes => {
+    const n = Number(bytes) || 0;
+    if (n <= 0) return '0 B';
+    const units = ['B','KB','MB','GB','TB'];
+    const exp = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
+    return `${(n / 1024 ** exp).toFixed(exp >= 3 ? 1 : 0)} ${units[exp]}`;
+  };
+  const fmtUptime = sec => {
+    const s = Math.max(0, Math.floor(sec || 0));
+    const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+    return d ? tr(`${d}日 ${h}時間 ${m}分`,`${d}d ${h}h ${m}m`) : tr(`${h}時間 ${m}分`,`${h}h ${m}m`);
+  };
+  const makeMeter = (used, total) => {
+    const pct = total > 0 ? Math.min(100, Math.max(0, (used / total) * 100)) : 0;
+    const bar = element('div',null,'system-meter');
+    const fill = document.createElement('div');
+    fill.className = 'system-meter-fill';
+    fill.style.width = pct.toFixed(1) + '%';
+    bar.append(fill);
+    return { bar, pct };
+  };
+  const makeSpecBlock = (title, rows, meter = null) => {
+    const block = element('div',null,'system-spec-block');
+    block.append(element('h4',title));
+    if (meter) block.append(meter.bar);
+    const list = element('dl',null,'system-spec-list');
+    for (const [k,v] of rows) {
+      list.append(element('dt',k),element('dd',v));
+    }
+    block.append(list);
+    return block;
+  };
+  const loadSystemInfo = async () => {
+    refreshSystemBtn.disabled = true;
+    systemBody.replaceChildren(element('p',tr('システム情報を取得中…','Loading system information…'),'setup-intro'));
+    try {
+      const info = await api.systemInfo();
+      const gpuList = (info.gpu?.devices || []).map(d => {
+        const vendor = d.vendorString || (d.vendorId === 0x106b ? 'Apple' : d.vendorId === 0x10de ? 'NVIDIA' : d.vendorId === 0x1002 ? 'AMD' : d.vendorId === 0x8086 ? 'Intel' : d.vendorId ? `0x${d.vendorId.toString(16)}` : '');
+        const name = d.deviceString || (d.deviceId ? `Device 0x${d.deviceId.toString(16)}` : tr('標準GPU','Standard GPU'));
+        return `${vendor ? vendor + ' ' : ''}${name}${d.active ? ' (Active)' : ''}`;
+      });
+      const memMeter = makeMeter(info.memory.usedBytes, info.memory.totalBytes);
+      const diskMeter = info.storage ? makeMeter(info.storage.usedBytes, info.storage.totalBytes) : null;
+      const blocks = [
+        makeSpecBlock(tr('OS・ランタイム','OS & Runtime'),[
+          [tr('OS','OS'),`${info.os.type} ${info.os.release} (${info.os.platform} / ${info.os.arch})`],
+          [tr('稼働時間','Uptime'),fmtUptime(info.os.uptimeSec)],
+          ['Onigiri / Electron',`v${info.versions.app} / Electron ${info.versions.electron}`],
+          ['Chromium / Node.js',`${info.versions.chrome} / ${info.versions.node}`]
+        ]),
+        makeSpecBlock('CPU',[
+          [tr('プロセッサ','Processor'),info.cpu.model || tr('不明','Unknown')],
+          [tr('コア数','Logical cores'),`${info.cpu.cores}${info.cpu.speedMhz ? ` (${info.cpu.speedMhz} MHz)` : ''}`],
+          [tr('ロードアベレージ','Load avg'),info.cpu.loadAvg.map(n => n.toFixed(2)).join(' / ')],
+          [tr('アプリCPU使用率','App CPU usage'),info.cpu.appPercent !== null ? `${info.cpu.appPercent.toFixed(1)}%` : '-']
+        ]),
+        makeSpecBlock(tr('メモリー','Memory'),[
+          [tr('使用量 / 合計','Used / Total'),`${fmtBytes(info.memory.usedBytes)} / ${fmtBytes(info.memory.totalBytes)} (${memMeter.pct.toFixed(0)}%)`],
+          [tr('空き容量','Free'),fmtBytes(info.memory.freeBytes)],
+          [tr('アプリ使用量','App memory'),fmtBytes(info.memory.appBytes)],
+          ...(info.memory.swapTotalBytes > 0 ? [[tr('スワップ','Swap'),`${fmtBytes(info.memory.swapTotalBytes - info.memory.swapFreeBytes)} / ${fmtBytes(info.memory.swapTotalBytes)}`]] : [])
+        ],memMeter),
+        makeSpecBlock(tr('GPU・ディスプレイ','GPU & Display'),[
+          ['GPU',gpuList.length ? gpuList.join(' / ') : tr('情報なし','Unavailable')],
+          ['WebGL',info.gpu?.features?.webgl || '-'],
+          [tr('ディスプレイ','Display'),`${info.display.width}×${info.display.height} (@${info.display.scaleFactor}x · ${info.display.count}${tr('画面',' display(s)')})`]
+        ]),
+        ...(info.storage ? [makeSpecBlock(tr('ストレージ','Storage'),[
+          [tr('対象ボリューム','Volume'),info.storage.path],
+          [tr('使用量 / 合計','Used / Total'),`${fmtBytes(info.storage.usedBytes)} / ${fmtBytes(info.storage.totalBytes)} (${diskMeter.pct.toFixed(0)}%)`],
+          [tr('空き容量','Available'),fmtBytes(info.storage.availBytes)]
+        ],diskMeter)] : [])
+      ];
+      systemBody.replaceChildren(...blocks);
+      lastSystemText = blocks.map(b => {
+        const title = b.querySelector('h4')?.textContent || '';
+        const items = [...b.querySelectorAll('dt')].map((dt,i) => `${dt.textContent}: ${b.querySelectorAll('dd')[i]?.textContent || ''}`);
+        return `[${title}]\n${items.join('\n')}`;
+      }).join('\n\n');
+    } catch (error) {
+      systemBody.replaceChildren(element('p',error.message || tr('取得に失敗しました','Failed to load'),'setup-intro'));
+    } finally {
+      refreshSystemBtn.disabled = false;
+    }
+  };
   for (const details of [utilities,ai.box,tts.box,google,dataReset]) details.open = true;
   const tabs = [
     {id:'general',icon:'⚙',label:tr('全般・表示','General & display'),node:generalPane},
@@ -1605,6 +1788,7 @@ async function openSettings(section = '') {
     {id:'youtube',icon:'▶',label:'YouTube',node:google},
     {id:'tts',icon:'◉',label:tr('音声ガイド','Voice guidance'),node:tts.box},
     {id:'data',icon:'⛁',label:tr('データ・管理','Data & backup'),node:dataReset},
+    {id:'system',icon:'ⓘ',label:tr('システム情報','System info'),node:systemPane,onOpen:loadSystemInfo},
     {id:'updates',icon:'↻',label:tr('バージョン更新','App updates'),node:update}
   ];
   const shell = element('div',null,'settings-shell');
@@ -1617,6 +1801,7 @@ async function openSettings(section = '') {
       const active = tab.id === target;
       navButtons.get(tab.id)?.setAttribute('aria-selected',String(active));
       tab.node.hidden = !active;
+      if (active) tab.onOpen?.();
     }
   };
   for (const tab of tabs) {
@@ -1648,6 +1833,10 @@ async function openSettings(section = '') {
     state.language = languagePicker.value;
     state.theme = theme.value;
     state.modeVisibility = Object.fromEntries(Object.entries(modeVisibility).map(([id,visible]) => [id,Boolean(visible)]));
+    state.panicKey = panicKeyValue;
+    state.panicDisplay = panicDisplaySelect.value;
+    state.panicText = panicTextInput.value;
+    state.panicImage = panicImageValue;
     state.integrations = {...config,ai:ai.value(),tts:tts.value(),...Object.fromEntries(Object.entries(paths).map(([key,input]) => [key,input.value.trim().slice(0,4096)])),convert:convert.checked,losslessConvert:losslessConvert.checked};
     state.integrations.region = state.integrations.region.toUpperCase();
     await save(true);
