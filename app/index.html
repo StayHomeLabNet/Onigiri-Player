@@ -36,24 +36,39 @@
         <button id="sharing" data-en="LAN sharing">LAN共有</button>
       </div>
     </div>
-    <nav id="complexity" class="segmented complexity-tabs" aria-label="操作レベル" data-en-aria="Control level">
-      <button data-mode="simple" data-en="Simple">シンプル</button>
-      <button data-mode="standard" data-en="Standard">標準</button>
-      <button data-mode="advanced" data-en="Advanced">拡張</button>
-    </nav>
-    <div class="appearance-controls">
-      <button id="themeToggle" class="chrome-button header-pill" type="button" title="テーマを切り替える" aria-label="テーマを切り替える">
-        <svg class="header-symbol" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <g data-theme-icon="light" hidden><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
-          <g data-theme-icon="dark"><path d="M20.9 13.3A9 9 0 0 1 10.7 3.1a9 9 0 1 0 10.2 10.2Z"/></g>
-          <g data-theme-icon="sepia" hidden><path d="M12 6v15m0-15C9 3.7 5.6 3.2 2 4.7v14c3.6-1.5 7-1 10 1.3 3-2.3 6.4-2.8 10-1.3v-14C18.4 3.2 15 3.7 12 6Z"/></g>
-          <g data-theme-icon="midnight" hidden><path d="M20.9 13.3A9 9 0 0 1 10.7 3.1a9 9 0 1 0 10.2 10.2ZM18 2v6m-3-3h6"/></g>
-        </svg>
-        <span id="themeName">ダーク</span>
+    <button id="commandPaletteBtn" class="chrome-button command-palette-btn" type="button" title="コマンドパレット (Cmd/Ctrl+K)" data-en-title="Command palette (Cmd/Ctrl+K)" aria-label="コマンドパレット" data-en-aria="Command palette"><span aria-hidden="true">⌕</span><span class="command-palette-label" data-en="Quick search">検索</span><kbd class="command-kbd">⌘K</kbd></button>
+    <div class="display-menu">
+      <button id="displayMenu" class="chrome-button header-pill" type="button" popovertarget="displayPopover" aria-label="表示と外観" data-en-aria="Display and appearance" title="表示と外観" data-en-title="Display and appearance">
+        <span aria-hidden="true">◐</span><span data-en="Display">表示</span>
       </button>
-      <div class="header-language">
-        <svg class="header-symbol" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 6 6M4 14l6-6 2-4M2 4h12M7 2v2m5 18 5-10 5 10m-8.5-3h7"/></svg>
-        <select id="quickLanguage" class="header-pill" aria-label="言語" data-en-aria="Language" title="言語" data-en-title="Language"></select>
+      <div id="displayPopover" class="chrome-popover display-popover" popover>
+        <div class="display-popover-section">
+          <span class="display-popover-label" data-en="Control level">操作レベル</span>
+          <nav id="complexity" class="segmented complexity-tabs" aria-label="操作レベル" data-en-aria="Control level">
+            <button data-mode="simple" data-en="Simple">シンプル</button>
+            <button data-mode="standard" data-en="Standard">標準</button>
+            <button data-mode="advanced" data-en="Advanced">拡張</button>
+          </nav>
+        </div>
+        <div class="display-popover-section">
+          <span class="display-popover-label" data-en="Theme">テーマ</span>
+          <button id="themeToggle" class="chrome-button header-pill" type="button" title="テーマを切り替える" aria-label="テーマを切り替える">
+            <svg class="header-symbol" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <g data-theme-icon="light" hidden><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+              <g data-theme-icon="dark"><path d="M20.9 13.3A9 9 0 0 1 10.7 3.1a9 9 0 1 0 10.2 10.2Z"/></g>
+              <g data-theme-icon="sepia" hidden><path d="M12 6v15m0-15C9 3.7 5.6 3.2 2 4.7v14c3.6-1.5 7-1 10 1.3 3-2.3 6.4-2.8 10-1.3v-14C18.4 3.2 15 3.7 12 6Z"/></g>
+              <g data-theme-icon="midnight" hidden><path d="M20.9 13.3A9 9 0 0 1 10.7 3.1a9 9 0 1 0 10.2 10.2ZM18 2v6m-3-3h6"/></g>
+            </svg>
+            <span id="themeName">ダーク</span>
+          </button>
+        </div>
+        <div class="display-popover-section">
+          <span class="display-popover-label" data-en="Language">言語</span>
+          <div class="header-language">
+            <svg class="header-symbol" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 6 6M4 14l6-6 2-4M2 4h12M7 2v2m5 18 5-10 5 10m-8.5-3h7"/></svg>
+            <select id="quickLanguage" class="header-pill" aria-label="言語" data-en-aria="Language" title="言語" data-en-title="Language"></select>
+          </div>
+        </div>
       </div>
     </div>
     <button id="shortcutHelp" class="chrome-button icon-button" type="button" title="ショートカット (?)" data-en-title="Shortcuts (?)" aria-label="ショートカット" data-en-aria="Shortcuts">?</button>
@@ -93,6 +108,9 @@
           <div class="row"><button id="videoRotate" type="button" data-en="Rotate 90°">90°回転</button><button id="videoReset" type="button" data-en="Reset">リセット</button></div>
           <label><span data-en="Brightness">明るさ</span> <input id="videoBrightness" type="range" min=".5" max="1.8" step=".05" value="1"></label>
           <label><span data-en="Contrast">コントラスト</span> <input id="videoContrast" type="range" min=".5" max="1.8" step=".05" value="1"></label>
+          <label><span data-en="Saturation">彩度</span> <input id="videoSaturation" type="range" min="0" max="2" step=".05" value="1"></label>
+          <label><span data-en="Zoom">拡大</span> <input id="videoZoom" type="range" min="1" max="2" step=".05" value="1"></label>
+          <label><span data-en="Aspect ratio">アスペクト比</span> <select id="videoAspect"><option value="auto" data-en="Auto">自動</option><option value="16/9">16:9</option><option value="4/3">4:3</option><option value="21/9">21:9</option><option value="cover" data-en="Fill">画面に合わせる</option></select></label>
         </div>
         <button id="stageShot" class="icon-button" type="button" aria-label="スクリーンショット" data-en-aria="Screenshot" title="スクリーンショット (S)" data-en-title="Screenshot (S)" hidden><span aria-hidden="true">📷</span></button>
         <button id="stagePip" class="icon-button" type="button" aria-label="ピクチャー・イン・ピクチャー" data-en-aria="Picture-in-Picture" title="ピクチャー・イン・ピクチャー (P)" data-en-title="Picture-in-Picture (P)" hidden><span aria-hidden="true">⧉</span></button>
@@ -102,9 +120,16 @@
 
     <section id="music" class="music-view" hidden>
       <div class="music-library desktop-card">
-        <h2 data-en="Library">ライブラリ</h2>
-        <p data-en="Browse your media and playlists in the media panel.">曲とプレイリストは右側のメディア一覧から選べます。</p>
-        <button id="browseLibrary" type="button" data-en="Browse library">ライブラリを開く</button>
+        <div class="music-library-head">
+          <h2 data-en="Quick browse">クイック選曲</h2>
+          <button id="browseLibrary" class="chrome-button" type="button" data-en="Browse library">ライブラリを開く</button>
+        </div>
+        <div id="musicBrowseTabs" class="segmented music-browse-tabs" role="tablist" aria-label="音楽クイック切替" data-en-aria="Music quick browse">
+          <button type="button" data-music-tab="queue" aria-current="true" data-en="Up next">再生キュー</button>
+          <button type="button" data-music-tab="albums" data-en="Albums">アルバム</button>
+          <button type="button" data-music-tab="playlists" data-en="Playlists">プレイリスト</button>
+        </div>
+        <ul id="musicQuickList" class="music-quick-list"></ul>
       </div>
       <div class="music-current desktop-card">
         <div class="music-tools">
@@ -364,6 +389,7 @@
       <span id="status" role="status"></span><button id="retry" hidden data-en="Retry">再試行</button><button id="external" hidden data-en="Open on YouTube">YouTubeで開く</button>
     </div>
   </main>
+  <div id="drawerResizer" class="drawer-resizer" role="separator" aria-orientation="vertical" aria-label="右パネルの幅を調整" data-en-aria="Resize side panel" title="ドラッグで幅を調整（ダブルクリックでリセット）" data-en-title="Drag to resize (double-click to reset)" tabindex="0"></div>
   <aside id="sidebar" class="desktop-drawer" aria-label="ライブラリとツール" data-en-aria="Library and tools">
     <div class="segmented drawer-tabs" id="tabs">
       <button data-tab="queue" data-en="Media">メディア</button>
@@ -384,9 +410,23 @@
         </nav>
         <p id="mediaViewHelp" class="media-view-help"></p>
         <section id="libraryPage" hidden>
-          <select id="group" aria-label="ライブラリを分類" data-en-aria="Group library"><option value="name" data-en="Tracks">曲</option><option value="artist" data-en="Artists">アーティスト</option><option value="album" data-en="Albums">アルバム</option></select>
-          <button id="libraryAddFiles" type="button" data-en="Open files">ファイルを追加</button>
+          <div class="library-toolbar">
+            <select id="group" aria-label="ライブラリを分類" data-en-aria="Group library"><option value="name" data-en="Tracks">曲</option><option value="artist" data-en="Artists">アーティスト</option><option value="album" data-en="Albums">アルバム</option></select>
+            <select id="librarySort" aria-label="並び順" data-en-aria="Sort order"><option value="name" data-en="Name">名前順</option><option value="added" data-en="Recently added">追加日順</option><option value="plays" data-en="Most played">再生回数順</option><option value="duration" data-en="Duration">長さ順</option><option value="favorite" data-en="Favorites first">お気に入り優先</option></select>
+            <select id="libraryFilterType" aria-label="種類で絞り込み" data-en-aria="Filter by type"><option value="all" data-en="All">すべて</option><option value="video" data-en="Video">動画</option><option value="audio" data-en="Audio">音楽</option><option value="favorites" data-en="Favorites">お気に入り</option><option value="unlisted" data-en="Not in playlist">プレイリスト未所属</option><option value="missing" data-en="Missing files">リンク切れ</option></select>
+            <button id="libraryAddFiles" type="button" data-en="Open files">ファイルを追加</button>
+          </div>
           <input id="libraryFilter" type="search" class="list-filter" placeholder="ライブラリを絞り込み…" data-en-placeholder="Filter library…" aria-label="ライブラリを絞り込み" data-en-aria="Filter library">
+          <div id="libraryBulkBar" class="library-bulk-bar" hidden>
+            <span id="libraryBulkCount"></span>
+            <div class="row">
+              <button id="bulkSelectAll" type="button" data-en="Select all">すべて選択</button>
+              <button id="bulkAddQueue" type="button" data-en="Add to queue">キューへ追加</button>
+              <button id="bulkAddPlaylist" type="button" data-en="Add to playlist">プレイリストへ追加</button>
+              <button id="bulkRemove" type="button" data-en="Remove">削除</button>
+              <button id="bulkClear" type="button" data-en="Clear">解除</button>
+            </div>
+          </div>
           <ul id="library" class="items"></ul>
         </section>
         <div id="queuePage">
@@ -398,7 +438,7 @@
           <input id="queueFilter" type="search" class="list-filter" placeholder="キューを絞り込み…" data-en-placeholder="Filter queue…" aria-label="キューを絞り込み" data-en-aria="Filter queue">
           <ul id="queueItems" class="items"></ul>
         </div>
-        <div id="lists" hidden><div class="row"><button id="listSave" data-en="Save queue as playlist">キューを保存</button><button id="importM3u" type="button" data-en="Import M3U8">M3U8読込</button><input id="m3uFile" type="file" accept=".m3u,.m3u8" hidden></div><div id="smartLists" class="smart-lists"></div><ul id="listItems" class="items"></ul></div>
+        <div id="lists" hidden><div class="row"><button id="listSave" data-en="Save queue as playlist">キューを保存</button><button id="importM3u" type="button" data-en="Import M3U8">M3U8読込</button><input id="m3uFile" type="file" accept=".m3u,.m3u8" hidden></div><div id="smartLists" class="smart-lists"></div><ul id="listItems" class="items"></ul><section id="playlistEditor" class="playlist-editor" hidden></section></div>
         <div id="history" hidden><button id="clearHistory" data-en="Clear history">履歴を消去</button><ul id="historyItems" class="items"></ul></div>
       </section>
       <section id="ai" class="drawer-page" hidden>
@@ -483,6 +523,10 @@
               <button type="button" data-profile="headphones" data-en="Headphones">ヘッドホン</button>
               <button type="button" data-profile="night" data-en="Night">夜間・小音量</button>
             </div>
+            <div class="row audio-device-controls">
+              <label class="audio-device-field"><span data-en="Output device">出力デバイス</span> <select id="audioOutputDevice"><option value="" data-en="System default">システム既定</option></select></label>
+              <label class="compact"><input id="autoDeviceProfile" type="checkbox"> <span data-en="Auto-switch profile per device">デバイス別にプロファイル自動切替</span></label>
+            </div>
           </div>
           <div id="desktopSound" class="sound-rack"></div>
           <details class="drawer-card audio-extra">
@@ -494,7 +538,12 @@
               <label><span data-en="Subtitle offset (s)">字幕補正 (秒)</span> <input id="subtitleOffset" type="number" step=".1" value="0"></label>
               <label><span data-en="Audio delay (s)">音声の遅延 (秒)</span> <input id="audioOffset" type="number" min="0" max="2" step=".05" value="0"></label>
               <label><input id="fade" type="checkbox" checked> <span data-en="Switch fade">切り替えフェード</span> <input id="fadeMs" type="number" min="0" max="1500" value="120"> ms</label>
+              <label><span data-en="Crossfade (s)">クロスフェード (秒)</span> <input id="crossfadeSeconds" type="number" min="0" max="12" step=".5" value="0"></label>
               <div class="row"><button id="pointA" aria-label="A">A</button><button id="pointB" aria-label="B">B</button><button id="clearAB" data-en="Clear A–B">A–B解除</button></div>
+              <div class="row clip-export-row">
+                <select id="clipFormat" aria-label="書き出し形式" data-en-aria="Export format"><option value="mp3">MP3</option><option value="wav">WAV</option><option value="flac">FLAC</option><option value="mp4">MP4</option></select>
+                <button id="exportABClip" type="button" data-en="Export A–B clip">A–B区間を切り出し</button>
+              </div>
             </div>
           </details>
         </div>
@@ -533,9 +582,14 @@
       <label><span data-en="Subtitles">字幕</span> <select id="subtitleTrack"></select></label>
       <label><span data-en="Secondary subtitles">サブ字幕</span> <select id="secondarySubtitleTrack"></select></label>
       <label><span data-en="Subtitle size">字幕サイズ</span> <select id="subtitleSize"><option value="small" data-en="Small">小</option><option value="medium" data-en="Medium" selected>標準</option><option value="large" data-en="Large">大</option></select></label>
+      <label class="shadowing-toggle"><span data-en="Shadowing (pause each line)">シャドーイング（1文ごとに停止）</span> <input id="shadowingMode" type="checkbox"></label>
       <label><span data-en="Audio">音声</span> <select id="audioTrack"></select></label>
       <label><span data-en="Chapters">チャプター</span> <select id="chapters"></select></label>
       <button id="convertDesktop" hidden data-en="Play converted version">変換して再生</button>
+    </div>
+    <div id="miniControls" class="mini-controls">
+      <button id="miniPin" class="icon-button" type="button" aria-pressed="true" aria-label="常に最前面" data-en-aria="Always on top" title="常に最前面" data-en-title="Always on top">📌</button>
+      <input id="miniOpacity" class="mini-opacity" type="range" min=".4" max="1" step=".05" value="1" aria-label="ミニプレイヤー透明度" data-en-aria="Mini player opacity" title="透明度" data-en-title="Opacity">
     </div>
     <label class="main-volume"><span aria-hidden="true">◖))</span><input id="volume" class="progress-slider" aria-label="音量" data-en-aria="Volume" type="range" min="0" max="1" step=".01" value=".75"></label>
     <button id="fullscreen" class="icon-button" aria-label="全画面" data-en-aria="Fullscreen" title="全画面" data-en-title="Fullscreen">⛶</button>
@@ -543,6 +597,18 @@
   </div>
 </footer>
 <dialog id="modal"><form id="dialogForm" method="dialog"><h2 id="dialogTitle"></h2><div id="dialogFields"></div><div class="row"><button value="cancel" formnovalidate data-en="Cancel">閉じる</button><button value="ok" class="primary" data-en="OK">決定</button></div></form></dialog>
+<dialog id="commandPalette" class="command-palette" aria-label="コマンドパレット" data-en-aria="Command palette">
+  <div class="command-palette-shell">
+    <div class="command-palette-search">
+      <span aria-hidden="true">⌕</span>
+      <input id="commandPaletteInput" type="search" autocomplete="off" spellcheck="false" placeholder="曲名・プレイリスト・モード・機能を検索…" data-en-placeholder="Search tracks, playlists, modes, and actions…" aria-label="コマンド検索" data-en-aria="Search commands">
+      <kbd class="command-kbd">Esc</kbd>
+    </div>
+    <ul id="commandPaletteList" class="command-palette-list" role="listbox"></ul>
+  </div>
+</dialog>
+<audio id="crossfadeDeck" crossorigin="anonymous" hidden></audio>
+<video id="seekThumbVideo" muted playsinline preload="metadata" crossorigin="anonymous" hidden></video>
 <div id="selectPopover" class="select-popover" popover="manual" role="listbox" aria-label="選択肢" data-en-aria="Options"></div>
 <div id="contextMenu" class="select-popover context-menu" popover="auto" role="menu" aria-label="メニュー" data-en-aria="Menu"></div>
 <div id="appTooltip" class="app-tooltip" role="tooltip" hidden></div>

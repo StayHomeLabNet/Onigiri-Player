@@ -1687,6 +1687,76 @@ async function openSettings(section = '') {
     panicImageField
   );
   generalPane.firstElementChild.append(panicKeyCard);
+  const trayOnCloseInput = document.createElement('input');
+  trayOnCloseInput.type = 'checkbox';
+  trayOnCloseInput.checked = Boolean(state.trayOnClose);
+  const miniAlwaysOnTopInput = document.createElement('input');
+  miniAlwaysOnTopInput.type = 'checkbox';
+  miniAlwaysOnTopInput.checked = state.miniAlwaysOnTop !== false;
+  const desktopCard = element('section',null,'settings-card');
+  desktopCard.append(
+    element('h3',tr('トレイ常駐・ミニプレイヤー','Tray & mini player')),
+    element('p',tr('ウインドウを閉じたあともメニューバー／システムトレイに常駐して、音楽や環境音・脳波トーンの再生を継続できます。','Keep playing music, ambience, or brainwave tones in the menu bar / system tray after closing the window.'),'setup-intro'),
+    labelled(tr('ウインドウを閉じたらトレイに常駐する','Keep running in tray when window is closed'),trayOnCloseInput),
+    labelled(tr('ミニプレイヤーを常に最前面に表示','Keep mini player always on top'),miniAlwaysOnTopInput)
+  );
+  generalPane.firstElementChild.append(desktopCard);
+  const watchListEl = element('div',null,'watch-folder-list');
+  const watchStatusEl = element('p','','setup-intro');
+  let watchFolders = Array.isArray(state.watchFolders) ? [...state.watchFolders] : [];
+  const renderWatchFolders = () => {
+    watchListEl.replaceChildren();
+    if (!watchFolders.length) {
+      watchListEl.append(element('p',tr('監視フォルダはまだ登録されていません。','No watch folders added yet.'),'setup-intro'));
+      return;
+    }
+    for (const dir of watchFolders) {
+      const rowEl = element('div',null,'watch-folder-row');
+      rowEl.append(element('span',dir),button(tr('解除','Remove'),async () => {
+        const res = await api.watchFolderRemove(dir).catch(() => null);
+        if (res?.folders) { watchFolders = res.folders; state.watchFolders = watchFolders; renderWatchFolders(); }
+      }));
+      watchListEl.append(rowEl);
+    }
+  };
+  renderWatchFolders();
+  const addWatchBtn = button(tr('+ フォルダを追加','+ Add watch folder'),async () => {
+    const res = await api.watchFolderAdd().catch(error => { watchStatusEl.textContent = error.message; return null; });
+    if (!res) return;
+    watchFolders = res.folders || [];
+    state.watchFolders = watchFolders;
+    for (const item of res.files || []) items.set(item.id,item);
+    renderWatchFolders(); renderLists();
+    if (res.added?.length) inspectCatalog(res.added);
+    watchStatusEl.textContent = tr('{count}件の新規メディアを追加しました。','Added {count} new media items.',{count:res.added?.length || 0});
+  });
+  const scanWatchBtn = button(tr('今すぐスキャン','Scan now'),async () => {
+    const res = await api.watchFolderScan().catch(error => { watchStatusEl.textContent = error.message; return null; });
+    if (!res) return;
+    for (const item of res.files || []) items.set(item.id,item);
+    renderLists();
+    if (res.added?.length) inspectCatalog(res.added);
+    const missingCount = (res.files || []).filter(item => item.missing).length;
+    watchStatusEl.textContent = tr('スキャン完了（新規 {added}件 / リンク切れ {missing}件）','Scan complete ({added} new / {missing} missing)',{added:res.added?.length || 0,missing:missingCount});
+  });
+  const pruneMissingBtn = button(tr('リンク切れを整理','Remove missing links'),async () => {
+    const list = await api.pruneMissing().catch(error => { watchStatusEl.textContent = error.message; return null; });
+    if (!list) return;
+    const valid = new Set(list.map(item => item.id));
+    for (const [id,item] of [...items]) if (!item.youtube && !item.url && !valid.has(id)) items.delete(id);
+    for (const item of list) items.set(item.id,item);
+    renderLists();
+    watchStatusEl.textContent = tr('リンク切れ項目をライブラリから整理しました。','Cleaned up missing file entries.');
+  });
+  const watchActions = element('div',null,'row');
+  watchActions.append(addWatchBtn,scanWatchBtn,pruneMissingBtn);
+  const watchCard = element('section',null,'settings-card');
+  watchCard.append(
+    element('h3',tr('監視フォルダ・リンク切れ管理','Watch folders & broken links')),
+    element('p',tr('登録したフォルダ内の新しい動画・音楽ファイルを自動的にライブラリへ追加します。移動したファイルはライブラリ一覧から再リンクできます。','Automatically add new media files from registered folders to your library. Moved files can be relocated directly from the Library list.'),'setup-intro'),
+    watchListEl,watchActions,watchStatusEl
+  );
+  generalPane.firstElementChild.append(watchCard);
   const systemPane = element('div',null,'settings-pane');
   const systemBody = element('div',null,'system-info-body');
   const refreshSystemBtn = button(tr('更新','Refresh'),() => loadSystemInfo());
@@ -1840,6 +1910,10 @@ async function openSettings(section = '') {
     state.panicDisplay = panicDisplaySelect.value;
     state.panicText = panicTextInput.value;
     state.panicImage = panicImageValue;
+    state.trayOnClose = trayOnCloseInput.checked;
+    state.miniAlwaysOnTop = miniAlwaysOnTopInput.checked;
+    state.watchFolders = watchFolders;
+    if (typeof syncMiniControls === 'function') syncMiniControls();
     state.integrations = {...config,ai:ai.value(),tts:tts.value(),...Object.fromEntries(Object.entries(paths).map(([key,input]) => [key,input.value.trim().slice(0,4096)])),convert:convert.checked,losslessConvert:losslessConvert.checked};
     state.integrations.region = state.integrations.region.toUpperCase();
     await save(true);

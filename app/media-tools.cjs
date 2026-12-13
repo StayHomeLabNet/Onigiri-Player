@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const {randomUUID} = require('node:crypto');
+const {parseMetadata,parseGainDb,parseR128GainDb} = require('./metadata-parser.cjs');
 const exec = promisify(execFile);
 const localInput = ['-protocol_whitelist','file,pipe'];
 const quiet = ['-nostdin','-hide_banner','-loglevel','error'];
@@ -19,25 +20,56 @@ async function run(name, override, args, options = {}) {
   }
   throw Error(name + ' is unavailable. Set its full path in Settings.');
 }
-async function probe(file, config) {
-  const {stdout} = await run('ffprobe',config.ffprobe,[
-    '-v','error',...localInput,'-show_format','-show_streams','-show_chapters','-of','json',file
-  ],{timeout:20000});
-  const {format,streams,chapters} = JSON.parse(stdout);
-  const tags = Object.fromEntries(Object.entries(format?.tags || {}).map(([key,value]) => [key.toLowerCase(),value]));
-  const track = item => ({
-    index:item.index,name:item.tags?.title || item.tags?.language || String(item.index),codec:item.codec_name,
-    ...(item.codec_type === 'audio' && Number(item.sample_rate) ? {sampleRate:Number(item.sample_rate)} : {}),
-    ...(item.codec_type === 'audio' && Number(item.bits_per_raw_sample || item.bits_per_sample) ? {bitDepth:Number(item.bits_per_raw_sample || item.bits_per_sample)} : {})
-  });
-  const attached = streams?.find(item => item.disposition?.attached_pic);
-  return {
-    artist:tags.artist,album:tags.album,title:tags.title,duration:Number(format?.duration) || 0,
-    audio:(streams || []).filter(item => item.codec_type === 'audio').map(track),
-    subtitles:(streams || []).filter(item => item.codec_type === 'subtitle' && !['hdmv_pgs_subtitle','dvd_subtitle','dvb_subtitle','xsub'].includes(item.codec_name)).map(track),
-    chapters:(chapters || []).map(item => ({time:Number(item.start_time),name:item.tags?.title || String(item.id+1)})),
-    hasVideo:Boolean(streams?.some(item => item.codec_type === 'video' && !item.disposition?.attached_pic)), artwork:attached?.index
-  };
+async function probe(file, config = {}) {
+  try {
+    const {stdout} = await run('ffprobe',config.ffprobe,[
+      '-v','error',...localInput,'-show_format','-show_streams','-show_chapters','-of','json',file
+    ],{timeout:20000});
+    const {format,streams,chapters} = JSON.parse(stdout);
+    const tags = Object.fromEntries(Object.entries(format?.tags || {}).map(([key,value]) => [key.toLowerCase(),value]));
+    const streamTags = Object.fromEntries((streams || []).flatMap(item => Object.entries(item.tags || {})).map(([key,value]) => [key.toLowerCase(),value]));
+    const replayGainDb = parseGainDb(tags.replaygain_track_gain ?? streamTags.replaygain_track_gain) ??
+      parseR128GainDb(tags.r128_track_gain ?? streamTags.r128_track_gain);
+    const track = item => ({
+      index:item.index,name:item.tags?.title || item.tags?.language || String(item.index),codec:item.codec_name,
+      ...(item.codec_type === 'audio' && Number(item.sample_rate) ? {sampleRate:Number(item.sample_rate)} : {}),
+      ...(item.codec_type === 'audio' && Number(item.bits_per_raw_sample || item.bits_per_sample) ? {bitDepth:Number(item.bits_per_raw_sample || item.bits_per_sample)} : {})
+    });
+    const attached = streams?.find(item => item.disposition?.attached_pic);
+    return {
+      artist:tags.artist,album:tags.album,title:tags.title,duration:Number(format?.duration) || 0,
+      audio:(streams || []).filter(item => item.codec_type === 'audio').map(track),
+      subtitles:(streams || []).filter(item => item.codec_type === 'subtitle' && !['hdmv_pgs_subtitle','dvd_subtitle','dvb_subtitle','xsub'].includes(item.codec_name)).map(track),
+      chapters:(chapters || []).map(item => ({time:Number(item.start_time),name:item.tags?.title || String(item.id+1)})),
+      hasVideo:Boolean(streams?.some(item => item.codec_type === 'video' && !item.disposition?.attached_pic)), artwork:attached?.index,
+      ...(replayGainDb != null ? {replayGainDb} : {})
+    };
+  } catch (error) {
+    try {
+      return await parseMetadata(file);
+    } catch {
+      throw error;
+    }
+  }
+}
+async function exportClip(file, config = {}, {start, end, output, format = 'mp3'} = {}) {
+  const from = Number(start), to = Number(end);
+  if (!Number.isFinite(from) || !Number.isFinite(to) || from < 0 || to <= from) throw Error('Invalid A-B range.');
+  if (!output) throw Error('Output path is required.');
+  const duration = Number((to - from).toFixed(3));
+  const args = [...quiet, ...localInput, '-ss', String(from.toFixed(3)), '-i', file, '-t', String(duration)];
+  if (format === 'mp4') {
+    args.push('-c:v','libx264','-preset','veryfast','-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-movflags','+faststart');
+  } else if (format === 'flac') {
+    args.push('-vn','-c:a','flac');
+  } else if (format === 'wav') {
+    args.push('-vn','-c:a','pcm_s16le');
+  } else {
+    args.push('-vn','-c:a','libmp3lame','-q:a','2');
+  }
+  args.push('-y', output);
+  await run('ffmpeg', config.ffmpeg, args, {timeout: 300000});
+  return {output, duration};
 }
 async function extract(file, config, stream, artwork = false) {
   if (!Number.isInteger(stream) || stream < 0) throw Error('Invalid track');
@@ -200,4 +232,4 @@ function createConverter(directory, configuration) {
   }
   return {prepare, abort:() => jobs.forEach(job => job.abort.abort())};
 }
-module.exports = {probe,extract,transcribe,detectTools,toolStatus,createConverter};
+module.exports = {probe,extract,transcribe,exportClip,detectTools,toolStatus,createConverter};

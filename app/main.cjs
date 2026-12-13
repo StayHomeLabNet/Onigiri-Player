@@ -1,5 +1,6 @@
-const { app, BrowserWindow, dialog, ipcMain, shell, Menu, powerSaveBlocker, safeStorage, clipboard, screen } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell, Menu, Tray, nativeImage, powerSaveBlocker, safeStorage, clipboard, screen } = require('electron');
 const fs = require('node:fs/promises');
+const fsSync = require('node:fs');
 const path = require('node:path');
 const {pathToFileURL} = require('node:url');
 const os = require('node:os');
@@ -18,7 +19,9 @@ const {matchPlaylist,playlistText} = require('./playlists.cjs');
 const mainPage = path.join(__dirname,'index.html');
 const mainPageUrl = pathToFileURL(mainPage).href;
 
-let window, loopback, lan, saveFile, blocker, lanAddress;
+let window, loopback, lan, saveFile, blocker, lanAddress, tray, isQuitting = false;
+const folderWatchers = new Map();
+let watchDebounce;
 let options = {};
 let conversionDir, converter, transcript, youtube, ai;
 let ttsCacheState = {state:'idle',completed:0,total:0,created:0,skipped:0};
@@ -42,9 +45,15 @@ let playback = {};
 let writes = Promise.resolve();
 const files = new Map();
 const mediaExtensions = Object.keys(types).filter(ext => ext !== 'vtt');
-const publicItem = ({id,name,path:file,importRoot}) => {
+const publicItem = ({id,name,path:file,importRoot,addedAt,missing}) => {
   const location = importRoot || path.dirname(file);
-  return {id,name,folder:path.basename(location) || location,folderId:createHash('sha256').update(location).digest('hex').slice(0,20)};
+  return {
+    id,name,folder:path.basename(location) || location,
+    folderId:createHash('sha256').update(location).digest('hex').slice(0,20),
+    ext:path.extname(file || name || '').slice(1).toLowerCase(),
+    addedAt:addedAt || 0,
+    missing:Boolean(missing)
+  };
 };
 async function registerFolder(root) {
   const pending = [root], paths = [];
@@ -77,6 +86,20 @@ function persist() {
   writes.catch(error => console.error('Could not save player data', error));
   return writes;
 }
+async function refreshMissingStatus() {
+  let changed = false;
+  for (const item of files.values()) {
+    if (!item.path) continue;
+    const exists = Boolean((await fs.stat(item.path).catch(() => null))?.isFile());
+    const missing = !exists;
+    if (Boolean(item.missing) !== missing) {
+      item.missing = missing;
+      changed = true;
+    }
+  }
+  if (changed) await persist();
+  return changed;
+}
 async function pruneMissingFiles() {
   let changed = false;
   for (const [id,item] of [...files]) {
@@ -92,6 +115,71 @@ async function pruneMissingFiles() {
     await persist();
   }
 }
+function syncWatchFolders() {
+  const wanted = new Set(Array.isArray(options.watchFolders) ? options.watchFolders.filter(Boolean) : []);
+  for (const [dir,watcher] of [...folderWatchers]) {
+    if (!wanted.has(dir)) {
+      try { watcher.close(); } catch {}
+      folderWatchers.delete(dir);
+    }
+  }
+  if (smokeDirectory) return;
+  for (const dir of wanted) {
+    if (folderWatchers.has(dir)) continue;
+    try {
+      const watcher = fsSync.watch(dir,{persistent:false},() => {
+        clearTimeout(watchDebounce);
+        watchDebounce = setTimeout(async () => {
+          try {
+            const before = new Set(files.keys());
+            await registerFolder(dir);
+            await refreshMissingStatus();
+            const added = [...files.values()].filter(item => !before.has(item.id)).map(publicItem);
+            if (added.length || true) {
+              window?.webContents.send('libraryUpdated',{added,files:[...files.values()].map(publicItem)});
+            }
+          } catch {}
+        },1200);
+      });
+      watcher.on('error',() => {});
+      folderWatchers.set(dir,watcher);
+    } catch {}
+  }
+}
+function updateTrayMenu() {
+  if (!tray) return;
+  const title = playback?.title ? String(playback.title).slice(0,48) : 'Onigiri Player';
+  const playing = Boolean(playback?.playing);
+  const menu = Menu.buildFromTemplate([
+    {label:title,enabled:false},
+    {type:'separator'},
+    {label:translated(playing ? '一時停止' : '再生',playing ? 'Pause' : 'Play'),click:() => window?.webContents.send('control',{action:'toggle'})},
+    {label:translated('前の曲','Previous'),click:() => window?.webContents.send('control',{action:'previous'})},
+    {label:translated('次の曲','Next'),click:() => window?.webContents.send('control',{action:'next'})},
+    {type:'separator'},
+    {label:translated('ウインドウを表示','Show Window'),click:() => { if (!window || window.isDestroyed()) createWindow().catch(console.error); else { window.show(); window.focus(); } }},
+    {label:translated('終了','Quit'),click:() => { isQuitting = true; app.quit(); }}
+  ]);
+  tray.setContextMenu(menu);
+}
+function ensureTray(enable) {
+  if (smokeDirectory) return;
+  if (!enable) {
+    if (tray) { tray.destroy(); tray = undefined; }
+    return;
+  }
+  if (!tray) {
+    const img = nativeImage.createFromPath(path.join(__dirname,'icon.png')).resize({width:18,height:18});
+    tray = new Tray(img);
+    tray.setToolTip('Onigiri Player');
+    tray.on('click',() => {
+      if (!window || window.isDestroyed()) createWindow().catch(console.error);
+      else if (window.isVisible()) window.focus();
+      else { window.show(); window.focus(); }
+    });
+  }
+  updateTrayMenu();
+}
 async function register(paths,importRoot) {
   const result = [];
   for (const file of paths) {
@@ -99,8 +187,11 @@ async function register(paths,importRoot) {
     if (!(await fs.stat(file).catch(() => null))?.isFile()) continue;
     let item = [...files.values()].find(candidate => candidate.path === file);
     if (!item) {
-      item = {id:randomUUID(),name:path.basename(file),path:file};
+      item = {id:randomUUID(),name:path.basename(file),path:file,addedAt:Date.now(),missing:false};
       files.set(item.id,item);
+    } else {
+      item.missing = false;
+      if (!item.addedAt) item.addedAt = Date.now();
     }
     if (importRoot) item.importRoot = importRoot;
     result.push(publicItem(item));
@@ -140,6 +231,13 @@ async function createWindow() {
   window.webContents.on('will-navigate', e => e.preventDefault());
   window.on('enter-full-screen',() => window.webContents.send('fullscreen',true));
   window.on('leave-full-screen',() => window.webContents.send('fullscreen',false));
+  window.on('close',event => {
+    if (!isQuitting && !smokeDirectory && options.trayOnClose) {
+      event.preventDefault();
+      ensureTray(true);
+      window.hide();
+    }
+  });
   await window.loadFile(mainPage);
 }
 let smokeDirectory;
@@ -194,7 +292,63 @@ app.whenReady().then(async () => {
     return shell.openExternal(url);
   });
   handle('initial', settings);
-  handle('files', async () => { await pruneMissingFiles(); return [...files.values()].map(publicItem); });
+  handle('files', async () => { await refreshMissingStatus(); return [...files.values()].map(publicItem); });
+  handle('pruneMissing', async () => { await pruneMissingFiles(); return [...files.values()].map(publicItem); });
+  handle('relocateFile', async id => {
+    const item = files.get(id);
+    if (!item) throw Error('Item not found.');
+    const selected = await dialog.showOpenDialog(window,{properties:['openFile'],filters:[{name:'Media',extensions:mediaExtensions}]});
+    if (selected.canceled || !selected.filePaths[0]) return null;
+    const newPath = selected.filePaths[0];
+    item.path = newPath;
+    item.name = path.basename(newPath);
+    item.missing = false;
+    inspections.delete(id);
+    loopback?.refreshShares();
+    lan?.refreshShares();
+    await persist();
+    return publicItem(item);
+  });
+  handle('watchFolderAdd', async () => {
+    const selected = await dialog.showOpenDialog(window,{properties:['openDirectory']});
+    if (selected.canceled || !selected.filePaths[0]) return null;
+    const dir = selected.filePaths[0];
+    options.watchFolders = [...new Set([...(options.watchFolders || []),dir])];
+    const before = new Set(files.keys());
+    await registerFolder(dir);
+    await refreshMissingStatus();
+    syncWatchFolders();
+    await persist();
+    const added = [...files.values()].filter(item => !before.has(item.id)).map(publicItem);
+    return {folders:options.watchFolders,added,files:[...files.values()].map(publicItem)};
+  });
+  handle('watchFolderRemove', async dir => {
+    options.watchFolders = (options.watchFolders || []).filter(item => item !== dir);
+    syncWatchFolders();
+    await persist();
+    return {folders:options.watchFolders};
+  });
+  handle('watchFolderScan', async () => {
+    const before = new Set(files.keys());
+    for (const dir of options.watchFolders || []) {
+      await registerFolder(dir).catch(() => {});
+    }
+    await refreshMissingStatus();
+    await persist();
+    const added = [...files.values()].filter(item => !before.has(item.id)).map(publicItem);
+    return {added,files:[...files.values()].map(publicItem)};
+  });
+  handle('exportClip', async ({id,start,end,format = 'mp3'} = {}) => {
+    const file = localFile(id);
+    const fmt = ['mp3','wav','flac','mp4'].includes(format) ? format : 'mp3';
+    const stem = path.basename(file,path.extname(file));
+    const selected = await dialog.showSaveDialog(window,{
+      defaultPath:`${stem}-clip.${fmt}`,
+      filters:[{name:fmt.toUpperCase(),extensions:[fmt]}]
+    });
+    if (selected.canceled || !selected.filePath) return null;
+    return tools.exportClip(file,config(),{start,end,output:selected.filePath,format:fmt});
+  });
   const playlistCatalog = () => [...files.values(),...Object.values(options.external || {}).filter(item => item?.url || item?.youtube)];
   handle('playlistMatch',entries => {
     if (!Array.isArray(entries) || entries.length > 2000) throw Error('Playlist has too many entries.');
@@ -229,8 +383,10 @@ app.whenReady().then(async () => {
     options = value;
     lan?.setPolicy({sessionMinutes:options.lanSessionMinutes,codeMinutes:options.lanCodeMinutes});
     if (!locale.supported(options.language)) options.language = language;
-    if (options.language !== language) setMenu();
+    if (options.language !== language) { setMenu(); updateTrayMenu(); }
     if (previous && !config().convert) converter.abort();
+    syncWatchFolders();
+    ensureTray(Boolean(options.trayOnClose));
     return persist();
   });
   handle('sidecarSubtitles', async id => {
@@ -501,9 +657,9 @@ app.whenReady().then(async () => {
     return selected.filePath;
   });
   handle('permission',(id,allowed) => lan?.permission(id,allowed));
-  handle('state', value => { playback = value; });
+  handle('state', value => { playback = value; updateTrayMenu(); });
   handle('fullscreen', enabled => { if (typeof enabled === 'boolean') window.setFullScreen(enabled); });
-  handle('mini', flag => {
+  handle('mini', (flag,opts = {}) => {
     if (flag && !oldBounds) {
       oldBounds = window.getBounds();
       window.setMinimumSize(380,150);
@@ -513,7 +669,16 @@ app.whenReady().then(async () => {
       window.setMinimumSize(620,580);
       oldBounds = null;
     }
-    window.setAlwaysOnTop(flag);
+    const onTop = flag ? (opts.alwaysOnTop !== undefined ? Boolean(opts.alwaysOnTop) : Boolean(options.miniAlwaysOnTop !== false)) : false;
+    window.setAlwaysOnTop(onTop);
+    const opacity = flag ? Math.min(1,Math.max(.4,Number(opts.opacity ?? options.miniOpacity ?? 1) || 1)) : 1;
+    if (typeof window.setOpacity === 'function') window.setOpacity(opacity);
+  });
+  handle('windowOptions', ({alwaysOnTop,opacity} = {}) => {
+    if (typeof alwaysOnTop === 'boolean') window.setAlwaysOnTop(alwaysOnTop);
+    if (typeof opacity === 'number' && Number.isFinite(opacity) && typeof window.setOpacity === 'function') {
+      window.setOpacity(Math.min(1,Math.max(.4,opacity)));
+    }
   });
   handle('awake', flag => {
     if (flag && blocker === undefined) blocker = powerSaveBlocker.start('prevent-app-suspension');
@@ -552,6 +717,11 @@ app.whenReady().then(async () => {
     };
   });
   setMenu();
+  syncWatchFolders();
+  ensureTray(Boolean(options.trayOnClose));
+  if (Array.isArray(options.watchFolders) && options.watchFolders.length && !smokeDirectory) {
+    Promise.all(options.watchFolders.map(dir => registerFolder(dir).catch(() => {}))).then(() => refreshMissingStatus()).catch(() => {});
+  }
   let smokeInfo;
   if (smokeDirectory && process.env.ONIGIRI_SETTINGS_SMOKE !== '1') {
     const [item,video] = await register([process.env.ONIGIRI_SMOKE_FILE,process.env.ONIGIRI_SMOKE_VIDEO].filter(Boolean));
@@ -589,10 +759,17 @@ app.whenReady().then(async () => {
     await writes;
     app.quit();
   }
-  app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow().catch(console.error); });
+  app.on('activate', () => {
+    if (!BrowserWindow.getAllWindows().length) createWindow().catch(console.error);
+    else if (window && !window.isDestroyed()) { window.show(); window.focus(); }
+  });
 }).catch(error => { console.error(error); app.exit(1); });
-app.on('window-all-closed', () => app.quit());
+app.on('window-all-closed', () => { if (!options.trayOnClose || isQuitting) app.quit(); });
 app.on('before-quit', () => {
+  isQuitting = true;
+  for (const watcher of folderWatchers.values()) { try { watcher.close(); } catch {} }
+  folderWatchers.clear();
+  if (tray) { tray.destroy(); tray = undefined; }
   loopback?.close(); lan?.close();
   tts.cancelAll();
   transcript?.abort();

@@ -127,6 +127,7 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
       };
     } else throw Error('Audio worklet unavailable');
     const source = context.createMediaElementSource(media), input = context.createGain();
+    const replayGain = context.createGain();
     const tone = createSoundProcessor(context);
     const fade = context.createGain(), volume = context.createGain(), mix = context.createGain();
     const analyser = context.createAnalyser(), signalAnalyser = context.createAnalyser();
@@ -149,7 +150,7 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
     tone.output.connect(offset).connect(dspOut).connect(fade);
     input.connect(directIn).connect(fade);
     fade.connect(signalAnalyser);
-    fade.connect(volume).connect(mix);
+    fade.connect(replayGain).connect(volume).connect(mix);
     mix.connect(analyser);
     mix.connect(master);
     brainwaveBus.connect(analyser);
@@ -224,11 +225,12 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
     function setAmbience(mode, level, transition) {
       setAmbienceMix({[mode]:level},transition);
     }
+    let replayGainDb = 0;
     function syncRouting() {
       const now = context.currentTime;
       const dspNeeded = Math.abs(ratio - 1) > .00001 || normalize || OnigiriSound.active(lastSettings) || delayActive;
       const bypassDsp = !dspNeeded;
-      const needsLimiter = !pureDirect && (dspNeeded || ambience.size > 0 || brainwaveActive);
+      const needsLimiter = !pureDirect && (dspNeeded || Math.abs(replayGainDb) > .01 || ambience.size > 0 || brainwaveActive);
       directIn.gain.setTargetAtTime(bypassDsp ? 1 : 0,now,.015);
       dspOut.gain.setTargetAtTime(bypassDsp ? 0 : 1,now,.015);
       directOut.gain.setTargetAtTime(needsLimiter ? 0 : 1,now,.015);
@@ -261,6 +263,13 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
         normalize = adjustment;
         processor.parameters?.get('ratio').setValueAtTime(ratio,context.currentTime);
         processor.parameters?.get('normalize').setValueAtTime(Number(normalize),context.currentTime);
+        syncRouting();
+      },
+      setReplayGain(db = 0) {
+        const clamped = Number.isFinite(db) ? Math.max(-18,Math.min(12,db)) : 0;
+        replayGainDb = clamped;
+        const linear = Math.pow(10,clamped / 20);
+        replayGain.gain.setTargetAtTime(linear,context.currentTime,.025);
         syncRouting();
       }
     };

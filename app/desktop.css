@@ -77,17 +77,26 @@
 .desktop-player .desktop-header #settings span {font-size:20px; line-height:1}
 .desktop-player .desktop-header .segmented button {min-height:26px}
 .desktop-header #presets {max-width:9rem; text-overflow:ellipsis}
-.appearance-controls {display:flex; align-items:center; flex:none; gap:.36rem}
+.command-palette-btn {gap:.35rem; color:var(--muted)}
+.command-palette-btn:hover {color:var(--ink)}
+.command-kbd {font-family:inherit; font-size:.7rem; padding:.06rem .28rem; border:1px solid var(--line); border-radius:4px; background:var(--surface); color:var(--muted)}
+.display-menu {display:flex; align-items:center}
+.display-popover:popover-open {display:grid; gap:.65rem; padding:.75rem; width:min(270px,calc(100vw - 16px))}
+.display-popover-section {display:grid; gap:.3rem}
+.display-popover-label {font-size:.76rem; font-weight:650; color:var(--muted)}
+.display-popover .complexity-tabs {width:100%}
+.display-popover .complexity-tabs button {flex:1}
+.display-popover #themeToggle {width:100%; justify-content:flex-start; background:var(--raised); color:var(--ink); gap:.45rem; padding:0 .62rem}
+.display-popover .header-language {width:100%}
+.display-popover #quickLanguage {width:100%; max-width:none; appearance:none; padding:0 .62rem 0 1.9rem}
 .desktop-player .desktop-header .header-pill {
   height:var(--header-button-height); border:1px solid var(--line); border-radius:8px;
   background:var(--raised); color:var(--muted); font-weight:550; white-space:nowrap
 }
-.desktop-player .desktop-header #themeToggle {background:var(--hover); color:var(--ink); gap:.35rem; padding:0 .58rem}
-.desktop-player .desktop-header :is(#themeToggle,#quickLanguage):hover {background:var(--hover); border-color:var(--accent); color:var(--ink)}
+.desktop-player .desktop-header #displayMenu:hover,.desktop-player .display-popover :is(#themeToggle,#quickLanguage):hover {background:var(--hover); border-color:var(--accent); color:var(--ink)}
 .header-symbol {flex:none}
 .header-language {position:relative; color:var(--muted)}
 .header-language .header-symbol {position:absolute; inset-inline-start:.58rem; top:50%; transform:translateY(-50%); pointer-events:none}
-.desktop-player .desktop-header #quickLanguage {appearance:none; padding:0 .58rem 0 1.9rem; max-width:8.5rem}
 .lan-dot {width:.45rem; height:.45rem; background:var(--muted); border-radius:50%}
 .lan-button[aria-pressed=true] .lan-dot {background:var(--teal)}
 .drawer-icon {width:15px;height:12px;border:1.5px solid;border-radius:2px;background:linear-gradient(to left,currentColor 32%,transparent 32%)}
@@ -161,7 +170,9 @@
 #stageUrlError {color:#d76a6a; overflow-wrap:anywhere}
 #stageUrlError:empty {display:none}
 @media (max-width:660px) {.stage-url-controls {flex-wrap:wrap}.stage-url-controls input {flex-basis:100%}}
-.desktop-player .stage-tools {position:absolute; z-index:2; top:.62rem; right:.62rem; display:flex; gap:.35rem}
+.desktop-player .stage-tools {position:absolute; z-index:2; top:.62rem; right:.62rem; display:flex; gap:.35rem; transition:opacity .26s ease,transform .26s ease}
+.desktop-stage.is-playing-video.stage-controls-idle .stage-tools {opacity:0; transform:translateY(-4px); pointer-events:none}
+.desktop-stage.is-playing-video .stage-tools:hover,.desktop-stage.is-playing-video .stage-tools:focus-within {opacity:1; transform:none; pointer-events:auto}
 .desktop-player .stage-tool {position:absolute; z-index:2; top:.62rem; right:.62rem; color:var(--ink); font-size:1.2rem; background:var(--raised); border:1px solid var(--line)}
 .desktop-player .stage-tools button {color:var(--ink); font-size:1.08rem; background:var(--raised); border:1px solid var(--line)}
 .video-popover:popover-open {display:grid; gap:.5rem; padding:.7rem; min-width:210px}
@@ -183,8 +194,15 @@
 }
 .desktop-feedback button,.desktop-feedback #status {pointer-events:auto}
 .desktop-feedback #status {background:var(--panel); border:1px solid var(--line); color:var(--ink); padding:.36rem .65rem; border-radius:7px; max-width:100%}
+.drawer-resizer {
+  width:6px; flex:none; cursor:col-resize; position:relative; z-index:3; background:transparent;
+  transition:background .15s ease
+}
+.drawer-resizer::after {content:""; position:absolute; inset:0 2px; background:transparent; transition:background .15s ease}
+.drawer-resizer:hover::after,.drawer-resizer.is-dragging::after,.drawer-resizer:focus-visible::after {background:var(--accent)}
+.desktop-player.simple .drawer-resizer,.desktop-player.mini .drawer-resizer,.desktop-player.theater-mode .drawer-resizer,.drawer-resizer[hidden] {display:none}
 .desktop-player .desktop-drawer {
-  display:flex; flex-direction:column; width:clamp(295px,29vw,364px); min-height:0; flex:none;
+  display:flex; flex-direction:column; width:var(--drawer-width,clamp(295px,29vw,364px)); min-height:0; flex:none;
   border:0; border-left:1px solid var(--line); padding:0; background:var(--surface); contain:layout style
 }
 .drawer-tabs.segmented {margin:.76rem .75rem .68rem; flex:none}
@@ -201,12 +219,37 @@
 .media-view-help {color:var(--muted); font-size:.82rem; line-height:1.5; margin-bottom:.65rem}
 #libraryPage .items li,#listItems li {flex-wrap:wrap; gap:.35rem; padding:.65rem 0}
 #libraryPage .items .item-name,#listItems .item-name {flex:1 0 100%; font-weight:650}
-.desktop-player .library-playlist-row {flex:1 0 100%; display:flex; align-items:center}
+.desktop-player .library-playlist-row {flex:1 0 100%; display:flex; align-items:center; flex-wrap:wrap; gap:.3rem}
 .desktop-player .library-playlist-tag {
   display:inline-flex; align-items:center; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
   padding:.14rem .48rem; border-radius:999px; border:1px solid color-mix(in srgb,var(--teal) 45%,var(--line));
   background:color-mix(in srgb,var(--teal) 14%,transparent); color:var(--teal); font-size:.73rem; font-weight:650;
 }
+.desktop-player .library-missing-tag {
+  display:inline-flex; align-items:center; padding:.14rem .48rem; border-radius:999px;
+  border:1px solid color-mix(in srgb,#e05252 50%,var(--line)); background:color-mix(in srgb,#e05252 16%,transparent);
+  color:#f07c7c; font-size:.73rem; font-weight:650;
+}
+.library-toolbar {display:flex; flex-wrap:wrap; gap:.35rem; align-items:center; margin-bottom:.3rem}
+.library-toolbar select {flex:1 1 92px; min-width:0; font-size:.8rem}
+.library-toolbar #libraryAddFiles {flex:0 0 auto; font-size:.8rem}
+.library-bulk-bar {
+  display:grid; gap:.4rem; padding:.5rem .6rem; margin:.35rem 0 .5rem;
+  border:1px solid var(--accent); border-radius:9px; background:var(--soft); font-size:.8rem
+}
+.library-bulk-bar[hidden] {display:none}
+.library-bulk-bar .row {gap:.3rem; flex-wrap:wrap}
+.library-bulk-bar button {min-height:26px; padding:.18rem .48rem; font-size:.76rem}
+#libraryPage .items li.is-selected {background:color-mix(in srgb,var(--soft) 55%,transparent); border-radius:8px; padding-inline:.35rem}
+.library-check {flex:none; width:15px; height:15px; margin:0 .15rem 0 0}
+.playlist-editor {margin-top:.7rem; padding:.65rem; border:1px solid var(--accent); border-radius:10px; background:var(--panel); display:grid; gap:.5rem}
+.playlist-editor[hidden] {display:none}
+.playlist-editor-head {display:flex; align-items:center; justify-content:space-between; gap:.4rem; flex-wrap:wrap}
+.playlist-editor-head strong {font-size:.9rem; overflow-wrap:anywhere}
+.playlist-editor-meta {font-size:.76rem; color:var(--muted)}
+.playlist-editor-actions {display:flex; flex-wrap:wrap; gap:.32rem}
+.playlist-editor-actions button {min-height:28px; font-size:.78rem; padding:.2rem .5rem}
+.playlist-editor .items {margin:0}
 .selection-busy {display:inline-flex; align-items:center; gap:.42rem; color:var(--muted); font-size:.88rem; white-space:nowrap}
 .selection-busy.busy-status::before {width:.72rem; height:.72rem}
 .queue-actions label {display:flex; align-items:center; gap:.28rem}
@@ -234,8 +277,30 @@
 .drawer-scroll .sound-band input[type=range] {width:16px}
 .drawer-scroll .sound-band :is(output,span) {font-size:.68rem}
 .music-view,.calm-view,.meditation-view {width:100%; height:100%; max-width:1120px; overflow:auto; scrollbar-width:thin}
-.music-view {display:grid; grid-template-columns:minmax(140px,.55fr) minmax(0,1.45fr); gap:.8rem; overflow:hidden}
+.music-view {display:grid; grid-template-columns:minmax(220px,.68fr) minmax(0,1.45fr); gap:.8rem; overflow:hidden}
 .music-library,.music-current {min-height:0; min-width:0; padding:.85rem; overflow:auto; scrollbar-width:thin}
+.music-library {display:flex; flex-direction:column; gap:.6rem; overflow:hidden}
+.music-library-head {display:flex; align-items:center; justify-content:space-between; gap:.45rem; flex-wrap:wrap}
+.music-library-head h2 {font-size:.96rem; margin:0}
+.music-library-head #browseLibrary {min-height:28px; font-size:.78rem; padding:.2rem .55rem}
+.music-browse-tabs {flex:none}
+.music-browse-tabs button {flex:1; min-width:0; font-size:.78rem; padding:.22rem .35rem}
+.music-quick-list {list-style:none; margin:0; padding:0; display:grid; gap:.32rem; overflow:auto; min-height:0; align-content:start; scrollbar-width:thin}
+.music-quick-item {
+  display:flex; align-items:center; gap:.55rem; width:100%; padding:.45rem .55rem; text-align:left;
+  border:1px solid transparent; border-radius:9px; background:var(--surface); color:var(--ink); min-height:44px
+}
+.music-quick-item:hover {background:var(--hover); border-color:var(--line)}
+.music-quick-item.is-active {background:var(--soft); border-color:var(--accent); color:var(--accent)}
+.music-quick-thumb {
+  width:34px; height:34px; flex:none; border-radius:7px; overflow:hidden; display:grid; place-items:center;
+  background:linear-gradient(140deg,var(--soft),var(--stage-base)); color:var(--accent); border:1px solid var(--line); font-size:.9rem
+}
+.music-quick-thumb img {width:100%; height:100%; object-fit:cover; display:block}
+.music-quick-info {display:grid; gap:.08rem; min-width:0; flex:1}
+.music-quick-title {font-size:.84rem; font-weight:620; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.music-quick-sub {font-size:.74rem; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.music-quick-empty {padding:1.2rem .6rem; text-align:center; color:var(--muted); font-size:.82rem; display:grid; gap:.55rem; justify-items:center}
 .music-current {display:grid; grid-template-columns:1fr 1fr; grid-template-rows:auto auto 1fr; align-items:center; gap:.85rem 1.1rem; background:radial-gradient(ellipse at 20% 10%,var(--soft),var(--panel) 56%)}
 .music-tools {display:flex; justify-content:flex-end; gap:.46rem; grid-column:1/-1; flex-wrap:wrap}
 .music-cover-column,.music-lyrics-column {min-width:0; display:grid; gap:.55rem; align-content:center}
@@ -429,6 +494,9 @@
 .desktop-player.mini .desktop-header,.desktop-player.mini .desktop-workspace,.desktop-player.mini .transport-options #fullscreen {display:none}
 .desktop-player.mini .desktop-transport {flex:1; gap:.35rem; grid-template-columns:minmax(0,.7fr) minmax(0,1.3fr) auto; padding:.45rem}
 .desktop-player.mini .extra-transport,.desktop-player.mini .main-volume,.desktop-player.mini #speed,.desktop-player.mini #cc,.desktop-player.mini .track-meta-row {display:none}
+.mini-controls {display:none; align-items:center; gap:.25rem}
+.desktop-player.mini .mini-controls {display:inline-flex}
+.mini-opacity {width:56px; margin:0}
 .desktop-player.mini #details {display:inline-grid}
 @media (prefers-reduced-motion:no-preference) {
   .stage-orb {animation:stage-glow 14s ease-in-out infinite alternate}
@@ -441,6 +509,7 @@
   .desktop-header-actions {flex:1 1 auto}
 }
 @media (max-width:860px) {
+  .drawer-resizer {display:none}
   .desktop-player .desktop-drawer {position:absolute; inset:0 0 0 auto; z-index:2; width:min(88vw,364px); box-shadow:var(--shadow)}
   .desktop-player .desktop-stage {width:min(100%,calc(100cqh * 16 / 9))}
   .desktop-transport {grid-template-columns:minmax(76px,.7fr) minmax(155px,1.3fr) minmax(191px,1fr); gap:.55rem}
@@ -610,7 +679,8 @@ dialog.settings-modal #dialogForm>.row {margin:0; padding:.85rem 1.25rem; border
 .music-brainwave-bar #musicBrainwaveDetails {margin-inline-start:auto}
 .desktop-player.simple .music-brainwave-bar {display:flex}
 :root.platform-darwin .desktop-player,
-:root.platform-darwin .desktop-player *:not(input,textarea,.ai-result-panel pre,.setup-command,.workout-guide-canvas3d) {user-select:none; cursor:default}
+:root.platform-darwin .desktop-player *:not(input,textarea,.ai-result-panel pre,.setup-command,.workout-guide-canvas3d,.drawer-resizer) {user-select:none; cursor:default}
+:root.platform-darwin .desktop-player .drawer-resizer {cursor:col-resize}
 :root.platform-darwin .desktop-player :is(input[type=range],input[type=checkbox],input[type=radio],input[type=file]) {user-select:none; cursor:default}
 :root.platform-darwin .desktop-player :is(input:not([type=range],[type=checkbox],[type=radio],[type=file]),textarea,.ai-result-panel pre,.setup-command) {user-select:text; cursor:text}
 .system-info-body {display:grid; gap:.75rem; margin-top:.75rem}
@@ -639,3 +709,37 @@ dialog.settings-modal #dialogForm>.row {margin:0; padding:.85rem 1.25rem; border
 .viz-fs-transport {display:inline-flex; gap:.3rem}
 .viz-fs-vol {display:inline-flex; align-items:center; gap:.35rem; color:var(--muted)}
 .viz-fs-vol input[type=range] {width:84px}
+.audio-device-controls {margin-top:.55rem; gap:.45rem .65rem; align-items:center}
+.audio-device-field {display:flex; align-items:center; gap:.4rem; flex:1 1 200px; min-width:0}
+.audio-device-field select {flex:1; min-width:0}
+.clip-export-row {gap:.4rem; align-items:center; width:100%}
+.clip-export-row select {width:auto}
+.clip-export-row button {flex:1}
+.seek-preview {display:grid; gap:.25rem; justify-items:center; text-align:center}
+.seek-preview-thumb {width:160px; height:90px; border-radius:6px; border:1px solid var(--line); background:#000; object-fit:contain; display:block}
+.seek-preview-thumb[hidden] {display:none}
+.shadowing-toggle {grid-template-columns:1fr auto!important}
+.transcript-cue-row {display:flex; align-items:center; gap:.25rem; width:100%}
+.transcript-cue-row .cue-jump {flex:1; min-width:0}
+.transcript-cue-row .cue-loop {width:auto!important; flex:none; padding:.22rem .42rem!important; font-size:.74rem!important}
+dialog.command-palette {
+  padding:0; width:min(92vw,580px); max-width:580px; border:1px solid var(--line); border-radius:14px;
+  background:var(--panel); color:var(--ink); box-shadow:0 24px 64px #000b; overflow:hidden; margin-top:min(14vh,100px)
+}
+dialog.command-palette::backdrop {backdrop-filter:blur(5px); background:#05070ea8}
+.command-palette-shell {display:grid; grid-template-rows:auto minmax(0,1fr); max-height:min(68vh,480px)}
+.command-palette-search {display:flex; align-items:center; gap:.55rem; padding:.72rem .9rem; border-bottom:1px solid var(--line); background:var(--surface)}
+.command-palette-search input {flex:1; min-width:0; border:0!important; background:transparent!important; padding:.2rem 0!important; font-size:.96rem; color:var(--ink); outline:none!important}
+.command-palette-list {list-style:none; margin:0; padding:.4rem; overflow:auto; display:grid; gap:.2rem; scrollbar-width:thin}
+.command-palette-item {
+  display:flex; align-items:center; justify-content:space-between; gap:.65rem; width:100%;
+  padding:.5rem .7rem; border:1px solid transparent; border-radius:8px; background:transparent; color:var(--ink); text-align:left
+}
+.command-palette-item:hover,.command-palette-item[aria-selected="true"] {background:var(--soft); border-color:var(--accent); color:var(--accent)}
+.command-palette-item-main {display:flex; align-items:center; gap:.55rem; min-width:0}
+.command-palette-item-title {overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.88rem; font-weight:580}
+.command-palette-item-sub {font-size:.74rem; color:var(--muted); white-space:nowrap; flex:none}
+.command-palette-empty {padding:1.4rem; text-align:center; color:var(--muted); font-size:.86rem}
+.watch-folder-list {display:grid; gap:.38rem; margin:.45rem 0}
+.watch-folder-row {display:flex; align-items:center; justify-content:space-between; gap:.5rem; padding:.42rem .6rem; border:1px solid var(--line); border-radius:8px; background:var(--surface); font-size:.82rem}
+.watch-folder-row span {overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0}

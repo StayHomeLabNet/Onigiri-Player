@@ -18,9 +18,10 @@ YouTube search uses a YouTube Data API key. “Saved” confirms storage only. G
 
 Playing a YouTube URL directly needs none of these settings. Searching YouTube inside the app needs only the API key. To create a private playlist in your YouTube account, import a Google Cloud Desktop app OAuth client JSON file and then connect your Google account. If you search inside the app and then create a playlist, both the search API key and the two connection steps are needed.
 
-Switch between four modes from the top bar:
-- **Video**: Local/URL/YouTube playback, dual subtitles, Picture-in-Picture (`P`), PNG screenshot (`S`), and video adjustments (mirror, 90° rotate, brightness, contrast).
-- **Music**: Cover art, synced lyrics, 8 real-time audio visualizer modes (click to expand fullscreen with an auto-hiding HUD on mouse move), 1× gapless playback, library grouping, and brainwave tuning/play sync.
+Switch playback modes from the top bar, and adjust Control level, Theme, and Language from the **Display** menu. Press `Cmd / Ctrl + K` (or click Quick search) to open the **Command Palette** and jump to any track, playlist, mode, tuning preset, or action. Drag the left border of the side panel to resize it (double-click to reset).
+- **Video**: Local/URL/YouTube playback, dual subtitles (with Shadowing mode and 1-click line A–B loop), Picture-in-Picture (`P`), PNG screenshot (`S`), video adjustments (mirror, 90° rotate, brightness, contrast, saturation, zoom, aspect ratio), seekbar thumbnail previews, auto-hiding stage controls, and A–B clip export (MP3/WAV/FLAC/MP4).
+- **Music**: Quick browse (Up next / Albums / Playlists), cover art, synced lyrics, 8 real-time audio visualizer modes (click to expand fullscreen with auto-hiding HUD), 1× gapless playback, crossfade (0–12 s), ReplayGain/R128 loudness normalization, audio output device selection with auto-switching profiles, and brainwave tuning/play sync.
+- **Library & Desktop**: Sort by name/added/plays/duration/favorites, filter by type/unlisted/missing, multi-select bulk actions, in-place playlist editing, built-in `ffprobe`-free tag/cover parsing, **watch folders & missing-file relinking**, **tray residency**, and mini-player **always-on-top & opacity** controls.
 - **Relaxation**: Mix music with 10 synthesized ambient sounds and 12 tone frequencies. Includes FX-bypassed Brainwave & Binaural Beats (Pure, Binaural, Monaural, Pulse, `-1 Oct`, Sine/Warm tone, Soft/Sharp pulse), Session Ramping (built-in & custom presets, seekable timeline), audio visualizer, and a fade-out sleep timer.
 - **Meditation**: Choose 3 breathing patterns (`4-4`, `4-4-4-4` Box, `4-7-8` Relax), optional ramping sync, interval bells, audio visualizer, and track completed sessions and total minutes.
 - **Panic Hide & System Info**: Assign any key in Settings → General & display to pause playback and show a hide screen (black, white, clock, live system telemetry dashboard, custom text, or image). View CPU, GPU, memory, and storage status in Settings → System info.
@@ -30,6 +31,7 @@ Switch between four modes from the top bar:
 | Key | Action |
 | --- | --- |
 | `Space` | Play / Pause |
+| `Cmd / Ctrl + K` | Open command palette |
 | `←` / `→` | Seek -5s / +5s |
 | `↑` / `↓` | Volume up / down |
 | `M` | Toggle mute |

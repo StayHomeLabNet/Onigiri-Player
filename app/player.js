@@ -17,7 +17,7 @@ const outputProfiles = {
   headphones:{crossfeed:35,width:100,compressor:0,reverb:8,lowCut:0},
   night:{crossfeed:40,width:95,compressor:45,reverb:0,lowCut:60}
 };
-const defaults = {purpose:'video',complexity:'standard',drawerOpen:true,tab:'queue',queueView:'queue',language:OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language),theme:'dark',queue:[],index:-1,history:[],positions:{},trackSettings:{},favorites:[],playCounts:{},visualizer:true,visualizerStyle:'spectrum',meditationStats:{sessions:0,minutes:0},meditationPresets:[],meditationHistory:[],workoutHistory:[],modeVisibility:{relax:true,meditation:true,workout:true},rampingPresets:[],panicKey:'',panicDisplay:'black',panicText:'',panicImage:'',skippedVersion:'',lists:[],notes:[],metadata:{},presets:{},relaxScenes:[],mixerMutes:{},aiPromptHistory:[]};
+const defaults = {purpose:'video',complexity:'standard',drawerOpen:true,drawerWidth:0,musicBrowseTab:'queue',tab:'queue',queueView:'queue',librarySort:'name',libraryFilterType:'all',language:OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language),theme:'dark',queue:[],index:-1,history:[],positions:{},trackSettings:{},favorites:[],playCounts:{},visualizer:true,visualizerStyle:'spectrum',meditationStats:{sessions:0,minutes:0},meditationPresets:[],meditationHistory:[],workoutHistory:[],modeVisibility:{relax:true,meditation:true,workout:true},rampingPresets:[],panicKey:'',panicDisplay:'black',panicText:'',panicImage:'',skippedVersion:'',lists:[],notes:[],metadata:{},presets:{},relaxScenes:[],mixerMutes:{},aiPromptHistory:[],audioDeviceId:'',deviceProfiles:{},crossfadeSeconds:0,shadowingMode:false,watchFolders:[],trayOnClose:false,miniAlwaysOnTop:false,miniOpacity:1};
 const workoutPlans = {
   core:{name:'体幹を作る',entries:[['デッドバグ',30,'仰向けで腰を床に近づけ、呼吸を止めずに手足をゆっくり動かします。'],['プランク',30,'頭からかかとまで一直線。お腹を引き締め、腰を反らさないでください。'],['サイドプランク（右）',20,'右ひじを肩の下に置き、体を一直線に保ちます。'],['サイドプランク（左）',20,'左ひじを肩の下に置き、体を一直線に保ちます。'],['バードドッグ',30,'四つ這いで対角の手足を伸ばし、骨盤を安定させます.']]},
   posture:{name:'姿勢・肩まわり',entries:[['キャット・カウ',40,'背中を丸め、次に胸を開きます。呼吸に合わせてゆっくり動きます。'],['肩回し',40,'肩をすくめず、大きな円を描くように回します。'],['バードドッグ',30,'背中を長く保ち、腰をひねらないようにします。'],['ヒップリフト',40,'かかとで床を押し、お尻を締めて骨盤を持ち上げます。']]},
@@ -52,6 +52,15 @@ const trackInfo = new Map();
 let gapless, gaplessSeek = 0, gaplessAttempt = 0;
 let sourceConversion, selectedAudio, configVersion = '1.0.0';
 let state, config, current, generation = 0, sourceGeneration = 0, mini = false, fullScreen = false;
+let editingPlaylistIndex = -1, lastSelectedLibraryId = null, lastCatalogIds = [];
+const selectedLibraryIds = new Set();
+const VIDEO_FILE_EXTS = new Set(['mp4','m4v','mov','mkv','webm','avi','wmv','ts','mpg','mpeg','ogv']);
+const isVideoItem = item => {
+  if (!item) return false;
+  if (state?.metadata?.[item.id]?.hasVideo !== undefined) return Boolean(state.metadata[item.id].hasVideo);
+  const ext = (item.ext || (item.name || '').split('.').pop() || '').toLowerCase();
+  return VIDEO_FILE_EXTS.has(ext);
+};
 let soundPanel, audio, audioPending, fadePromise, timer, session, workoutSession, segment = [], sleepFactor = 1, replayRate, activeLan, guideAudio, guideAudioContext, guideAudioSource, subtitleToggleSelection = '';
 let workoutCacheKey = '', guideSpeechRevision = 0;
 let saveTimeout, statusTimer, lastStatus = 0, lastPosition = 0, selectedTextTrack, draggedIndex;
@@ -640,6 +649,12 @@ function renderMode() {
   $('details').dataset.tooltip = $('details').getAttribute('aria-label');
   $('details').removeAttribute('title');
   $('sidebar').hidden = !drawer;
+  if ($('drawerResizer')) $('drawerResizer').hidden = !drawer;
+  if (state.drawerWidth >= 260 && state.drawerWidth <= 640) {
+    document.body.style.setProperty('--drawer-width',Math.round(state.drawerWidth)+'px');
+  } else {
+    document.body.style.removeProperty('--drawer-width');
+  }
   $('drawerToggle').setAttribute('aria-expanded',drawer);
   $('queueView').value = state.queueView;
   $('quickLanguage').value = state.language;
@@ -752,6 +767,128 @@ function playNext(id, fromIndex) {
   }
   status(tr('次に再生: ','Up next: ')+itemName(id));
 }
+async function addIdsToPlaylist(ids) {
+  const unique = [...new Set((ids || []).filter(id => items.has(id)))];
+  if (!unique.length) return;
+  const wrap = element('div',null,'settings-pane');
+  const select = document.createElement('select');
+  select.append(option(tr('新しいプレイリストを作成…','Create new playlist…'),'__new__'));
+  (state.lists || []).forEach((list,idx) => select.append(option(`${list.name} (${list.ids.length})`,String(idx))));
+  if (state.lists?.length) select.value = '0';
+  const nameInput = textInput('text','');
+  nameInput.placeholder = tr('新しいプレイリスト名','New playlist name');
+  const nameField = labelled(tr('新しいプレイリスト名','New playlist name'),nameInput);
+  const syncVisibility = () => {
+    const isNew = select.value === '__new__';
+    nameField.hidden = !isNew;
+    nameInput.required = isNew;
+  };
+  select.onchange = syncVisibility;
+  syncVisibility();
+  wrap.append(labelled(tr('追加先のプレイリスト','Target playlist'),select),nameField);
+  if (!await modal(tr('プレイリストへ追加（{count}曲）','Add to playlist ({count} tracks)',{count:unique.length}),wrap)) return;
+  if (select.value === '__new__') {
+    const name = nameInput.value.trim();
+    if (!name) return;
+    state.lists.push({name,ids:unique});
+    editingPlaylistIndex = state.lists.length - 1;
+    status(tr('プレイリスト「{name}」を作成して追加しました。','Created playlist "{name}" and added tracks.',{name}));
+  } else {
+    const list = state.lists[Number(select.value)];
+    if (!list) return;
+    list.ids = [...list.ids,...unique];
+    status(tr('「{name}」に{count}曲を追加しました。','Added {count} tracks to "{name}".',{name:list.name,count:unique.length}));
+  }
+  save();
+  renderLists();
+}
+async function relocateLibraryItem(id) {
+  if (!api.relocateFile) return;
+  try {
+    const updated = await api.relocateFile(id);
+    if (!updated) return;
+    items.set(updated.id,updated);
+    trackInfo.delete(updated.id);
+    renderLists();
+    inspectItem(updated,true).catch(() => {});
+    status(tr('ファイルを再リンクしました: ','Relocated file: ') + updated.name);
+  } catch (error) {
+    status(error.message);
+  }
+}
+function renderPlaylistEditor() {
+  const host = $('playlistEditor');
+  if (!host) return;
+  const list = state.lists?.[editingPlaylistIndex];
+  if (!list) {
+    editingPlaylistIndex = -1;
+    host.hidden = true;
+    host.replaceChildren();
+    return;
+  }
+  host.hidden = false;
+  host.replaceChildren();
+  const totalSec = list.ids.reduce((sum,id) => sum + (Number(state.metadata[id]?.duration) || 0),0);
+  const head = element('div',null,'playlist-editor-head');
+  const titleWrap = document.createElement('div');
+  titleWrap.append(
+    element('strong',list.name),
+    element('div',tr('{count}曲','{count} tracks',{count:list.ids.length}) + (totalSec > 0 ? ' · ' + clock(totalSec) : ''),'playlist-editor-meta')
+  );
+  const actions = element('div',null,'playlist-editor-actions');
+  actions.append(
+    button(tr('名前変更','Rename'),async () => {
+      const input = textInput('text',list.name);
+      input.required = true;
+      if (await modal(tr('プレイリスト名を変更','Rename playlist'),labelled(tr('名前','Name'),input)) && input.value.trim()) {
+        list.name = input.value.trim(); save(); renderLists();
+      }
+    }),
+    ...(current?.id && items.has(current.id) ? [button(tr('+ 再生中を追加','+ Add current'),() => {
+      list.ids.push(current.id); save(); renderLists();
+    })] : []),
+    button(tr('閉じる','Close'),() => { editingPlaylistIndex = -1; renderPlaylistEditor(); })
+  );
+  head.append(titleWrap,actions);
+  const ul = element('ul',null,'items');
+  let dragIdx;
+  const moveEntry = (from,to) => {
+    if (to < 0 || to >= list.ids.length || from === to) return;
+    const [entry] = list.ids.splice(from,1);
+    list.ids.splice(to,0,entry);
+    save(); renderLists();
+  };
+  list.ids.forEach((id,idx) => {
+    const li = row(ul,`${idx+1}. ${itemName(id)}`,() => {
+      const playable = list.ids.map(itemId => items.get(itemId)).filter(Boolean);
+      const startPos = playable.findIndex(item => item.id === id);
+      if (playable.length) {
+        state.queue = playable.map(item => item.id);
+        state.index = -1;
+        select(Math.max(0,startPos));
+      }
+    },[
+      button('↑',() => moveEntry(idx,idx-1)),
+      button('↓',() => moveEntry(idx,idx+1)),
+      button('×',() => { list.ids.splice(idx,1); save(); renderLists(); })
+    ]);
+    li.draggable = true;
+    li.ondragstart = event => { dragIdx = idx; event.dataTransfer.setData('text/plain',String(idx)); };
+    li.ondragend = () => { dragIdx = undefined; };
+    li.ondragover = event => event.preventDefault();
+    li.ondrop = event => { if (dragIdx !== undefined) { event.preventDefault(); moveEntry(dragIdx,idx); } };
+  });
+  if (!list.ids.length) ul.append(element('li',tr('このプレイリストには曲がありません。','This playlist has no tracks.'),'empty-list'));
+  host.append(head,ul);
+}
+function updateLibraryBulkBar() {
+  for (const id of [...selectedLibraryIds]) if (!items.has(id)) selectedLibraryIds.delete(id);
+  const bar = $('libraryBulkBar');
+  if (!bar) return;
+  const count = selectedLibraryIds.size;
+  bar.hidden = count === 0;
+  if ($('libraryBulkCount')) $('libraryBulkCount').textContent = tr('{count}件を選択中','{count} selected',{count});
+}
 function renderLists() {
   $('queueCount').value = tr('{count}項目','{count} items',{count:state.queue.length});
   $('shuffleQueue').disabled = state.queue.length-(state.index >= 0 ? 1 : 0) < 2;
@@ -776,18 +913,38 @@ function renderLists() {
     li.ondragend = () => { draggedIndex = undefined; };
     li.ondragover = event => event.preventDefault();
     li.ondrop = event => { if (draggedIndex !== undefined) { event.preventDefault(); move(draggedIndex,index); } };
+    li.oncontextmenu = event => {
+      event.preventDefault();
+      openContextMenu([
+        {label:tr('再生','Play'),action:() => select(index)},
+        ...(index !== state.index && state.index >= 0 ? [{label:tr('次に再生','Play next'),action:() => playNext(id,index)}] : []),
+        {label:tr('プレイリストへ追加…','Add to playlist…'),action:() => addIdsToPlaylist([id])},
+        {separator:true},
+        {label:tr('キューから削除','Remove from queue'),danger:true,action:() => remove(index)}
+      ],event,li);
+    };
   });
-  state.lists.forEach((list,index) => row($('listItems'),list.name+' ('+list.ids.length+')',() => appendToQueue(list.ids),[
+  state.lists.forEach((list,index) => row($('listItems'),list.name+' ('+list.ids.length+')',() => {
+    editingPlaylistIndex = editingPlaylistIndex === index ? -1 : index;
+    renderPlaylistEditor();
+  },[
+    button(editingPlaylistIndex === index ? tr('編集中','Editing') : tr('編集','Edit'),() => {
+      editingPlaylistIndex = editingPlaylistIndex === index ? -1 : index;
+      renderPlaylistEditor();
+    }),
     button(tr('末尾へ追加','Add to end'),() => appendToQueue(list.ids)),
     button(tr('置き換えて再生','Replace queue and play'),() => {
       if (!state.queue.length || confirm(tr('現在の再生キューをこのプレイリストで置き換えて再生しますか？','Replace the current queue with this playlist and play?'))) loadList(list.ids);
     }),
     button(tr('候補として開く','Open as draft'),() => { loadDraft(list.ids); state.tab = 'ai'; state.drawerOpen = true; renderMode(); save(); }),
     controlHint(button('⬇',() => exportM3u(list)),'M3U8書き出し','Export M3U8'),
-    button('×',() => { if (confirm(tr('プレイリストを削除しますか？','Delete this playlist?'))) { state.lists.splice(index,1); save(); renderLists(); } })
+    button('×',() => { if (confirm(tr('プレイリストを削除しますか？','Delete this playlist?'))) { state.lists.splice(index,1); if (editingPlaylistIndex === index) editingPlaylistIndex = -1; else if (editingPlaylistIndex > index) editingPlaylistIndex--; save(); renderLists(); } })
   ]));
+  renderPlaylistEditor();
   state.history.forEach(id => row($('historyItems'),itemName(id),() => enqueue([items.get(id)],true)));
   const group = value('group');
+  const sortMode = $('librarySort') ? value('librarySort') : 'name';
+  const filterType = $('libraryFilterType') ? value('libraryFilterType') : 'all';
   const libraryFilter = value('libraryFilter').trim().toLowerCase();
   const groupName = id => state.metadata[id]?.[group] || tr('未設定','Unknown');
   const inPlaylists = new Map();
@@ -797,7 +954,27 @@ function renderLists() {
       inPlaylists.get(id).push(list.name);
     }
   }
-  const catalog = [...items.values()].filter(item => !item.youtube && matchesFilter(item.id,libraryFilter)).sort((a,b) => (group === 'name' ? 0 : groupName(a.id).localeCompare(groupName(b.id))) || a.name.localeCompare(b.name));
+  const sortCompare = (a,b) => {
+    if (group !== 'name') {
+      const g = groupName(a.id).localeCompare(groupName(b.id));
+      if (g !== 0) return g;
+    }
+    if (sortMode === 'added') return (b.addedAt || 0) - (a.addedAt || 0) || itemName(a.id).localeCompare(itemName(b.id));
+    if (sortMode === 'plays') return (state.playCounts?.[b.id] || 0) - (state.playCounts?.[a.id] || 0) || itemName(a.id).localeCompare(itemName(b.id));
+    if (sortMode === 'duration') return (state.metadata[b.id]?.duration || 0) - (state.metadata[a.id]?.duration || 0) || itemName(a.id).localeCompare(itemName(b.id));
+    if (sortMode === 'favorite') return Number(isFavorite(b.id)) - Number(isFavorite(a.id)) || itemName(a.id).localeCompare(itemName(b.id));
+    return itemName(a.id).localeCompare(itemName(b.id));
+  };
+  const matchesType = item => {
+    if (filterType === 'video') return isVideoItem(item);
+    if (filterType === 'audio') return !isVideoItem(item);
+    if (filterType === 'favorites') return isFavorite(item.id);
+    if (filterType === 'unlisted') return !inPlaylists.has(item.id);
+    if (filterType === 'missing') return Boolean(item.missing);
+    return true;
+  };
+  const catalog = [...items.values()].filter(item => !item.youtube && matchesType(item) && matchesFilter(item.id,libraryFilter)).sort(sortCompare);
+  lastCatalogIds = catalog.map(item => item.id);
   let previous;
   for (const item of catalog) {
     if (group !== 'name' && groupName(item.id) !== previous) {
@@ -807,24 +984,83 @@ function renderLists() {
       header.textContent = previous;
       $('library').append(header);
     }
-    const li = row($('library'),itemName(item.id),() => enqueue([item],true),[
-      button(tr('末尾へ追加','Add to end'),() => appendToQueue([item.id])),
+    const actions = [
+      ...(item.missing ? [button(tr('再リンク','Relocate'),() => relocateLibraryItem(item.id))] : [button(tr('末尾へ追加','Add to end'),() => appendToQueue([item.id]))]),
+      controlHint(button('+☰',() => addIdsToPlaylist([item.id])),'プレイリストへ追加','Add to playlist'),
       controlHint(button(isFavorite(item.id) ? '★' : '☆',() => toggleFavorite(item.id)),'お気に入り','Favorite'),
       controlHint(button('⤵',() => playNext(item.id)),'次に再生','Play next'),
       controlHint(button('×',() => removeFromLibrary(item.id)),'ライブラリから削除','Remove from library')
-    ]);
+    ];
+    const li = row($('library'),itemName(item.id),event => {
+      if (event?.shiftKey && lastSelectedLibraryId) {
+        const a = lastCatalogIds.indexOf(lastSelectedLibraryId), b = lastCatalogIds.indexOf(item.id);
+        if (a >= 0 && b >= 0) {
+          for (let i = Math.min(a,b); i <= Math.max(a,b); i++) selectedLibraryIds.add(lastCatalogIds[i]);
+          renderLists(); return;
+        }
+      }
+      if (event?.metaKey || event?.ctrlKey) {
+        if (selectedLibraryIds.has(item.id)) selectedLibraryIds.delete(item.id);
+        else selectedLibraryIds.add(item.id);
+        lastSelectedLibraryId = item.id;
+        renderLists(); return;
+      }
+      if (item.missing) relocateLibraryItem(item.id);
+      else enqueue([item],true);
+    },actions);
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.className = 'library-check';
+    check.checked = selectedLibraryIds.has(item.id);
+    check.setAttribute('aria-label',tr('選択','Select') + ': ' + itemName(item.id));
+    check.onclick = event => {
+      event.stopPropagation();
+      if (event.shiftKey && lastSelectedLibraryId) {
+        const a = lastCatalogIds.indexOf(lastSelectedLibraryId), b = lastCatalogIds.indexOf(item.id);
+        if (a >= 0 && b >= 0) {
+          for (let i = Math.min(a,b); i <= Math.max(a,b); i++) selectedLibraryIds.add(lastCatalogIds[i]);
+          renderLists(); return;
+        }
+      }
+      if (check.checked) selectedLibraryIds.add(item.id);
+      else selectedLibraryIds.delete(item.id);
+      lastSelectedLibraryId = item.id;
+      li.classList.toggle('is-selected',check.checked);
+      updateLibraryBulkBar();
+    };
+    li.classList.toggle('is-selected',check.checked);
+    li.prepend(check);
+    li.oncontextmenu = event => {
+      event.preventDefault();
+      const targetIds = selectedLibraryIds.has(item.id) && selectedLibraryIds.size > 1 ? [...selectedLibraryIds] : [item.id];
+      openContextMenu([
+        ...(!item.missing ? [{label:tr('再生','Play'),action:() => enqueue([item],true)},{label:tr('次に再生','Play next'),action:() => playNext(item.id)},{label:tr('末尾へ追加','Add to end'),action:() => appendToQueue(targetIds)}] : [{label:tr('ファイルを再リンク…','Relocate file…'),action:() => relocateLibraryItem(item.id)}]),
+        {label:tr('プレイリストへ追加…','Add to playlist…'),action:() => addIdsToPlaylist(targetIds)},
+        {label:isFavorite(item.id) ? tr('お気に入り解除','Remove favorite') : tr('お気に入りに追加','Add to favorites'),action:() => toggleFavorite(item.id)},
+        {separator:true},
+        {label:targetIds.length > 1 ? tr('選択した{count}件を削除','Remove {count} selected',{count:targetIds.length}) : tr('ライブラリから削除','Remove from library'),danger:true,action:async () => {
+          for (const tid of targetIds) await removeFromLibrary(tid);
+          selectedLibraryIds.clear();
+          updateLibraryBulkBar();
+        }}
+      ],event,li);
+    };
     const listNames = inPlaylists.get(item.id);
-    if (listNames?.length) {
-      const label = listNames.length === 1
-        ? tr('プレイリスト: {name}','Playlist: {name}',{name:listNames[0]})
-        : tr('プレイリスト ({count}): {names}','Playlists ({count}): {names}',{count:listNames.length,names:listNames.join(', ')});
-      const tag = element('span',label,'library-playlist-tag');
-      tag.title = listNames.join(', ');
+    if (listNames?.length || item.missing) {
       const tagRow = element('div',null,'library-playlist-row');
-      tagRow.append(tag);
-      li.firstElementChild.after(tagRow);
+      if (item.missing) tagRow.append(element('span',tr('リンク切れ','Missing'),'library-missing-tag'));
+      if (listNames?.length) {
+        const label = listNames.length === 1
+          ? tr('プレイリスト: {name}','Playlist: {name}',{name:listNames[0]})
+          : tr('プレイリスト ({count}): {names}','Playlists ({count}): {names}',{count:listNames.length,names:listNames.join(', ')});
+        const tag = element('span',label,'library-playlist-tag');
+        tag.title = listNames.join(', ');
+        tagRow.append(tag);
+      }
+      li.querySelector('.item-name').after(tagRow);
     }
   }
+  updateLibraryBulkBar();
   state.notes.forEach((note,index) => row($('noteItems'),clock(note.time) + ' · ' + note.text,() => {
     if (current?.id === note.id) seek(note.time);
     else enqueue([items.get(note.id)],true,note.time);
@@ -843,6 +1079,90 @@ function renderLists() {
     historyItems:tr('再生履歴はまだありません。','No playback history yet.'),library:tr('ライブラリに曲がありません。','Your library is empty.')};
   for (const [id,label] of Object.entries(empty)) if (!$(id).children.length) $(id).append(element('li',label,'empty-list'));
   $('presets').replaceChildren(option(tr('設定プリセット','Presets'),''),...Object.keys(state.presets).map(key => option(key,key)));
+  renderMusicBrowser();
+}
+function renderMusicBrowser() {
+  const listEl = $('musicQuickList');
+  if (!listEl) return;
+  const tab = ['queue','albums','playlists'].includes(state.musicBrowseTab) ? state.musicBrowseTab : 'queue';
+  document.querySelectorAll('#musicBrowseTabs [data-music-tab]').forEach(btn => {
+    btn.setAttribute('aria-current',String(btn.dataset.musicTab === tab));
+  });
+  listEl.replaceChildren();
+  const makeThumb = (id,fallback) => {
+    const box = element('span',null,'music-quick-thumb');
+    const cover = art.get(id);
+    if (cover) {
+      const img = document.createElement('img');
+      img.src = cover; img.alt = '';
+      box.append(img);
+    } else box.textContent = fallback;
+    return box;
+  };
+  const makeEntry = (title,sub,thumb,active,onClick) => {
+    const li = document.createElement('li');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'music-quick-item' + (active ? ' is-active' : '');
+    const info = element('span',null,'music-quick-info');
+    info.append(element('span',title,'music-quick-title'),element('span',sub,'music-quick-sub'));
+    btn.append(thumb,info);
+    btn.onclick = onClick;
+    li.append(btn);
+    listEl.append(li);
+  };
+  if (tab === 'queue') {
+    state.queue.forEach((id,idx) => {
+      const meta = state.metadata[id] || {};
+      const sub = [meta.artist,meta.duration ? clock(meta.duration) : ''].filter(Boolean).join(' · ') || tr('キュー #{n}','Queue #{n}',{n:idx+1});
+      makeEntry(itemName(id),sub,makeThumb(id,idx === state.index ? '▶' : '♫'),idx === state.index,() => playIndex(idx));
+    });
+    if (!state.queue.length) {
+      const li = element('li',null,'music-quick-empty');
+      li.append(element('span',tr('再生キューが空です。','Your queue is empty.')),button(tr('ファイルを開く','Open files'),() => $('open').click()));
+      listEl.append(li);
+    }
+  } else if (tab === 'albums') {
+    const albums = new Map();
+    for (const item of items.values()) {
+      if (item.youtube) continue;
+      const album = state.metadata[item.id]?.album || tr('アルバム未設定','Unknown album');
+      const artist = state.metadata[item.id]?.artist || '';
+      if (!albums.has(album)) albums.set(album,{name:album,artist,ids:[]});
+      albums.get(album).ids.push(item.id);
+    }
+    for (const album of [...albums.values()].sort((a,b) => a.name.localeCompare(b.name))) {
+      const firstId = album.ids.find(id => art.has(id)) || album.ids[0];
+      const sub = [album.artist,tr('{count}曲','{count} tracks',{count:album.ids.length})].filter(Boolean).join(' · ');
+      makeEntry(album.name,sub,makeThumb(firstId,'💿'),false,() => {
+        const list = album.ids.map(id => items.get(id)).filter(Boolean);
+        if (list.length) enqueue(list,true);
+      });
+    }
+    if (!albums.size) {
+      const li = element('li',null,'music-quick-empty');
+      li.append(element('span',tr('ライブラリに曲がありません。','Your library is empty.')),button(tr('ファイルを開く','Open files'),() => $('open').click()));
+      listEl.append(li);
+    }
+  } else {
+    const favIds = (state.favorites || []).filter(id => items.has(id));
+    if (favIds.length) {
+      makeEntry(tr('お気に入り','Favorites'),tr('{count}曲','{count} tracks',{count:favIds.length}),makeThumb(favIds[0],'★'),false,() => {
+        enqueue(favIds.map(id => items.get(id)).filter(Boolean),true);
+      });
+    }
+    for (const list of state.lists || []) {
+      const validIds = (list.ids || []).filter(id => items.has(id));
+      makeEntry(list.name,tr('{count}曲','{count} tracks',{count:validIds.length}),makeThumb(validIds[0],'☰'),false,() => {
+        if (validIds.length) enqueue(validIds.map(id => items.get(id)).filter(Boolean),true);
+      });
+    }
+    if (!listEl.children.length) {
+      const li = element('li',null,'music-quick-empty');
+      li.append(element('span',tr('保存済みのプレイリストはありません。','No saved playlists.')));
+      listEl.append(li);
+    }
+  }
 }
 async function initializeAudio() {
   if (audioPending) return audioPending;
@@ -882,10 +1202,99 @@ function updateAudio() {
   const {context,volume,offset} = audio;
   volume.gain.setTargetAtTime(Number(value('volume')) * sleepFactor,context.currentTime,.025);
   audio.setSound(state.sound);
-  audio.setPitch(varispeedTuning() ? 0 : Number(value('tuning')),value('normalize'));
+  const norm = Boolean(value('normalize'));
+  const rgDb = current && Number.isFinite(state?.metadata?.[current.id]?.replayGainDb) ? state.metadata[current.id].replayGainDb : null;
+  const useReplayGain = norm && rgDb !== null;
+  audio.setReplayGain?.(useReplayGain ? rgDb : 0);
+  audio.setPitch(varispeedTuning() ? 0 : Number(value('tuning')),norm && !useReplayGain);
   const delaySeconds = limit(value('audioOffset'),0,2);
   offset.delayTime.setTargetAtTime(delaySeconds,context.currentTime,.03);
   audio.setDelay?.(delaySeconds > .0001);
+}
+let crossfadeNode, crossfadeGainNode, crossfadeTimer = 0, crossfading = false;
+function stopCrossfadeDeck() {
+  clearTimeout(crossfadeTimer);
+  crossfading = false;
+  const deck = $('crossfadeDeck');
+  if (deck && !deck.paused) { try { deck.pause(); } catch {} }
+}
+async function pollCrossfade() {
+  const cfSec = limit(Number(state?.crossfadeSeconds ?? value('crossfadeSeconds')) || 0,0,12);
+  if (cfSec <= 0 || crossfading || !current || current.youtube || isVideoItem(current) || playbackPaused() || gapless?.active || segment.length === 2) return;
+  if (value('repeat') === 'one') return;
+  const dur = media.duration, pos = media.currentTime;
+  if (!Number.isFinite(dur) || dur <= cfSec + 2 || dur - pos > cfSec || dur - pos <= .15) return;
+  const nextIndex = state.index + 1 < state.queue.length ? state.index + 1 : (value('repeat') === 'all' && state.queue.length > 1 ? 0 : -1);
+  if (nextIndex < 0) return;
+  const nextItem = items.get(state.queue[nextIndex]);
+  if (!nextItem || nextItem.youtube || nextItem.missing || isVideoItem(nextItem)) return;
+  crossfading = true;
+  const deck = $('crossfadeDeck');
+  if (deck && media.currentSrc) {
+    try {
+      if (audio && !crossfadeNode) {
+        crossfadeNode = audio.context.createMediaElementSource(deck);
+        crossfadeGainNode = audio.context.createGain();
+        crossfadeNode.connect(crossfadeGainNode).connect(audio.input);
+      }
+      deck.src = media.currentSrc;
+      deck.currentTime = media.currentTime;
+      deck.playbackRate = media.playbackRate;
+      deck.preservesPitch = media.preservesPitch;
+      const actualDur = Math.max(.3,Math.min(cfSec,dur - pos));
+      if (audio && crossfadeGainNode) {
+        const t = audio.context.currentTime;
+        crossfadeGainNode.gain.cancelScheduledValues(t);
+        crossfadeGainNode.gain.setValueAtTime(1,t);
+        crossfadeGainNode.gain.linearRampToValueAtTime(0,t + actualDur);
+      } else {
+        deck.volume = Number(value('volume'));
+      }
+      await deck.play().catch(() => {});
+      crossfadeTimer = setTimeout(() => { try { deck.pause(); } catch {} crossfading = false; },actualDur * 1000 + 80);
+      await select(nextIndex,{autoplay:true,manual:false});
+      if (audio) {
+        const t = audio.context.currentTime;
+        audio.fade.gain.cancelScheduledValues(t);
+        audio.fade.gain.setValueAtTime(0,t);
+        audio.fade.gain.linearRampToValueAtTime(1,t + actualDur);
+      }
+      return;
+    } catch {}
+  }
+  crossfading = false;
+}
+async function refreshAudioDevices() {
+  const selectEl = $('audioOutputDevice');
+  if (!selectEl || !navigator.mediaDevices?.enumerateDevices) return;
+  try {
+    const devices = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audiooutput');
+    const selected = state?.audioDeviceId || '';
+    selectEl.replaceChildren(option(tr('システム既定','System default'),''));
+    const seen = new Set(['']);
+    for (const dev of devices) {
+      if (!dev.deviceId || seen.has(dev.deviceId)) continue;
+      seen.add(dev.deviceId);
+      const label = dev.label || tr('オーディオ出力','Audio output') + ` (${dev.deviceId.slice(0,6)})`;
+      selectEl.append(option(label,dev.deviceId));
+    }
+    selectEl.value = seen.has(selected) ? selected : '';
+  } catch {}
+}
+async function applyAudioOutputDevice(deviceId, {autoProfile = true} = {}) {
+  const id = deviceId || '';
+  state.audioDeviceId = id;
+  try { if (typeof media.setSinkId === 'function') await media.setSinkId(id); } catch {}
+  try { if (typeof $('crossfadeDeck')?.setSinkId === 'function') await $('crossfadeDeck').setSinkId(id); } catch {}
+  try { if (typeof audio?.context?.setSinkId === 'function') await audio.context.setSinkId(id); } catch {}
+  if (autoProfile && state.autoDeviceProfile) {
+    const mapped = state.deviceProfiles?.[id || 'default'];
+    if (mapped && outputProfiles[mapped]) {
+      await applyOutputProfile(mapped,{fromAuto:true});
+      status(tr('出力プロファイルを自動切替しました: ','Auto-switched output profile: ') + mapped,2200);
+    }
+  }
+  save();
 }
 function syncMixer() {
   write('mixMusic',value('volume'));
@@ -1238,12 +1647,16 @@ function syncOutputProfile() {
     btn.setAttribute('aria-pressed',String(Boolean(active)));
   }
 }
-async function applyOutputProfile(name) {
+async function applyOutputProfile(name, {fromAuto = false} = {}) {
   const profile = outputProfiles[name];
   if (!profile) return;
   state.sound = OnigiriSound.settings({...state.sound,...profile});
   soundPanel.replace(state.sound);
   syncOutputProfile();
+  if (!fromAuto && state.autoDeviceProfile) {
+    state.deviceProfiles ||= {};
+    state.deviceProfiles[state.audioDeviceId || 'default'] = name;
+  }
   if (await awakeAudio()) updateAudio();
   save();
 }
@@ -1395,6 +1808,7 @@ async function play(revision = generation) {
 function toggle() { if (playbackPaused()) play(); else pausePlayback(); }
 function stop() {
   generation++;
+  stopCrossfadeDeck();
   sourceConversion?.abort();
   pausePlayback();
   audio?.clearReverb();
@@ -1580,21 +1994,32 @@ function parseSubtitles(text, name) {
   return cues;
 }
 async function inspectItem(item, cover = false) {
-  if (!item || item.youtube || item.url) return;
+  if (!item || item.youtube || item.url || item.missing) return;
   const info = trackInfo.get(item.id) || await api.inspect(item.id);
   trackInfo.set(item.id,info);
-  state.metadata[item.id] = {...{artist:info.artist,album:info.album,title:info.title,duration:info.duration},...state.metadata[item.id]};
+  state.metadata[item.id] = {
+    ...{artist:info.artist,album:info.album,title:info.title,duration:info.duration,hasVideo:info.hasVideo,replayGainDb:info.replayGainDb},
+    ...state.metadata[item.id],
+    ...(info.replayGainDb != null ? {replayGainDb:info.replayGainDb} : {}),
+    ...(info.hasVideo !== undefined ? {hasVideo:info.hasVideo} : {})
+  };
+  if (info.artworkDataUrl && !art.has(item.id)) {
+    art.set(item.id,info.artworkDataUrl);
+  }
   if (current?.id === item.id) {
     $('title').textContent = itemName(item.id);
     trackControls();
     refreshArt();
+    updateAudio();
   }
+  renderMusicBrowser();
   save();
   if (cover && info.artwork !== undefined && !art.has(item.id)) {
     const image = await api.extract(item.id,info.artwork,true);
     if (art.has(item.id)) return;
     art.set(item.id,image);
     if (current?.id === item.id) refreshArt();
+    renderMusicBrowser();
   }
 }
 async function inspectCatalog(entries) {
@@ -1669,7 +2094,22 @@ function renderTranscriptLines() {
   }
   $('transcriptLines').replaceChildren(...entries.map(cue => {
     const li = document.createElement('li');
-    li.append(button(clock(cue.startTime)+'  '+cue.text.replace(/\n/g,' '),() => seek(cue.startTime + Number(value('subtitleOffset')))));
+    const wrap = element('div',null,'transcript-cue-row');
+    const jumpBtn = button(clock(cue.startTime)+'  '+cue.text.replace(/\n/g,' '),() => seek(cue.startTime + Number(value('subtitleOffset'))),'cue-jump');
+    const loopBtn = controlHint(button('A–B',() => {
+      const offset = Number(value('subtitleOffset'));
+      const start = Math.max(0,cue.startTime + offset);
+      const end = Math.max(start + .2,cue.endTime + offset);
+      segment = [start,end];
+      gapless?.schedule();
+      rememberTrackSettings();
+      save();
+      seek(start);
+      play();
+      status(tr('字幕区間をリピート: ','Looping subtitle: ') + clock(start) + ' – ' + clock(end),2400);
+    },'cue-loop'),'この字幕をA–Bリピート','Loop this subtitle (A–B)');
+    wrap.append(jumpBtn,loopBtn);
+    li.append(wrap);
     return li;
   }));
 }
@@ -1717,14 +2157,14 @@ function addBookmark() {
   renderLists(); save();
   status(tr('しおりを追加しました: ','Bookmark added: ')+clock(at),3500);
 }
-let captionSnapshot = '';
+let captionSnapshot = '', shadowingCue = null, shadowingPausedEnd = -1;
 function showCaption() {
   const time = playbackTime() - Number(value('subtitleOffset'));
   const entries = cues();
   renderTranscriptLines();
   const activeIndex = entries.findIndex(cue => cue.startTime <= time && cue.endTime > time);
   if (activeIndex !== activeTranscriptIndex) {
-    const buttons = $('transcriptLines').querySelectorAll('button');
+    const buttons = $('transcriptLines').querySelectorAll('button.cue-jump');
     if (activeTranscriptIndex >= 0) buttons[activeTranscriptIndex]?.classList.remove('is-active');
     if (activeIndex >= 0) {
       const target = buttons[activeIndex];
@@ -1732,6 +2172,21 @@ function showCaption() {
       if ($('transcriptPanel').open) target?.scrollIntoView({block:'nearest',behavior:'smooth'});
     }
     activeTranscriptIndex = activeIndex;
+  }
+  if (state?.shadowingMode && !playbackPaused() && entries.length && current && !current.youtube && segment.length !== 2) {
+    if (activeIndex >= 0) {
+      const cue = entries[activeIndex];
+      if (!shadowingCue || shadowingCue.endTime !== cue.endTime) {
+        if (Math.abs(cue.endTime - shadowingPausedEnd) > .15) shadowingCue = cue;
+      }
+    } else if (shadowingCue && time >= shadowingCue.endTime - .04) {
+      shadowingPausedEnd = shadowingCue.endTime;
+      shadowingCue = null;
+      pausePlayback();
+      status(tr('シャドーイング一時停止（Spaceで続行 / Rでリプレイ）','Shadowing paused (Space to continue / R to replay)'),3000);
+    }
+  } else if (!state?.shadowingMode) {
+    shadowingCue = null; shadowingPausedEnd = -1;
   }
   const active = entries.filter(cue => cue.startTime <= time && cue.endTime > time);
   const caption = active.map(cue => cue.text).join('\n');
@@ -1772,8 +2227,29 @@ function applyVideoTransform() {
   const mirror = $('videoMirror')?.checked;
   const bright = Number($('videoBrightness')?.value || 1);
   const contrast = Number($('videoContrast')?.value || 1);
-  media.style.transform = `${mirror ? 'scaleX(-1) ' : ''}rotate(${videoRotation}deg)`;
-  media.style.filter = bright === 1 && contrast === 1 ? '' : `brightness(${bright}) contrast(${contrast})`;
+  const sat = Number($('videoSaturation')?.value ?? 1);
+  const zoom = Number($('videoZoom')?.value || 1);
+  const aspect = $('videoAspect')?.value || 'auto';
+  const parts = [];
+  if (mirror) parts.push('scaleX(-1)');
+  if (zoom !== 1) parts.push(`scale(${zoom})`);
+  if (videoRotation) parts.push(`rotate(${videoRotation}deg)`);
+  media.style.transform = parts.join(' ');
+  const filters = [];
+  if (bright !== 1) filters.push(`brightness(${bright})`);
+  if (contrast !== 1) filters.push(`contrast(${contrast})`);
+  if (sat !== 1) filters.push(`saturate(${sat})`);
+  media.style.filter = filters.join(' ');
+  if (aspect === 'cover') {
+    media.style.objectFit = 'cover';
+    media.style.aspectRatio = '';
+  } else if (aspect && aspect !== 'auto') {
+    media.style.objectFit = 'fill';
+    media.style.aspectRatio = aspect;
+  } else {
+    media.style.objectFit = '';
+    media.style.aspectRatio = '';
+  }
 }
 function updateStageTools() {
   const hasVideo = Boolean(current && !current.youtube && media.videoWidth > 0);
@@ -2061,6 +2537,7 @@ function togglePanicMode() {
 function showShortcuts() {
   const list = [
     ['Space',tr('再生 / 一時停止','Play / Pause')],
+    ['Cmd/Ctrl + K',tr('コマンドパレットを開く','Open command palette')],
     ['← / →',tr('5秒戻す / 送る','Seek -5s / +5s')],
     ['↑ / ↓',tr('音量を上げる / 下げる','Volume up / down')],
     ['M',tr('ミュート切替','Toggle mute')],
@@ -2249,6 +2726,7 @@ function updateTime() {
   if ($('seek').style.getPropertyValue('--fill') !== fill) $('seek').style.setProperty('--fill',fill);
   if (segment.length === 2 && playbackTime() >= segment[1]) seek(segment[0]);
   if (replayRate && playbackTime() >= replayRate.end) { replayRate = undefined; setSourceRate(); }
+  pollCrossfade();
   showCaption();
   const now = Date.now();
   if (now - lastStatus > 300) {
@@ -2764,9 +3242,106 @@ function exportCues(asLrc) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url),2000);
 }
+function syncMiniControls() {
+  const onTop = state?.miniAlwaysOnTop !== false;
+  const opacity = limit(Number(state?.miniOpacity ?? 1) || 1,.4,1);
+  if ($('miniPin')) $('miniPin').setAttribute('aria-pressed',String(onTop));
+  if ($('miniOpacity')) $('miniOpacity').value = String(opacity);
+}
+function openCommandPalette() {
+  const dlg = $('commandPalette');
+  const input = $('commandPaletteInput');
+  const listEl = $('commandPaletteList');
+  if (!dlg || !input || !listEl) return;
+  if (dlg.open) { dlg.close(); return; }
+  const buildCommands = () => {
+    const cmds = [
+      {group:tr('モード','Modes'),icon:'▣',title:tr('動画モード','Video mode'),run:() => { state.purpose = 'video'; renderMode(); save(); }},
+      {group:tr('モード','Modes'),icon:'♫',title:tr('音楽モード','Music mode'),run:() => { state.purpose = 'music'; renderMode(); save(); }},
+      {group:tr('モード','Modes'),icon:'☾',title:tr('リラクゼーションモード','Relaxation mode'),run:() => { state.purpose = 'relax'; renderMode(); save(); }},
+      {group:tr('モード','Modes'),icon:'◎',title:tr('瞑想モード','Meditation mode'),run:() => { state.purpose = 'meditation'; renderMode(); save(); }},
+      {group:tr('モード','Modes'),icon:'⚡',title:tr('筋トレモード','Workout mode'),run:() => { state.purpose = 'workout'; renderMode(); save(); }},
+      {group:tr('調律・音響','Sound & tuning'),icon:'♪',title:tr('調律: オリジナル (440 Hz)','Tuning: Original (440 Hz)'),run:async () => { write('tuning','0'); if (await awakeAudio()) updateAudio(); save(); }},
+      {group:tr('調律・音響','Sound & tuning'),icon:'♪',title:'A4 = 432 Hz',run:async () => { write('tuning','-31.77'); if (await awakeAudio()) updateAudio(); save(); }},
+      {group:tr('調律・音響','Sound & tuning'),icon:'♪',title:'C5 = 528 Hz',run:async () => { write('tuning','15.641287'); if (await awakeAudio()) updateAudio(); save(); }},
+      {group:tr('調律・音響','Sound & tuning'),icon:'🔊',title:tr('出力プロファイル: スピーカー','Output profile: Speaker'),run:() => applyOutputProfile('speaker')},
+      {group:tr('調律・音響','Sound & tuning'),icon:'🎧',title:tr('出力プロファイル: ヘッドホン','Output profile: Headphones'),run:() => applyOutputProfile('headphones')},
+      {group:tr('調律・音響','Sound & tuning'),icon:'🌙',title:tr('出力プロファイル: 夜間・小音量','Output profile: Night'),run:() => applyOutputProfile('night')},
+      {group:tr('操作','Actions'),icon:'＋',title:tr('ファイルを開く','Open files'),run:() => open()},
+      {group:tr('操作','Actions'),icon:'📁',title:tr('フォルダを開く','Open folder'),run:() => $('openFolder').click()},
+      {group:tr('操作','Actions'),icon:'🔗',title:tr('URLを開く','Open URL'),run:() => openUrl()},
+      {group:tr('操作','Actions'),icon:'▣',title:tr('ミニプレイヤーを切り替え','Toggle mini player'),run:() => $('mini').click()},
+      {group:tr('操作','Actions'),icon:'✨',title:tr('ビジュアライザーを全画面表示','Fullscreen visualizer'),run:() => toggleVisualizerFullscreen(true)},
+      {group:tr('操作','Actions'),icon:'🗣',title:tr('シャドーイングモードを切り替え','Toggle shadowing mode'),run:() => { state.shadowingMode = !state.shadowingMode; if ($('shadowingMode')) $('shadowingMode').checked = state.shadowingMode; save(); status(state.shadowingMode ? tr('シャドーイングを有効にしました。','Shadowing enabled.') : tr('シャドーイングを無効にしました。','Shadowing disabled.'),2200); }},
+      {group:tr('操作','Actions'),icon:'◷',title:tr('スリープタイマー: 30分','Sleep timer: 30 min'),run:() => { write('sleepMinutes','30'); $('sleepStart').click(); }},
+      {group:tr('操作','Actions'),icon:'⚙',title:tr('設定を開く','Open settings'),run:() => openSettings()},
+      {group:tr('操作','Actions'),icon:'↑',title:tr('アップデートを確認','Check for updates'),run:() => checkUpdates()}
+    ];
+    for (const [id,scene] of Object.entries(builtInRelaxScenes)) {
+      cmds.push({group:tr('シーン','Scenes'),icon:'☾',title:scene.name,run:() => { state.purpose = 'relax'; renderMode(); applyRelaxScene(id); }});
+    }
+    for (const scene of state.relaxScenes || []) {
+      cmds.push({group:tr('シーン','Scenes'),icon:'☾',title:scene.name,run:() => { state.purpose = 'relax'; renderMode(); applyRelaxScene(scene.id); }});
+    }
+    for (const list of state.lists || []) {
+      cmds.push({group:tr('プレイリスト','Playlists'),icon:'☰',title:list.name,sub:tr('{count}曲','{count} tracks',{count:list.ids.length}),run:() => loadList(list.ids)});
+    }
+    for (const item of items.values()) {
+      if (item.youtube || item.missing) continue;
+      const meta = state.metadata[item.id] || {};
+      const sub = [meta.artist,meta.album].filter(Boolean).join(' · ');
+      cmds.push({group:tr('ライブラリ','Library'),icon:isVideoItem(item) ? '▣' : '♫',title:itemName(item.id),sub,search:(itemName(item.id)+' '+sub).toLowerCase(),run:() => enqueue([item],true)});
+    }
+    return cmds;
+  };
+  const allCmds = buildCommands();
+  let filtered = allCmds.slice(0,40), activeIdx = 0;
+  const render = () => {
+    const q = input.value.trim().toLowerCase();
+    const terms = q ? q.split(/\s+/).filter(Boolean) : [];
+    filtered = (terms.length
+      ? allCmds.filter(c => {
+          const hay = (c.search || (c.title + ' ' + (c.sub || '') + ' ' + c.group)).toLowerCase();
+          return terms.every(term => hay.includes(term));
+        })
+      : allCmds).slice(0,40);
+    activeIdx = Math.max(0,Math.min(activeIdx,Math.max(0,filtered.length - 1)));
+    listEl.replaceChildren();
+    if (!filtered.length) {
+      listEl.append(element('li',tr('一致する項目がありません。','No matching commands or tracks.'),'command-palette-empty'));
+      return;
+    }
+    filtered.forEach((cmd,idx) => {
+      const li = document.createElement('li');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'command-palette-item';
+      btn.setAttribute('role','option');
+      btn.setAttribute('aria-selected',String(idx === activeIdx));
+      const main = element('span',null,'command-palette-item-main');
+      main.append(element('span',cmd.icon),element('span',cmd.title,'command-palette-item-title'));
+      btn.append(main,element('span',cmd.sub || cmd.group,'command-palette-item-sub'));
+      btn.onclick = () => { dlg.close(); cmd.run(); };
+      li.append(btn);
+      listEl.append(li);
+    });
+    listEl.querySelector('[aria-selected="true"]')?.scrollIntoView({block:'nearest'});
+  };
+  input.value = '';
+  input.oninput = () => { activeIdx = 0; render(); };
+  input.onkeydown = event => {
+    if (event.key === 'ArrowDown') { event.preventDefault(); activeIdx = (activeIdx + 1) % Math.max(1,filtered.length); render(); }
+    else if (event.key === 'ArrowUp') { event.preventDefault(); activeIdx = (activeIdx - 1 + Math.max(1,filtered.length)) % Math.max(1,filtered.length); render(); }
+    else if (event.key === 'Enter' && filtered[activeIdx]) { event.preventDefault(); const chosen = filtered[activeIdx]; dlg.close(); chosen.run(); }
+  };
+  dlg.onclick = event => { if (event.target === dlg) dlg.close(); };
+  render();
+  dlg.showModal();
+  input.focus();
+}
 function wire() {
   trackAnchor = $('cc');
-  const popovers = [[$('lanPopover'),$('lanButton'),'end'],[$('trackTools'),$('cc'),'end'],[$('sleepPopover'),$('sleepButton'),'end']];
+  const popovers = [[$('lanPopover'),$('lanButton'),'end'],[$('displayPopover'),$('displayMenu'),'end'],[$('trackTools'),$('cc'),'end'],[$('sleepPopover'),$('sleepButton'),'end'],[$('videoTools'),$('stageVideo'),'end']];
   for (const [panel,anchor,align] of popovers) {
     panel.addEventListener('beforetoggle',event => {
       if (event.newState === 'open') panel.style.visibility = 'hidden';
@@ -2898,7 +3473,12 @@ function wire() {
       else showAudio();
     },
     musicEffects:() => { if (state.complexity === 'simple') chooseLevel('standard'); showAudio(); },
-    mini:() => { mini = !mini; api.mini(mini); renderMode(); },
+    mini:() => {
+      mini = !mini;
+      api.mini(mini,{alwaysOnTop:state.miniAlwaysOnTop !== false,opacity:state.miniOpacity ?? 1});
+      syncMiniControls();
+      renderMode();
+    },
     darken:() => { $('dimOverlay').hidden = false; $('dimOverlay').focus(); },
     dimOverlay:() => { $('dimOverlay').hidden = true; },
     clearQueue:() => { state.queue = []; clearCurrent(); },
@@ -3106,7 +3686,106 @@ function wire() {
     };
   }
   $('browseLibrary').onclick = () => { state.tab = 'queue'; state.queueView = 'library'; state.drawerOpen = true; renderMode(); save(); };
+  if ($('musicBrowseTabs')) {
+    $('musicBrowseTabs').onclick = event => {
+      const tab = event.target.closest('[data-music-tab]')?.dataset.musicTab;
+      if (!tab) return;
+      state.musicBrowseTab = tab;
+      renderMusicBrowser();
+      save();
+    };
+  }
+  if ($('drawerResizer')) {
+    const resizer = $('drawerResizer');
+    const applyWidth = width => {
+      const clamped = Math.round(Math.max(260,Math.min(640,width)));
+      state.drawerWidth = clamped;
+      document.body.style.setProperty('--drawer-width',clamped+'px');
+    };
+    resizer.addEventListener('pointerdown',event => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      resizer.classList.add('is-dragging');
+      resizer.setPointerCapture(event.pointerId);
+      const onMove = moveEvent => applyWidth(window.innerWidth - moveEvent.clientX);
+      const onUp = () => {
+        resizer.classList.remove('is-dragging');
+        resizer.removeEventListener('pointermove',onMove);
+        resizer.removeEventListener('pointerup',onUp);
+        resizer.removeEventListener('pointercancel',onUp);
+        save();
+      };
+      resizer.addEventListener('pointermove',onMove);
+      resizer.addEventListener('pointerup',onUp);
+      resizer.addEventListener('pointercancel',onUp);
+    });
+    resizer.addEventListener('dblclick',() => {
+      state.drawerWidth = 0;
+      document.body.style.removeProperty('--drawer-width');
+      save();
+    });
+    resizer.addEventListener('keydown',event => {
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        const currentW = state.drawerWidth >= 260 ? state.drawerWidth : $('sidebar').getBoundingClientRect().width;
+        applyWidth(currentW + (event.key === 'ArrowLeft' ? 24 : -24));
+        save();
+      } else if (event.key === 'Home') {
+        event.preventDefault();
+        state.drawerWidth = 0;
+        document.body.style.removeProperty('--drawer-width');
+        save();
+      }
+    });
+  }
+  {
+    const stageEl = $('stage');
+    let stageIdleTimer = 0;
+    const wakeStageControls = () => {
+      stageEl.classList.remove('stage-controls-idle');
+      clearTimeout(stageIdleTimer);
+      if (stageEl.classList.contains('is-playing-video') && !media.paused && !$('videoTools').matches(':popover-open')) {
+        stageIdleTimer = setTimeout(() => {
+          if (stageEl.classList.contains('is-playing-video') && !media.paused && !$('videoTools').matches(':popover-open')) {
+            stageEl.classList.add('stage-controls-idle');
+          }
+        },2500);
+      }
+    };
+    stageEl.addEventListener('pointermove',wakeStageControls);
+    stageEl.addEventListener('pointerdown',wakeStageControls);
+    stageEl.addEventListener('mouseleave',() => {
+      if (stageEl.classList.contains('is-playing-video') && !media.paused && !$('videoTools').matches(':popover-open')) {
+        stageEl.classList.add('stage-controls-idle');
+      }
+    });
+    media.addEventListener('play',wakeStageControls);
+    media.addEventListener('pause',() => { clearTimeout(stageIdleTimer); stageEl.classList.remove('stage-controls-idle'); });
+    media.addEventListener('dblclick',() => { if (stageEl.classList.contains('is-playing-video')) $('stageFullscreen').click(); });
+  }
   $('libraryAddFiles').onclick = () => open().catch(error => status(error.message));
+  if ($('librarySort')) $('librarySort').onchange = () => { state.librarySort = value('librarySort'); renderLists(); save(); };
+  if ($('libraryFilterType')) $('libraryFilterType').onchange = () => { state.libraryFilterType = value('libraryFilterType'); renderLists(); save(); };
+  if ($('bulkSelectAll')) $('bulkSelectAll').onclick = () => { lastCatalogIds.forEach(id => selectedLibraryIds.add(id)); renderLists(); };
+  if ($('bulkClear')) $('bulkClear').onclick = () => { selectedLibraryIds.clear(); renderLists(); };
+  if ($('bulkAddQueue')) $('bulkAddQueue').onclick = () => { appendToQueue([...selectedLibraryIds]); selectedLibraryIds.clear(); renderLists(); };
+  if ($('bulkAddPlaylist')) $('bulkAddPlaylist').onclick = async () => { await addIdsToPlaylist([...selectedLibraryIds]); selectedLibraryIds.clear(); renderLists(); };
+  if ($('bulkRemove')) $('bulkRemove').onclick = async () => {
+    const ids = [...selectedLibraryIds];
+    if (!ids.length) return;
+    if (!confirm(tr('選択した{count}件をライブラリから削除しますか？（元のファイルは削除しません）','Remove {count} selected items from the library? (Original files are not deleted)',{count:ids.length}))) return;
+    for (const id of ids) await removeFromLibrary(id);
+    selectedLibraryIds.clear();
+    renderLists();
+  };
+  api.onLibraryUpdated?.(({added = [], files:all = []} = {}) => {
+    for (const item of all) items.set(item.id,item);
+    renderLists();
+    if (added.length) {
+      inspectCatalog(added);
+      status(tr('監視フォルダから{count}件を追加しました。','Added {count} items from watch folders.',{count:added.length}),2600);
+    }
+  });
   $('themeToggle').onclick = () => { state.theme = nextTheme(); renderTheme(); save(true); };
   $('quickLanguage').onchange = () => { state.language = value('quickLanguage'); language(); save(); };
   $('mixMusic').oninput = () => { write('volume',value('mixMusic')); syncMixer(); updateAudio(); save(); };
@@ -3269,30 +3948,139 @@ function wire() {
   $('mixerMaster').addEventListener('input',() => { updateAmbience(); updateTone(); save(); });
   $('speed').onchange = () => { setSpeed(value('speed')); rememberTrackSettings(); save(); };
   $('seek').oninput = () => seek(value('seek'));
-  $('seek').onmousemove = event => {
-    const duration = playbackLength();
-    if (!(duration > 0) || !current || current.youtube) { $('seekPreview').hidden = true; return; }
-    const rect = $('seek').getBoundingClientRect();
-    const ratio = limit((event.clientX - rect.left)/rect.width,0,1);
-    const at = ratio * duration;
-    const nearNote = state.notes.find(n => n.id === current.id && Math.abs(n.time - at) <= Math.max(2,duration*.015));
-    $('seekPreview').textContent = clock(at) + (nearNote ? ' · '+nearNote.text : '');
-    $('seekPreview').style.left = (ratio*100)+'%';
-    $('seekPreview').hidden = false;
-  };
-  $('seek').onmouseleave = () => { $('seekPreview').hidden = true; };
+  {
+    const previewEl = $('seekPreview');
+    const thumbVideo = $('seekThumbVideo');
+    const thumbCanvas = document.createElement('canvas');
+    thumbCanvas.width = 160; thumbCanvas.height = 90;
+    thumbCanvas.className = 'seek-preview-thumb';
+    thumbCanvas.hidden = true;
+    const thumbCtx = thumbCanvas.getContext('2d');
+    const previewLabel = document.createElement('span');
+    previewEl.replaceChildren(thumbCanvas,previewLabel);
+    let thumbSrc = '', thumbDebounce = 0, thumbTarget = -1;
+    if (thumbVideo) {
+      thumbVideo.addEventListener('seeked',() => {
+        if (!thumbCtx || !thumbVideo.videoWidth) return;
+        const scale = Math.min(thumbCanvas.width / thumbVideo.videoWidth, thumbCanvas.height / thumbVideo.videoHeight);
+        const w = thumbVideo.videoWidth * scale, h = thumbVideo.videoHeight * scale;
+        thumbCtx.fillStyle = '#000';
+        thumbCtx.fillRect(0,0,thumbCanvas.width,thumbCanvas.height);
+        thumbCtx.drawImage(thumbVideo,(thumbCanvas.width - w)/2,(thumbCanvas.height - h)/2,w,h);
+        thumbCanvas.hidden = false;
+      });
+    }
+    $('seek').onmousemove = event => {
+      const duration = playbackLength();
+      if (!(duration > 0) || !current || current.youtube) { previewEl.hidden = true; return; }
+      const rect = $('seek').getBoundingClientRect();
+      const ratio = limit((event.clientX - rect.left)/rect.width,0,1);
+      const at = ratio * duration;
+      const nearNote = state.notes.find(n => n.id === current.id && Math.abs(n.time - at) <= Math.max(2,duration*.015));
+      previewLabel.textContent = clock(at) + (nearNote ? ' · '+nearNote.text : '');
+      previewEl.style.left = (ratio*100)+'%';
+      previewEl.hidden = false;
+      const hasLocalVideo = Boolean(media.videoWidth > 0 && media.currentSrc && !current.youtube && thumbVideo);
+      if (!hasLocalVideo) { thumbCanvas.hidden = true; return; }
+      if (thumbSrc !== media.currentSrc) {
+        thumbSrc = media.currentSrc;
+        thumbCanvas.hidden = true;
+        thumbVideo.src = thumbSrc;
+      }
+      if (Math.abs(at - thumbTarget) >= Math.max(.4,duration * .005)) {
+        thumbTarget = at;
+        clearTimeout(thumbDebounce);
+        thumbDebounce = setTimeout(() => {
+          if (thumbVideo.readyState >= 1 && !previewEl.hidden) {
+            try { thumbVideo.currentTime = at; } catch {}
+          }
+        },80);
+      }
+    };
+    $('seek').onmouseleave = () => { clearTimeout(thumbDebounce); previewEl.hidden = true; };
+  }
   $('shortcutHelp').onclick = showShortcuts;
+  if ($('commandPaletteBtn')) $('commandPaletteBtn').onclick = openCommandPalette;
+  document.addEventListener('keydown',event => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      if (!$('modal').open) openCommandPalette();
+    }
+  });
   $('stagePip').onclick = togglePip;
   $('stageShot').onclick = takeScreenshot;
   $('videoMirror').onchange = $('videoBrightness').oninput = $('videoContrast').oninput = applyVideoTransform;
+  if ($('videoSaturation')) $('videoSaturation').oninput = applyVideoTransform;
+  if ($('videoZoom')) $('videoZoom').oninput = applyVideoTransform;
+  if ($('videoAspect')) $('videoAspect').onchange = applyVideoTransform;
   $('videoRotate').onclick = () => { videoRotation = (videoRotation + 90) % 360; applyVideoTransform(); };
   $('videoReset').onclick = () => {
     $('videoMirror').checked = false;
     videoRotation = 0;
     $('videoBrightness').value = '1';
     $('videoContrast').value = '1';
+    if ($('videoSaturation')) $('videoSaturation').value = '1';
+    if ($('videoZoom')) $('videoZoom').value = '1';
+    if ($('videoAspect')) $('videoAspect').value = 'auto';
     applyVideoTransform();
   };
+  if ($('shadowingMode')) {
+    $('shadowingMode').onchange = () => {
+      state.shadowingMode = $('shadowingMode').checked;
+      shadowingCue = null; shadowingPausedEnd = -1;
+      save();
+      status(state.shadowingMode ? tr('シャドーイング：1文ごとに一時停止します。','Shadowing: pauses after each subtitle line.') : tr('シャドーイングをオフにしました。','Shadowing disabled.'),2400);
+    };
+  }
+  if ($('crossfadeSeconds')) {
+    $('crossfadeSeconds').oninput = () => {
+      state.crossfadeSeconds = limit(Number($('crossfadeSeconds').value) || 0,0,12);
+      save();
+    };
+  }
+  if ($('audioOutputDevice')) {
+    $('audioOutputDevice').onchange = () => applyAudioOutputDevice($('audioOutputDevice').value,{autoProfile:true});
+  }
+  if ($('autoDeviceProfile')) {
+    $('autoDeviceProfile').onchange = () => {
+      state.autoDeviceProfile = $('autoDeviceProfile').checked;
+      save();
+    };
+  }
+  navigator.mediaDevices?.addEventListener?.('devicechange',() => refreshAudioDevices());
+  if ($('exportABClip')) {
+    $('exportABClip').onclick = async () => {
+      if (!current || current.youtube || current.url) { status(tr('ローカルファイル再生中のみ切り出せます。','Clip export is available for local files only.'),3000); return; }
+      if (segment.length !== 2 || segment[1] <= segment[0]) { status(tr('先にA点とB点を設定してください。','Set both A and B points first.'),3000); return; }
+      const btn = $('exportABClip');
+      btn.disabled = true;
+      status(tr('A–B区間を切り出しています…','Exporting A–B clip…'));
+      try {
+        const res = await api.exportClip({id:current.id,start:segment[0],end:segment[1],format:value('clipFormat') || 'mp3'});
+        if (res?.output) status(tr('クリップを保存しました: ','Saved clip: ') + res.output,4500);
+        else status('');
+      } catch (error) {
+        status(error.message,5000);
+      } finally {
+        btn.disabled = false;
+      }
+    };
+  }
+  if ($('miniPin')) {
+    $('miniPin').onclick = () => {
+      state.miniAlwaysOnTop = !(state.miniAlwaysOnTop !== false);
+      syncMiniControls();
+      if (mini) api.windowOptions?.({alwaysOnTop:state.miniAlwaysOnTop});
+      save();
+    };
+  }
+  if ($('miniOpacity')) {
+    $('miniOpacity').oninput = () => {
+      state.miniOpacity = limit(Number($('miniOpacity').value) || 1,.4,1);
+      if (mini) api.windowOptions?.({opacity:state.miniOpacity});
+      save();
+    };
+  }
   $('favoriteCurrent').onclick = () => { if (current) toggleFavorite(current.id); };
   const toggleViz = () => { state.visualizer = !(state.visualizer !== false); syncVisualizerVisibility(); save(); };
   $('toggleVisualizer').onclick = toggleViz;
@@ -3588,6 +4376,13 @@ function wire() {
   syncOutputProfile();
   syncFavoriteButton();
   syncVisualizerVisibility();
+  if ($('librarySort') && state.librarySort) $('librarySort').value = state.librarySort;
+  if ($('libraryFilterType') && state.libraryFilterType) $('libraryFilterType').value = state.libraryFilterType;
+  if ($('crossfadeSeconds')) $('crossfadeSeconds').value = String(state.crossfadeSeconds || 0);
+  if ($('shadowingMode')) $('shadowingMode').checked = Boolean(state.shadowingMode);
+  if ($('autoDeviceProfile')) $('autoDeviceProfile').checked = Boolean(state.autoDeviceProfile);
+  syncMiniControls();
+  refreshAudioDevices().then(() => { if (state.audioDeviceId) applyAudioOutputDevice(state.audioDeviceId,{autoProfile:false}); });
   setSpeed(value('fineSpeed'));
   if (state.complexity === 'advanced') document.querySelector('.audio-extra').open = true;
   wire();
