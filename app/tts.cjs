@@ -8,6 +8,7 @@ const {randomUUID,createHash} = require('node:crypto');
 
 const activeChildren = new Set();
 const qwenWorkers = new Map();
+const kokoroWorkers = new Map();
 const cacheJobs = new Map();
 const CACHE_VERSION = 1;
 function stopChild(child) {
@@ -31,16 +32,20 @@ const qwenScript = [
 ].join('\n');
 
 function qwenWorker(executable,model) {
+  return jsonLineWorker(qwenWorkers, qwenScript, executable, model, 'Qwen');
+}
+
+function jsonLineWorker(pool, script, executable, model, label = 'TTS') {
   const key = executable+'\0'+model;
-  let worker = qwenWorkers.get(key);
+  let worker = pool.get(key);
   if (worker?.child && !worker.closed && !worker.child.killed) return worker;
-  const child = spawn(executable,['-u','-c',qwenScript,model],{stdio:['pipe','pipe','pipe'],windowsHide:true});
+  const child = spawn(executable,['-u','-c',script,model],{stdio:['pipe','pipe','pipe'],windowsHide:true});
   worker = {child,key,nextId:1,busy:false,closed:false,queue:[],pending:new Map(),buffer:'',error:''};
-  qwenWorkers.set(key,worker); activeChildren.add(child);
+  pool.set(key,worker); activeChildren.add(child);
   const fail = error => {
     worker.closed = true;
-    if (qwenWorkers.get(key) === worker) qwenWorkers.delete(key);
-    const message = String(error || worker.error || 'Qwen process stopped').slice(-1200);
+    if (pool.get(key) === worker) pool.delete(key);
+    const message = String(error || worker.error || `${label} process stopped`).slice(-1200);
     for (const item of worker.pending.values()) { clearTimeout(item.timer); item.reject(Error(message)); }
     worker.pending.clear();
     for (const item of worker.queue) { clearTimeout(item.timer); item.reject(Error(message)); }
@@ -56,7 +61,7 @@ function qwenWorker(executable,model) {
   child.stdout.on('data',chunk => {
     if (worker.closed) return;
     worker.buffer += String(chunk);
-    if (worker.buffer.length > 32*1024*1024) { fail('Qwen response is too large'); stopChild(child); return; }
+    if (worker.buffer.length > 32*1024*1024) { fail(`${label} response is too large`); stopChild(child); return; }
     const lines = worker.buffer.split('\n'); worker.buffer = lines.pop() || '';
     for (const line of lines) {
       if (!line.trim()) continue;
@@ -71,10 +76,10 @@ function qwenWorker(executable,model) {
   child.stderr.on('data',chunk => { worker.error = (worker.error+String(chunk)).slice(-4000); });
   child.stdin.on('error',error => { fail(error); stopChild(child); });
   child.once('error',error => { activeChildren.delete(child); fail(error); });
-  child.once('close',() => { activeChildren.delete(child); fail(worker.error || 'Qwen process stopped before responding'); });
+  child.once('close',() => { activeChildren.delete(child); fail(worker.error || `${label} process stopped before responding`); });
   worker.request = request => new Promise((resolve,reject) => {
-    if (worker.closed) return reject(Error('Qwen process stopped'));
-    const timer = setTimeout(() => { fail('Qwen speech generation timed out'); stopChild(child); },300000);
+    if (worker.closed) return reject(Error(`${label} process stopped`));
+    const timer = setTimeout(() => { fail(`${label} speech generation timed out`); stopChild(child); },300000);
     worker.queue.push({request,resolve,reject,timer}); pump();
   });
   worker.cancel = () => {
@@ -82,6 +87,37 @@ function qwenWorker(executable,model) {
     stopChild(child);
   };
   return worker;
+}
+
+const kokoroScript = [
+  'import sys,json,base64,io,soundfile as sf',
+  'from kokoro import KPipeline',
+  'pipelines={}',
+  'def get_pipe(lc):',
+  '  if lc not in pipelines: pipelines[lc]=KPipeline(lang_code=lc)',
+  '  return pipelines[lc]',
+  'for line in sys.stdin:',
+  '  try:',
+  '    req=json.loads(line)',
+  '    lc="j" if str(req.get("language","ja")).lower().startswith("ja") else "a"',
+  '    pipe=get_pipe(lc)',
+  '    voice=req.get("voice") or ("jm_kumo" if lc=="j" and req.get("gender")=="male" else "jf_alpha" if lc=="j" else "am_adam" if req.get("gender")=="male" else "af_heart")',
+  '    chunks=[]',
+  '    for _,_,audio in pipe(req["text"],voice=voice,speed=float(req.get("speed",1.0))): chunks.append(audio)',
+  '    import numpy as np',
+  '    wav=np.concatenate(chunks) if len(chunks)>1 else (chunks[0] if chunks else np.zeros(1,dtype=np.float32))',
+  '    buf=io.BytesIO(); sf.write(buf,wav,24000,format="WAV")',
+  '    print(json.dumps({"id":req["id"],"audio":base64.b64encode(buf.getvalue()).decode()}),flush=True)',
+  '  except Exception as error:',
+  '    print(json.dumps({"id":req.get("id",0),"error":str(error)}),flush=True)'
+].join('\n');
+
+async function kokoroSpeak(executable,model,text,language,style,voiceGender = 'auto') {
+  try {
+    const speed = style === 'powerful' ? 1.08 : style === 'calm' ? 0.92 : 1.0;
+    const result = await jsonLineWorker(kokoroWorkers, kokoroScript, executable, model || 'kokoro', 'Kokoro').request({text,language,speed,gender:voiceGender});
+    return {ok:true,audio:result.audio};
+  } catch (error) { return {ok:false,error:error.message}; }
 }
 
 async function qwenSpeak(executable,model,text,language,instruct,speaker = 'Serena') {
@@ -123,6 +159,36 @@ const providers = Object.freeze({
     installCommand: 'python -m pip install -U qwen-tts huggingface_hub\nhuggingface-cli download Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice --local-dir "$HOME/models/tts/Qwen3-TTS-12Hz-1.7B-CustomVoice"',
     docs: 'https://github.com/QwenLM/Qwen3-TTS',
     setup: 'https://github.com/QwenLM/Qwen3-TTS#quickstart'
+  },
+  kokoro: {
+    label: 'Kokoro（ローカル）', kind: 'local',
+    description: '超軽量・高速なニューラル音声合成。日本語と英語に対応しています。',
+    languages: ['ja','en'],
+    modelDir: 'kokoro', minMemoryGB: 2,
+    installCommand: 'python -m pip install -U kokoro soundfile "misaki[ja,en]"',
+    docs: 'https://github.com/hexgrad/kokoro',
+    setup: 'https://github.com/hexgrad/kokoro#usage'
+  },
+  voicevox: {
+    label: 'VOICEVOX（ローカルAPI）', kind: 'local-api',
+    description: 'VOICEVOX アプリを起動した状態でローカル API（127.0.0.1:50021）経由で合成します。',
+    languages: ['ja'], endpoint: 'http://127.0.0.1:50021', speakersPath: '/speakers', minMemoryGB: 4,
+    docs: 'https://voicevox.hiroshiba.jp/',
+    setup: 'https://voicevox.hiroshiba.jp/'
+  },
+  aivis: {
+    label: 'AivisSpeech（ローカルAPI）', kind: 'local-api',
+    description: 'AivisSpeech を起動した状態でローカル API（127.0.0.1:10101）経由で自然な日本語を合成します。',
+    languages: ['ja'], endpoint: 'http://127.0.0.1:10101', speakersPath: '/speakers', minMemoryGB: 4,
+    docs: 'https://aivis-project.com/',
+    setup: 'https://aivis-project.com/'
+  },
+  coeiroink: {
+    label: 'COEIROINK（ローカルAPI）', kind: 'local-api',
+    description: 'COEIROINK v2 を起動した状態でローカル API（127.0.0.1:50032）経由で合成します。',
+    languages: ['ja'], endpoint: 'http://127.0.0.1:50032', speakersPath: '/v1/speakers', minMemoryGB: 4,
+    docs: 'https://coeiroink.com/',
+    setup: 'https://coeiroink.com/'
   },
   google: {
     label: 'Google Cloud TTS', kind: 'cloud',
@@ -201,16 +267,32 @@ function diagnoseMachine() {
         '軽量構成。PiperまたはOS標準音声がおすすめです.'};
 }
 
+async function probeLocalApi(provider) {
+  try {
+    const res = await fetch(provider.endpoint + provider.speakersPath, { signal: AbortSignal.timeout(700) });
+    if (!res.ok) return { state: 'not-running', endpoint: provider.endpoint };
+    const list = await res.json().catch(() => []);
+    return { state: 'ready', endpoint: provider.endpoint, speakerCount: Array.isArray(list) ? list.length : 0 };
+  } catch {
+    return { state: 'not-running', endpoint: provider.endpoint };
+  }
+}
+
 async function detect({userData,readCredentials = async () => ({}),configured = {}} = {}) {
   const machine = diagnoseMachine();
   const credentials = await readCredentials().catch(() => ({}));
   const result = {};
   result.native = {state:'ready',source:'system',reason:'OSの音声合成を利用できます。'};
+  const apiProbes = [];
   for (const [id,provider] of Object.entries(providers)) {
     if (id === 'native') continue;
     if (provider.kind === 'cloud') {
       const key = id === 'google' ? credentials['tts:google'] : credentials['tts:openai'];
       result[id] = {state:key ? 'ready' : 'setup',source:key ? 'credential-store' : 'not-configured'};
+      continue;
+    }
+    if (provider.kind === 'local-api') {
+      apiProbes.push(probeLocalApi(provider).then(info => { result[id] = info; }));
       continue;
     }
     const custom = configured.provider === id ? configured : {};
@@ -222,6 +304,7 @@ async function detect({userData,readCredentials = async () => ({}),configured = 
     const lowMemory = provider.minMemoryGB && machine.memoryGB < provider.minMemoryGB;
     result[id] = {state:model && executable ? (lowMemory ? 'not-recommended' : 'ready') : model ? 'runtime' : executable ? 'model' : 'not-installed',executable,model,lowMemory};
   }
+  await Promise.all(apiProbes);
   return {machine,providers:result,recommended:recommendation({machine,providers:result}),modelRoot:path.join(userData || os.homedir(),'models','tts')};
 }
 
@@ -293,11 +376,12 @@ function pythonSetup() {
 
 async function test({id,executable,model,voiceGender = 'auto',readCredentials = async () => ({})}) {
   if (id === 'native') return {ok:true,message:'OS標準音声を利用できます。'};
-  if (id === 'google' || id === 'openai') {
+  const provider = providers[id];
+  if (id === 'google' || id === 'openai' || provider?.kind === 'local-api') {
     const result = await synthesize({id,text:'これは音声ガイドのテストです。',language:'ja',style:'calm',voiceGender,readCredentials});
     return {ok:Boolean(result.ok),message:result.ok ? '音声を生成しました。再生します。' : '音声を生成できませんでした。 '+(result.detail || result.error || ''),mime:result.mime,data:result.data};
   }
-  if (!executable || !model) return {ok:false,message:'実行ファイルとモデルの両方が必要です。'};
+  if (!executable || (!model && id !== 'kokoro')) return {ok:false,message:'実行ファイルとモデルの両方が必要です。'};
   const result = await synthesize({id,text:'これは音声ガイドのテストです。',language:'ja',style:'calm',voiceGender,executable,model,readCredentials});
   return {ok:Boolean(result.ok),message:result.ok ? '音声を生成しました。再生します。' : '音声を生成できませんでした。 '+(result.detail || result.error || ''),mime:result.mime,data:result.data};
 }
@@ -358,6 +442,58 @@ async function runToFile(command,args,input,output,timeout = 30000) {
   });
 }
 
+async function synthesizeVoicevoxCompat(endpoint, textValue, style, voiceGender) {
+  const speakersRes = await fetch(`${endpoint}/speakers`, { signal: AbortSignal.timeout(5000) });
+  if (!speakersRes.ok) return { ok: false, mode: 'native', error: 'local-api-' + speakersRes.status };
+  const speakers = await speakersRes.json();
+  let speakerId = speakers?.[0]?.styles?.[0]?.id;
+  if (voiceGender === 'male' && Array.isArray(speakers)) {
+    const male = speakers.find(s => /玄野|青山|剣崎|白上|麒ヶ島|猫使ビビ|ちび式じい/.test(s.name || ''));
+    if (male?.styles?.[0]?.id != null) speakerId = male.styles[0].id;
+  }
+  if (speakerId == null) return { ok: false, mode: 'native', error: 'no-speaker' };
+  const queryRes = await fetch(`${endpoint}/audio_query?speaker=${encodeURIComponent(speakerId)}&text=${encodeURIComponent(textValue)}`, {
+    method: 'POST', signal: AbortSignal.timeout(10000)
+  });
+  if (!queryRes.ok) return { ok: false, mode: 'native', error: 'query-' + queryRes.status };
+  const query = await queryRes.json();
+  query.speedScale = style === 'powerful' ? 1.08 : style === 'calm' ? 0.92 : style === 'bright' ? 1.03 : 1.0;
+  const synthRes = await fetch(`${endpoint}/synthesis?speaker=${encodeURIComponent(speakerId)}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(query), signal: AbortSignal.timeout(30000)
+  });
+  if (!synthRes.ok) return { ok: false, mode: 'native', error: 'synth-' + synthRes.status };
+  return { ok: true, mode: 'audio', mime: 'audio/wav', data: Buffer.from(await synthRes.arrayBuffer()).toString('base64') };
+}
+
+async function synthesizeCoeiroink(endpoint, textValue, style) {
+  const speakersRes = await fetch(`${endpoint}/v1/speakers`, { signal: AbortSignal.timeout(5000) });
+  if (!speakersRes.ok) return { ok: false, mode: 'native', error: 'local-api-' + speakersRes.status };
+  const speakers = await speakersRes.json();
+  const sp = speakers?.[0];
+  const st = sp?.styles?.[0];
+  if (!sp?.speakerUuid || st?.styleId == null) return { ok: false, mode: 'native', error: 'no-speaker' };
+  const speedScale = style === 'powerful' ? 1.08 : style === 'calm' ? 0.92 : style === 'bright' ? 1.03 : 1.0;
+  const synthRes = await fetch(`${endpoint}/v1/synthesis`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      speakerUuid: sp.speakerUuid,
+      styleId: st.styleId,
+      text: textValue,
+      speedScale,
+      volumeScale: 1.0,
+      pitchScale: 0.0,
+      intonationScale: 1.0,
+      prePhonemeLength: 0.1,
+      postPhonemeLength: 0.1,
+      outputSamplingRate: 24000
+    }),
+    signal: AbortSignal.timeout(30000)
+  });
+  if (!synthRes.ok) return { ok: false, mode: 'native', error: 'synth-' + synthRes.status };
+  return { ok: true, mode: 'audio', mime: 'audio/wav', data: Buffer.from(await synthRes.arrayBuffer()).toString('base64') };
+}
+
 async function synthesize({id = 'native',text:input,language = 'ja',style = 'auto',voiceGender = 'auto',executable = '',model = '',readCredentials = async () => ({})} = {}) {
   const textValue = speechText(typeof input === 'string' ? input.trim().slice(0,1000) : '',language);
   if (!textValue) return {ok:false,mode:'native',error:'empty'};
@@ -377,6 +513,26 @@ async function synthesize({id = 'native',text:input,language = 'ja',style = 'aut
       const result = await qwenSpeak(executable,model,textValue,languageName(language),speechInstruction(style,language),speakerForGender(voiceGender));
       if (!result.ok) return {ok:false,mode:'native',error:'qwen-failed',detail:result.error};
       return {ok:true,mode:'audio',mime:'audio/wav',data:result.audio};
+    }
+    if (id === 'kokoro') {
+      if (!executable) return {ok:false,mode:'native',error:'not-configured'};
+      const result = await kokoroSpeak(executable,model,textValue,language,style,voiceGender);
+      if (!result.ok) return {ok:false,mode:'native',error:'kokoro-failed',detail:result.error};
+      return {ok:true,mode:'audio',mime:'audio/wav',data:result.audio};
+    }
+    if (id === 'voicevox' || id === 'aivis') {
+      try {
+        return await synthesizeVoicevoxCompat(providers[id].endpoint, textValue, style, voiceGender);
+      } catch (error) {
+        return {ok:false,mode:'native',error:'not-running',detail:error.message};
+      }
+    }
+    if (id === 'coeiroink') {
+      try {
+        return await synthesizeCoeiroink(providers.coeiroink.endpoint, textValue, style);
+      } catch (error) {
+        return {ok:false,mode:'native',error:'not-running',detail:error.message};
+      }
     }
     const credentials = await readCredentials().catch(() => ({}));
     if (id === 'openai') {
@@ -476,6 +632,7 @@ async function prepareCache({root,id,texts = [],language = 'ja',style = 'auto',v
 
 function cancelAll() {
   for (const worker of qwenWorkers.values()) worker.cancel?.();
+  for (const worker of kokoroWorkers.values()) worker.cancel?.();
   for (const child of activeChildren) stopChild(child);
   activeChildren.clear();
 }

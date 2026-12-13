@@ -79,3 +79,36 @@ test('native TTS synthesis stays in the renderer and never handles credentials',
   const result = await tts.synthesize({id:'native',text:'テスト',language:'ja',style:'bright'});
   assert.deepEqual(result,{ok:true,mode:'native',text:'テスト',language:'ja',style:'bright'});
 });
+
+test('TTS catalog includes VOICEVOX, AivisSpeech, COEIROINK, and Kokoro', () => {
+  assert.equal(tts.providers.kokoro.kind,'local');
+  assert.equal(tts.providers.voicevox.kind,'local-api');
+  assert.equal(tts.providers.aivis.kind,'local-api');
+  assert.equal(tts.providers.coeiroink.kind,'local-api');
+});
+
+test('VOICEVOX, AivisSpeech, and COEIROINK synthesize audio via local REST APIs', async () => {
+  const realFetch = globalThis.fetch;
+  const wav = Buffer.from('RIFFdemo');
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.endsWith('/v1/speakers')) return { ok: true, json: async () => [{ speakerUuid: 'u1', styles: [{ styleId: 0 }] }] };
+    if (u.endsWith('/speakers')) return { ok: true, json: async () => [{ name: 'Speaker', styles: [{ id: 1 }] }] };
+    if (u.includes('/audio_query')) return { ok: true, json: async () => ({ speedScale: 1 }) };
+    if (u.includes('/synthesis') || u.includes('/v1/synthesis')) {
+      assert.equal(init?.method, 'POST');
+      return { ok: true, arrayBuffer: async () => wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength) };
+    }
+    throw Error('Unexpected URL: ' + u);
+  };
+  try {
+    for (const id of ['voicevox','aivis','coeiroink']) {
+      const res = await tts.synthesize({id,text:'テスト',language:'ja',style:'calm'});
+      assert.equal(res.ok, true);
+      assert.equal(res.mime, 'audio/wav');
+      assert.equal(res.data, wav.toString('base64'));
+    }
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(node -p "require('./app/package.json').version")
-electron=45.6.1
+electron=44.12.2
 runtime_dir=${ONIGIRI_RUNTIME_DIR:-"${TMPDIR:-/tmp}/onigiri-electron-$electron"}
 out=${ONIGIRI_DIST_DIR:-"$PWD/dist"}
 mkdir -p "$runtime_dir" "$out"

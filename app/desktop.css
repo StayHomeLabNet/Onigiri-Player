@@ -609,8 +609,10 @@ dialog.settings-modal #dialogForm>.row {margin:0; padding:.85rem 1.25rem; border
 .music-brainwave-bar .compact {font-size:.82rem; color:var(--muted)}
 .music-brainwave-bar #musicBrainwaveDetails {margin-inline-start:auto}
 .desktop-player.simple .music-brainwave-bar {display:flex}
-:root.platform-darwin .desktop-player :is(button,.button,select,summary,.lan-url,.workout-guide-angles button,.transcript-panel summary,.ai-guide summary),
-:root.platform-darwin .desktop-player dialog.settings-modal #dialogFields details.setup-details>summary {cursor:default}
+:root.platform-darwin .desktop-player,
+:root.platform-darwin .desktop-player *:not(input,textarea,.ai-result-panel pre,.setup-command,.workout-guide-canvas3d) {user-select:none; cursor:default}
+:root.platform-darwin .desktop-player :is(input[type=range],input[type=checkbox],input[type=radio],input[type=file]) {user-select:none; cursor:default}
+:root.platform-darwin .desktop-player :is(input:not([type=range],[type=checkbox],[type=radio],[type=file]),textarea,.ai-result-panel pre,.setup-command) {user-select:text; cursor:text}
 .system-info-body {display:grid; gap:.75rem; margin-top:.75rem}
 .system-spec-block {padding:.75rem .9rem; border:1px solid var(--line); border-radius:10px; background:var(--surface)}
 .system-spec-block h4 {margin:0 0 .45rem; font-size:.88rem; color:var(--ink)}

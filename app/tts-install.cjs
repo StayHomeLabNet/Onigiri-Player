@@ -18,7 +18,7 @@ function createInstaller({root,progress = () => {},spawnProcess = spawn}) {
     child.once('close',code => { clearTimeout(timer); child = null; code === 0 && !cancelled ? resolve() : reject(Error(cancelled ? '導入を中止しました。' : stage+'に失敗しました。\n'+tail)); });
   });
   async function install(id,python) {
-    if (!['piper','qwen06','qwen17'].includes(id)) throw Error('Unknown TTS provider');
+    if (!['piper','qwen06','qwen17','kokoro'].includes(id)) throw Error('Unknown TTS provider');
     if (busy) throw Error('別のTTSを導入中です。');
     if (typeof python !== 'string' || python.length > 4096 || !path.isAbsolute(python)) throw Error('Python 3.10～3.12の実行ファイルを選択してください。');
     busy = true; cancelled = false;
@@ -29,7 +29,8 @@ function createInstaller({root,progress = () => {},spawnProcess = spawn}) {
       await run(python,['-m','venv',env],'専用実行環境の作成');
       const executable = path.join(env,process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
       await run(executable,['-m','pip','install','--upgrade','pip'],'インストーラーの準備');
-      await run(executable,['-m','pip','install',...(id === 'piper' ? ['piper-tts[ja]'] : ['qwen-tts','huggingface_hub'])],'音声エンジンの導入');
+      const packages = id === 'piper' ? ['piper-tts[ja]'] : id === 'kokoro' ? ['kokoro','soundfile','misaki[ja,en]'] : ['qwen-tts','huggingface_hub'];
+      await run(executable,['-m','pip','install',...packages],'音声エンジンの導入');
       let model;
       if (id === 'piper') {
         const voice = 'ja_JP-hi_fi_captain-medium';
@@ -37,6 +38,9 @@ function createInstaller({root,progress = () => {},spawnProcess = spawn}) {
         const script = 'import importlib.util,runpy,sys; name="piper_tts.download_voices" if importlib.util.find_spec("piper_tts") else "piper.download_voices"; sys.argv=[name]+sys.argv[1:]; runpy.run_module(name,run_name="__main__")';
         await run(executable,['-c',script,voice,'--data-dir',base],'日本語音声モデルのダウンロード');
         model = path.join(base,voice+'.onnx');
+      } else if (id === 'kokoro') {
+        model = path.join(base,'kokoro');
+        await fs.mkdir(model,{recursive:true});
       } else {
         const name = `Qwen3-TTS-12Hz-${id === 'qwen06' ? '0.6B' : '1.7B'}-CustomVoice`;
         model = path.join(base,name);

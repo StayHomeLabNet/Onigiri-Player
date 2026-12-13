@@ -707,7 +707,7 @@ function ttsSettings(saved = {}) {
   };
   const statusText = {
     ready:tr('設定済み・動作確認できます','Configured · ready to test'),runtime:tr('モデルあり・実行環境が必要','Model found · runtime needed'),model:tr('実行環境あり・モデルが必要','Runtime found · model needed'),
-    setup:tr('接続設定が必要','Connection setup needed'),'not-installed':tr('未導入','Not installed'),'not-recommended':tr('動作可能・非推奨','Works · not recommended'),pending:tr('確認中','Checking')
+    setup:tr('接続設定が必要','Connection setup needed'),'not-installed':tr('未導入','Not installed'),'not-running':tr('未起動（アプリを起動してください）','Not running (launch the app)'),'not-recommended':tr('動作可能・非推奨','Works · not recommended'),pending:tr('確認中','Checking')
   };
   const cardDetail = (id,item,state) => {
     const row = setupStatus(item.label,statusText[state] || state,state === 'ready' ? 'ready' : state === 'pending' ? 'pending' : 'missing',item.description);
@@ -799,6 +799,7 @@ function ttsSettings(saved = {}) {
       if (item.minMemoryGB) meta.push(tr('推奨メモリ','Recommended memory')+': '+item.minMemoryGB+' GB+');
       if (found.model) meta.push(tr('モデル検出済み','Model found'));
       if (found.executable) meta.push(tr('実行環境検出済み','Runtime found'));
+      if (found.endpoint) meta.push(found.endpoint);
       card.append(element('small',meta.join(' · '),'tts-provider-meta'));
       const actions = element('div',null,'row tts-provider-actions');
       if (item.kind === 'local') {
@@ -807,6 +808,8 @@ function ttsSettings(saved = {}) {
         installButton.disabled = installing;
         installButtons.push(installButton);
         actions.append(installButton);
+      } else if (item.kind === 'local-api') {
+        card.append(element('small',tr('公式アプリを起動した状態で「導入済みを検出」または「動作確認」を押してください。','Launch the official app, then press Detect installed engines or Test.')));
       }
       actions.append(button(tr('この音声を使用候補に選択（保存は決定）','Select this voice (save with OK)'),() => {
         selected.value = id; executable.value = found.executable || ''; modelPath.value = found.model || '';

@@ -24,6 +24,7 @@ Switch between four modes from the top bar:
 - **Relaxation**: Mix music with 10 synthesized ambient sounds and 12 tone frequencies. Includes FX-bypassed Brainwave & Binaural Beats (Pure, Binaural, Monaural, Pulse, `-1 Oct`, Sine/Warm tone, Soft/Sharp pulse), Session Ramping (built-in & custom presets, seekable timeline), audio visualizer, and a fade-out sleep timer.
 - **Meditation**: Choose 3 breathing patterns (`4-4`, `4-4-4-4` Box, `4-7-8` Relax), optional ramping sync, interval bells, audio visualizer, and track completed sessions and total minutes.
 - **Panic Hide & System Info**: Assign any key in Settings → General & display to pause playback and show a hide screen (black, white, clock, live system telemetry dashboard, custom text, or image). View CPU, GPU, memory, and storage status in Settings → System info.
+- **Voice Guidance (TTS)**: In Settings → Voice guidance, choose built-in OS speech, local HTTP APIs (**VOICEVOX** `127.0.0.1:50021`, **AivisSpeech** `127.0.0.1:10101`, **COEIROINK v2** `127.0.0.1:50032`), local neural engines (**Kokoro**, **Piper**, **Qwen3-TTS**), or cloud engines (Google Cloud / OpenAI).
 
 ## 2. Keyboard Shortcuts (`?` to view)
 | Key | Action |

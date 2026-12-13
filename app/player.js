@@ -307,6 +307,7 @@ async function clearLibrary() {
   renderLists();
   await save(true);
 }
+let actions;
 function mediaViewMenuItems(view) {
   if (view === 'library') return [
     {label:tr('ファイルを追加','Open files'),action:() => $('open').click()},
@@ -2878,7 +2879,7 @@ function wire() {
     save();
   };
   const fullscreen = () => document.fullscreenElement ? document.exitFullscreen() : api.fullscreen(!fullScreen);
-  const actions = {
+  actions = {
     open,stageOpen:open,openFolder:async () => {
       $('fileMenu').open = false;
       const entries = await api.openFolder();
