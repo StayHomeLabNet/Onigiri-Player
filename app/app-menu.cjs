@@ -1,6 +1,6 @@
 const {translate} = require('./locales.js');
 
-function appMenu(platform,locale,action) {
+function appMenu(platform,locale,action,{allowDevTools = true} = {}) {
   const t = (ja,en) => translate(locale,en,ja);
   const role = (role,ja,en) => ({role,label:t(ja,en)});
   const separator = {type:'separator'};
@@ -29,8 +29,10 @@ function appMenu(platform,locale,action) {
     {label:t('表示','View'),submenu:[
       role('togglefullscreen','全画面','Fullscreen'),separator,
       role('resetzoom','実際のサイズ','Actual Size'),role('zoomin','拡大','Zoom In'),role('zoomout','縮小','Zoom Out'),
-      separator,role('reload','再読み込み','Reload'),role('forceReload','強制再読み込み','Force Reload'),
-      role('toggleDevTools','開発者ツール','Developer Tools')
+      ...(allowDevTools ? [
+        separator,role('reload','再読み込み','Reload'),role('forceReload','強制再読み込み','Force Reload'),
+        role('toggleDevTools','開発者ツール','Developer Tools')
+      ] : [])
     ]},
     {label:t('ウインドウ','Window'),submenu:[
       role('minimize','最小化','Minimize'),role('zoom','ズーム','Zoom'),

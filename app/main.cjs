@@ -26,8 +26,9 @@ const exportsById = new Map();
 const inspections = new Map();
 const config = () => options.integrations || {};
 const translated = (ja,en) => locale.translate(options.language,en,ja);
+const allowDevTools = !app.isPackaged || process.env.ONIGIRI_DEVTOOLS === '1';
 function setMenu() {
-  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenu(process.platform,options.language,id => window?.webContents.send('menu',id))));
+  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenu(process.platform,options.language,id => window?.webContents.send('menu',id),{allowDevTools})));
 }
 const shareItem = id => files.get(id) || (services.youtubeId.test(options.external?.[id]?.youtube) ? options.external[id] : null);
 const localFile = id => {
@@ -124,7 +125,7 @@ const start = async (address,protocol = options.lanProtocol === 'https' ? 'https
 };
 async function createWindow() {
   window = new BrowserWindow({width:1370,height:820,minWidth:620,minHeight:580,backgroundColor:'#0f1219',icon:path.join(__dirname,'icon.png'),
-    webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,backgroundThrottling:false}});
+    webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,backgroundThrottling:false,devTools:allowDevTools}});
   const session = window.webContents.session;
   const permit = (contents,permission,{isMainFrame,requestingUrl} = {}) => {
     if (contents !== window?.webContents || contents.getURL() !== mainPageUrl) return false;

@@ -39,6 +39,12 @@ test('language selection matches Editor and locale changes include the native me
   for (const [lang,word] of [['zh-CN','编辑'],['zh-TW','編輯'],['ko','편집'],['es','Editar'],['fr','Modifier'],['de','Bearbeiten']]) {
     assert.ok(appMenu('darwin',lang,()=>{}).some(item => item.label === word));
   }
+  const viewItems = enabled => appMenu('darwin','en',()=>{},{allowDevTools:enabled}).find(item => item.label === 'View').submenu.map(item => item.role).filter(Boolean);
+  assert.ok(viewItems(true).includes('toggleDevTools'));
+  assert.ok(viewItems(true).includes('reload'));
+  assert.ok(!viewItems(false).includes('toggleDevTools'));
+  assert.ok(!viewItems(false).includes('reload'));
+  assert.ok(!viewItems(false).includes('forceReload'));
 });
 
 test('desktop and browser HTML labels have six additional-language entries', () => {
