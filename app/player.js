@@ -17,7 +17,7 @@ const outputProfiles = {
   headphones:{crossfeed:35,width:100,compressor:0,reverb:8,lowCut:0},
   night:{crossfeed:40,width:95,compressor:45,reverb:0,lowCut:60}
 };
-const defaults = {purpose:'video',complexity:'standard',drawerOpen:true,drawerWidth:0,musicBrowseTab:'queue',tab:'queue',queueView:'queue',librarySort:'name',libraryFilterType:'all',language:OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language),theme:'dark',queue:[],index:-1,history:[],positions:{},trackSettings:{},favorites:[],playCounts:{},visualizer:true,visualizerStyle:'spectrum',meditationStats:{sessions:0,minutes:0},meditationPresets:[],meditationHistory:[],workoutHistory:[],modeVisibility:{relax:true,meditation:true,workout:true},rampingPresets:[],panicKey:'',panicDisplay:'black',panicText:'',panicImage:'',skippedVersion:'',lists:[],notes:[],metadata:{},presets:{},relaxScenes:[],mixerMutes:{},aiPromptHistory:[],audioDeviceId:'',deviceProfiles:{},crossfadeSeconds:0,shadowingMode:false,watchFolders:[],trayOnClose:false,miniAlwaysOnTop:false,miniOpacity:1};
+const defaults = {purpose:'video',complexity:'standard',drawerOpen:true,drawerWidth:0,musicBrowseTab:'queue',tab:'queue',queueView:'queue',librarySort:'name',libraryFilterType:'all',language:OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language),theme:'dark',queue:[],index:-1,history:[],positions:{},trackSettings:{},favorites:[],playCounts:{},visualizer:true,visualizerStyle:'spectrum',meditationStats:{sessions:0,minutes:0},meditationPresets:[],meditationHistory:[],workoutHistory:[],modeVisibility:{relax:true,meditation:true,workout:true},lanModes:{relax:true,meditation:true,workout:true},rampingPresets:[],panicKey:'',panicDisplay:'black',panicText:'',panicImage:'',skippedVersion:'',lists:[],notes:[],metadata:{},presets:{},relaxScenes:[],mixerMutes:{},aiPromptHistory:[],audioDeviceId:'',deviceProfiles:{},crossfadeSeconds:0,shadowingMode:false,watchFolders:[],trayOnClose:false,miniAlwaysOnTop:false,miniOpacity:1};
 const workoutPlans = {
   core:{name:'体幹を作る',entries:[['デッドバグ',30,'仰向けで腰を床に近づけ、呼吸を止めずに手足をゆっくり動かします。'],['プランク',30,'頭からかかとまで一直線。お腹を引き締め、腰を反らさないでください。'],['サイドプランク（右）',20,'右ひじを肩の下に置き、体を一直線に保ちます。'],['サイドプランク（左）',20,'左ひじを肩の下に置き、体を一直線に保ちます。'],['バードドッグ',30,'四つ這いで対角の手足を伸ばし、骨盤を安定させます.']]},
   posture:{name:'姿勢・肩まわり',entries:[['キャット・カウ',40,'背中を丸め、次に胸を開きます。呼吸に合わせてゆっくり動きます。'],['肩回し',40,'肩をすくめず、大きな円を描くように回します。'],['バードドッグ',30,'背中を長く保ち、腰をひねらないようにします。'],['ヒップリフト',40,'かかとで床を押し、お尻を締めて骨盤を持ち上げます。']]},
@@ -1957,6 +1957,7 @@ function refreshArt() {
     if (id !== 'artwork') $(id).hidden = !cover;
   }
   $('stage').classList.toggle('is-playing-video',hasVideo);
+  $('stage').classList.toggle('is-playing-youtube',Boolean(current?.youtube));
   $('placeholder').hidden = Boolean(current?.youtube || media.videoWidth || cover);
   $('stageTitle').textContent = $('musicTitle').textContent = name || tr('再生するメディアを選択','Ready to play');
   $('title').textContent = name || '—';
@@ -2741,9 +2742,11 @@ function updateTime() {
       {active:false,finishTrack:Boolean(value('finishTrack'))};
     api.state({title:current ? itemName(current.id) : '',time:playbackTime(),duration:Number.isFinite(playbackLength()) ? playbackLength() : 0,
       currentId:current?.id,playing:available && !playbackPaused(),volume:Number(value('volume')),speed:Number(value('fineSpeed')),external:Boolean(current?.youtube),
+      purpose:state.purpose,
       subtitle:{available:$('subtitleTrack').options.length > 1,enabled:Boolean(value('subtitleTrack')),label:$('subtitleTrack').selectedOptions[0]?.textContent || ''},
       tuning:Number(value('tuning')),ambience,ambienceVolume:topVolume,sound:state.sound,sleep,
       meditation:session ? {active:true,paused:Boolean(session.pausedAt),remaining:Math.max(0,Math.ceil((session.end-now)/1000)),phase:session.phase || '',name:session.name} : {active:false},
+      workout:currentWorkout ? {active:true,paused:Boolean(currentWorkout.pausedAt),phase:currentWorkout.phase || '',exercise:$('workoutExercise')?.textContent || '',remaining:Math.max(0,Math.ceil((currentWorkout.end-now)/1000))} : {active:false},
       index:state.index,queue:state.queue.map((id,idx) => ({id,index:idx,name:itemName(id)})),
       lists:state.lists.map((list,idx) => ({ids:list.ids,index:idx,name:list.name,count:list.ids.length}))}).catch(console.error);
   }
@@ -2919,25 +2922,58 @@ function pollTimers() {
   const countdown = clock(session ? (session.end-now)/1000 : limit(value('sessionMinutes'),.1,720)*60);
   if ($('sessionStatus').value !== countdown) $('sessionStatus').value = countdown;
 }
+function normalizeInputUrl(raw) {
+  let text = String(raw || '').trim();
+  if (!text) return '';
+  if (/^\/\//.test(text)) text = 'https:' + text;
+  else if (!/^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(text)) text = 'https://' + text;
+  return text;
+}
 function playUrl(value) {
   try {
-    const url = new URL(value.trim());
-    if (url.protocol !== 'https:' || url.username || url.password) throw Error();
+    const normalized = normalizeInputUrl(value);
+    if (!normalized) return false;
+    const url = new URL(normalized);
+    if (url.protocol !== 'https:' || !url.hostname.includes('.') || url.username || url.password) throw Error();
     const isYouTube = ['www.youtube.com','youtube.com','m.youtube.com','youtu.be','www.youtube-nocookie.com'].includes(url.hostname);
-    const youtube = isYouTube ? (url.searchParams.get('v') || url.pathname.split('/').at(-1)) : null;
+    const youtube = isYouTube ? (url.searchParams.get('v') || url.pathname.split('/').filter(Boolean).at(-1)) : null;
     if (isYouTube && !/^[\w-]{11}$/.test(youtube)) throw Error();
     const item = youtube ? {id:'yt-'+youtube,name:'YouTube · '+youtube,youtube}
-      : {id:'url-'+crypto.randomUUID(),name:decodeURIComponent(url.pathname.split('/').at(-1)) || url.hostname,url:url.href};
+      : {id:'url-'+crypto.randomUUID(),name:decodeURIComponent(url.pathname.split('/').filter(Boolean).at(-1) || '') || url.hostname,url:url.href};
     state.external = {...state.external,[item.id]:item};
     enqueue([item],true);
     return true;
   } catch { return false; }
 }
+function extractClipboardUrl(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return '';
+  const match = raw.match(/(?:https?:\/\/)?(?:[\w-]+\.)?(?:youtube\.com|youtu\.be|youtube-nocookie\.com)\/[^\s<>"']+|https:\/\/[^\s<>"']+/i);
+  return match ? match[0] : raw.split(/\s+/)[0];
+}
+async function playClipboardUrl() {
+  let text = '';
+  try { text = api.readClipboard ? await api.readClipboard() : (await navigator.clipboard?.readText?.() || ''); } catch {}
+  const candidate = extractClipboardUrl(text);
+  if (candidate && playUrl(candidate)) {
+    status(tr('クリップボードのURLを再生しました。','Playing URL from clipboard.'),2200);
+    return true;
+  }
+  status(tr('クリップボードに有効なYouTubeまたはHTTPSのURLが見つかりませんでした。','No valid YouTube or HTTPS URL found in clipboard.'),3200);
+  return false;
+}
 async function openUrl() {
-  const input = textInput('url');
+  const input = textInput('text');
+  input.inputMode = 'url';
   input.required = true;
-  input.placeholder = 'https://…';
-  if (!await modal(tr('URLを開く','Open URL'),labelled(tr('YouTubeまたはHTTPSメディアのURL','YouTube or HTTPS media URL'),input))) return;
+  input.placeholder = 'youtube.com/... / https://…';
+  const wrap = element('div',null,'settings-pane');
+  const clipBtn = button(tr('📋 クリップボードのURLをすぐ再生','📋 Play from clipboard'),async () => {
+    $('modal').close('cancel');
+    await playClipboardUrl();
+  });
+  wrap.append(labelled(tr('YouTubeまたはHTTPSメディアのURL（https:// 省略可）','YouTube or HTTPS media URL (https:// optional)'),input),clipBtn);
+  if (!await modal(tr('URLを開く','Open URL'),wrap)) return;
   if (!playUrl(input.value)) status(tr('有効なHTTPSメディアURLを入力してください。','Enter a valid HTTPS media URL.'));
 }
 function qrImage(text) {
@@ -3477,7 +3513,7 @@ function wire() {
       const entries = await api.openFolder();
       if (!entries.length) return;
       enqueue(entries,false);
-    },url:openUrl,stageUrl:openUrl,play:toggle,stop,clearCurrent,previous:() => jump(-1),next:() => jump(1),retry:() => select(state.index,{manual:false}),
+    },url:openUrl,stageUrl:openUrl,playClipboard:() => { $('fileMenu').open = false; playClipboardUrl(); },play:toggle,stop,clearCurrent,previous:() => jump(-1),next:() => jump(1),retry:() => select(state.index,{manual:false}),
     convertDesktop:() => select(state.index,{converted:true,position:playbackTime()}),
     external:() => api.youtube(current.youtube),browser:() => { $('lanPopover').hidePopover(); return api.browser(); },sharing,
     fullscreen,stageFullscreen:fullscreen,theaterExit:fullscreen,
@@ -3665,6 +3701,7 @@ function wire() {
     else { error.textContent = tr('入力したURLを確認してください。HTTPSの動画・音声URLまたはYouTubeの動画URLを利用できます。','Check the URL. Use an HTTPS video or audio URL, or a YouTube video URL.'); input.focus(); }
   };
   $('stageUrlPlay').onclick = submitStageUrl;
+  if ($('stageClipboardPlay')) $('stageClipboardPlay').onclick = () => playClipboardUrl();
   $('stageUrlInput').addEventListener('input',() => { $('stageUrlError').textContent = ''; });
   $('stageUrlInput').addEventListener('keydown',event => { if (event.key === 'Enter') { event.preventDefault(); submitStageUrl(); } });
   api.onMenu(id => {
@@ -3758,12 +3795,13 @@ function wire() {
   {
     const stageEl = $('stage');
     let stageIdleTimer = 0;
+    const isActiveVideo = () => (stageEl.classList.contains('is-playing-video') && !media.paused) || stageEl.classList.contains('is-playing-youtube');
     const wakeStageControls = () => {
       stageEl.classList.remove('stage-controls-idle');
       clearTimeout(stageIdleTimer);
-      if (stageEl.classList.contains('is-playing-video') && !media.paused && !$('videoTools').matches(':popover-open')) {
+      if (isActiveVideo() && !$('videoTools').matches(':popover-open')) {
         stageIdleTimer = setTimeout(() => {
-          if (stageEl.classList.contains('is-playing-video') && !media.paused && !$('videoTools').matches(':popover-open')) {
+          if (isActiveVideo() && !$('videoTools').matches(':popover-open')) {
             stageEl.classList.add('stage-controls-idle');
           }
         },2500);
@@ -3772,7 +3810,7 @@ function wire() {
     stageEl.addEventListener('pointermove',wakeStageControls);
     stageEl.addEventListener('pointerdown',wakeStageControls);
     stageEl.addEventListener('mouseleave',() => {
-      if (stageEl.classList.contains('is-playing-video') && !media.paused && !$('videoTools').matches(':popover-open')) {
+      if (isActiveVideo() && !$('videoTools').matches(':popover-open')) {
         stageEl.classList.add('stage-controls-idle');
       }
     });
@@ -4343,6 +4381,18 @@ function wire() {
       else if (command === 'pause') $('sessionPause').click();
       else if (command === 'extend') $('sessionExtend').click();
       else if (command === 'end') $('sessionEnd').click();
+    } else if (action === 'workout') {
+      const command = argument?.command;
+      if (command === 'start') $('workoutStart').click();
+      else if (command === 'pause') $('workoutPause').click();
+      else if (command === 'skip') $('workoutSkip').click();
+      else if (command === 'end') $('workoutEnd').click();
+    } else if (action === 'purpose') {
+      if (purposes.includes(argument)) {
+        state.purpose = argument;
+        renderMode();
+        save();
+      }
     }
   });
 }

@@ -5,7 +5,11 @@ const sameComputer = location.hostname === '127.0.0.1';
 const translatePage = OnigiriLocale.bind(document);
 let language = OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language);
 let queue = [], index = -1, revision = 0, fade, polling = false, hostState, accessRevision;
-let effects, graphPromise, conversion = false, prepare, remoteMode = false, paired = false;
+let effects, graphPromise, conversion = false, prepare, remoteMode = false, paired = false, activeTab = 'local';
+let lanModes = {relax:true,meditation:true,workout:true};
+let localSegment = [], browserBrainwave = null;
+const brAmbienceLevels = {rain:0,fire:0,wind:0,ocean:0,brown:0,pink:0,forest:0,stream:0,fan:0,white:0,tone:0};
+let brSleepTimer = null, brMedSession = null, brWorkoutSession = null;
 let preference = {};
 let lastSave = 0;
 let videoControls;
@@ -178,6 +182,9 @@ async function enableEffects() {
   if (!graphPromise) {
     graphPromise = createAudioEffects(media,{allowLegacy:true}).then(engine => {
       effects = engine;
+      if (window.OnigiriBrainwave && !browserBrainwave) {
+        browserBrainwave = new OnigiriBrainwave.BrainwaveEngine(engine.context,engine.brainwaveBus);
+      }
       applyEffects();
       return engine;
     }).catch(() => {
@@ -317,7 +324,11 @@ async function refresh() {
   if (response.status === 401) return disconnect(true);
   if (!response.ok) return;
   accessRevision = response.headers.get('X-Onigiri-Library-Revision');
-  if (capabilities?.ok) conversion = (await capabilities.json()).conversion;
+  if (capabilities?.ok) {
+    const caps = await capabilities.json();
+    conversion = caps.conversion;
+    if (caps.lanModes) { lanModes = caps.lanModes; applyLanModes(); }
+  }
   paired = true;
   connected(true);
   $('pair').hidden = true;
@@ -412,6 +423,7 @@ media.onended = () => {
 };
 media.onpause = () => { syncTransport(); savePreferences(true); };
 media.ontimeupdate = () => {
+  if (localSegment.length === 2 && media.currentTime >= localSegment[1]) media.currentTime = localSegment[0];
   const now = Date.now();
   if (now-lastSave > 2500) { lastSave = now; savePreferences(true); }
 };
@@ -466,6 +478,7 @@ async function poll() {
     if (accessRevision !== undefined && nextAccessRevision !== accessRevision) await refresh();
     accessRevision = nextAccessRevision;
     hostState = await response.json();
+    if (hostState.lanModes) { lanModes = hostState.lanModes; applyLanModes(); }
     if (!remoteMode) return;
     $('title').textContent = hostState.title || '—';
     $('hostTime').value = time(hostState.time);
@@ -493,6 +506,17 @@ async function poll() {
         ' · ' + time(hostState.meditation.remaining);
       meditationPanel.querySelectorAll('[data-meditation]').forEach(button => { button.disabled = !hostState.control; });
     }
+    const workoutPanel = $('hostWorkoutPanel');
+    if (workoutPanel && hostState.workout) {
+      $('hostWorkoutStatus').value = !hostState.workout.active ? '' :
+        (hostState.workout.paused ? tr('一時停止中','Paused') : (hostState.workout.exercise || tr('筋トレ','Workout'))) +
+        ' · ' + time(hostState.workout.remaining);
+      workoutPanel.querySelectorAll('[data-host-workout]').forEach(button => { button.disabled = !hostState.control; });
+    }
+    document.querySelectorAll('[data-host-purpose]').forEach(btn => {
+      btn.setAttribute('aria-pressed',String(btn.dataset.hostPurpose === hostState.purpose));
+      btn.disabled = !hostState.control;
+    });
     if (hostState.control && Date.now() > hostSoundLock && !$('hostSoundPanel').contains(document.activeElement)) {
       $('hostTuning').value = String(hostState.tuning ?? 0);
       $('hostAmbience').value = hostState.ambience || 'off';
@@ -509,36 +533,360 @@ async function poll() {
     else status();
   } finally { polling = false; }
 }
-function changeMode(host) {
-  remoteMode = host;
-  $('local').hidden = host;
-  $('host').hidden = !host;
-  $('remote').setAttribute('aria-current',String(host));
-  $('independent').setAttribute('aria-current',String(!host));
-  if (host) {
+function applyLanModes() {
+  const showRelax = lanModes.relax !== false;
+  const showMed = lanModes.meditation !== false;
+  const showWorkout = lanModes.workout !== false;
+  if ($('tabRelax')) $('tabRelax').hidden = !showRelax;
+  if ($('tabMeditation')) $('tabMeditation').hidden = !showMed;
+  if ($('tabWorkout')) $('tabWorkout').hidden = !showWorkout;
+  if ($('hostMeditationPanel')) $('hostMeditationPanel').hidden = !showMed;
+  if ($('hostWorkoutPanel')) $('hostWorkoutPanel').hidden = !showWorkout;
+  document.querySelectorAll('[data-host-purpose]').forEach(btn => {
+    const p = btn.dataset.hostPurpose;
+    if (p === 'relax') btn.hidden = !showRelax;
+    else if (p === 'meditation') btn.hidden = !showMed;
+    else if (p === 'workout') btn.hidden = !showWorkout;
+  });
+  if ((activeTab === 'relax' && !showRelax) || (activeTab === 'meditation' && !showMed) || (activeTab === 'workout' && !showWorkout)) {
+    changeMode(false);
+  }
+}
+function changeMode(tabOrHost) {
+  const nextTab = typeof tabOrHost === 'boolean' ? (tabOrHost ? 'host' : 'local') : tabOrHost;
+  activeTab = nextTab;
+  remoteMode = nextTab === 'host';
+  $('local').hidden = nextTab !== 'local';
+  $('host').hidden = nextTab !== 'host';
+  if ($('browserRelax')) $('browserRelax').hidden = nextTab !== 'relax';
+  if ($('browserMeditation')) $('browserMeditation').hidden = nextTab !== 'meditation';
+  if ($('browserWorkout')) $('browserWorkout').hidden = nextTab !== 'workout';
+  $('independent').setAttribute('aria-current',String(nextTab === 'local'));
+  $('remote').setAttribute('aria-current',String(nextTab === 'host'));
+  document.querySelectorAll('[data-browser-tab]').forEach(btn => {
+    btn.setAttribute('aria-current',String(btn.dataset.browserTab === nextTab));
+  });
+  if (nextTab === 'host') {
     media.pause();
     $('browserEmbed').removeAttribute('src');
     $('browserEmbed').hidden = true;
     applyEffects();
     updateMediaSession();
     poll();
-  } else {
+  } else if (nextTab === 'local') {
     if (queue[index]?.youtube) select(index,{manual:false});
     applyEffects();
     updateMediaSession();
     status();
+  } else {
+    status();
   }
 }
-$('remote').onclick = () => changeMode(true);
-$('independent').onclick = () => changeMode(false);
+$('remote').onclick = () => changeMode('host');
+$('independent').onclick = () => changeMode('local');
+document.querySelectorAll('[data-browser-tab]').forEach(btn => {
+  btn.onclick = () => changeMode(btn.dataset.browserTab);
+});
 function control(action,value = 0,body) {
-  const allowExternal = action === 'selectTrack' || action === 'selectList' || action === 'sleep';
+  const allowExternal = ['selectTrack','selectList','sleep','purpose','meditation','workout'].includes(action);
   if (hostState?.control && (allowExternal || !hostState.external)) request('/control',body ? {action} : {action,value},'POST',undefined,body);
 }
 document.querySelectorAll('[data-action]').forEach(el => { el.onclick = () => control(el.dataset.action); });
+document.querySelectorAll('[data-host-purpose]').forEach(el => {
+  el.onclick = () => control('purpose',0,{purpose:el.dataset.hostPurpose});
+});
 document.querySelectorAll('[data-meditation]').forEach(el => {
   el.onclick = () => control('meditation',0,{command:el.dataset.meditation});
 });
+document.querySelectorAll('[data-host-workout]').forEach(el => {
+  el.onclick = () => control('workout',0,{command:el.dataset.hostWorkout});
+});
+function updateLocalABStatus() {
+  if (!$('localABStatus')) return;
+  $('localABStatus').value = localSegment.length === 2 ? `A ${time(localSegment[0])} – B ${time(localSegment[1])}` :
+    localSegment.length === 1 ? `A ${time(localSegment[0])}` : '';
+}
+if ($('localPointA')) $('localPointA').onclick = () => { if (media.readyState >= 1) { localSegment = [media.currentTime]; updateLocalABStatus(); } };
+if ($('localPointB')) $('localPointB').onclick = () => { if (localSegment.length && media.currentTime > localSegment[0]) { localSegment[1] = media.currentTime; updateLocalABStatus(); } };
+if ($('localClearAB')) $('localClearAB').onclick = () => { localSegment = []; updateLocalABStatus(); };
+
+// Browser Relaxation Mixer + Brainwave + Sleep Timer
+const brMixerChannels = [
+  ['rain','雨音','Rain'],['fire','焚き火','Fireplace'],['wind','風','Wind'],['ocean','波音','Ocean'],
+  ['brown','ブラウン','Brown noise'],['pink','ピンク','Pink noise'],['forest','森','Forest'],
+  ['stream','小川','Stream'],['fan','換気扇','Fan'],['white','ホワイト','White noise'],['tone','トーン','Tone']
+];
+const brScenes = {
+  rainyFocus:{rain:.55,forest:.25,brown:.2,tone:.15},
+  fireplaceCalm:{fire:.65,rain:.25,brown:.2},
+  oceanDrift:{ocean:.6,wind:.25,pink:.2,tone:.2},
+  deepForest:{forest:.6,stream:.45,wind:.2}
+};
+function syncBrowserAmbience() {
+  if (!effects) return;
+  const master = Number($('brMixerMaster')?.value ?? 1);
+  const mix = {};
+  for (const [k] of brMixerChannels) {
+    if (k !== 'tone') mix[k] = brAmbienceLevels[k] * master;
+  }
+  effects.setAmbienceMix?.(mix);
+  if (browserBrainwave) {
+    const toneVol = brAmbienceLevels.tone * master;
+    const carrier = Number($('brToneFreq')?.value || 528);
+    const mode = $('brBwMode')?.value || 'pure';
+    const delta = Number($('brBwPreset')?.value || 10);
+    if (toneVol > 0) {
+      browserBrainwave.start({mode,carrier,delta,gain:toneVol * .35});
+      effects.setBrainwaveActive?.(true);
+    } else {
+      browserBrainwave.stop();
+      effects.setBrainwaveActive?.(false);
+    }
+  }
+}
+function renderBrowserMixer() {
+  const grid = $('brMixerGrid');
+  if (!grid) return;
+  grid.replaceChildren(...brMixerChannels.map(([id,ja,en]) => {
+    const card = document.createElement('label');
+    card.className = 'br-mixer-ch';
+    const head = document.createElement('div');
+    head.className = 'br-mixer-ch-head';
+    const nameEl = document.createElement('strong');
+    nameEl.textContent = tr(ja,en);
+    const out = document.createElement('output');
+    out.textContent = Math.round(brAmbienceLevels[id] * 100) + '%';
+    head.append(nameEl,out);
+    const range = document.createElement('input');
+    range.type = 'range'; range.min = '0'; range.max = '1'; range.step = '.01';
+    range.value = String(brAmbienceLevels[id]);
+    range.oninput = async () => {
+      brAmbienceLevels[id] = Number(range.value);
+      out.textContent = Math.round(brAmbienceLevels[id] * 100) + '%';
+      if (brAmbienceLevels[id] > 0) await enableEffects();
+      syncBrowserAmbience();
+    };
+    card.append(head,range);
+    return card;
+  }));
+}
+renderBrowserMixer();
+if ($('brMixerMaster')) $('brMixerMaster').oninput = syncBrowserAmbience;
+if ($('brToneFreq')) $('brToneFreq').onchange = syncBrowserAmbience;
+if ($('brBwMode')) $('brBwMode').onchange = syncBrowserAmbience;
+if ($('brBwPreset')) $('brBwPreset').onchange = syncBrowserAmbience;
+if ($('brRelaxScene')) {
+  $('brRelaxScene').onchange = async () => {
+    const preset = brScenes[$('brRelaxScene').value];
+    for (const [k] of brMixerChannels) brAmbienceLevels[k] = preset?.[k] || 0;
+    renderBrowserMixer();
+    await enableEffects();
+    syncBrowserAmbience();
+  };
+}
+if ($('brRelaxAllOff')) {
+  $('brRelaxAllOff').onclick = () => {
+    for (const [k] of brMixerChannels) brAmbienceLevels[k] = 0;
+    if ($('brRelaxScene')) $('brRelaxScene').value = '';
+    renderBrowserMixer();
+    syncBrowserAmbience();
+  };
+}
+function pollBrowserTimers() {
+  const now = Date.now();
+  if (brSleepTimer && $('brSleepStatus')) {
+    const rem = Math.max(0,Math.ceil((brSleepTimer.end - now) / 1000));
+    $('brSleepStatus').value = time(rem);
+    if (rem <= 0) {
+      brSleepTimer = null;
+      $('brSleepStatus').value = '';
+      media.pause();
+      $('brRelaxAllOff')?.click();
+    }
+  }
+  if (brMedSession && !brMedSession.paused) {
+    const rem = Math.max(0,(brMedSession.end - now) / 1000);
+    $('brMedTimer').value = time(Math.ceil(rem));
+    const pats = {equal:[4,0,4,0],longExhale:[4,0,6,0],box:[4,4,4,4],relax:[4,7,8,0]};
+    const [iSec,hiSec,eSec,hoSec] = pats[brMedSession.pattern] || [4,0,4,0];
+    const cycle = iSec + hiSec + eSec + hoSec;
+    const elapsed = ((now - brMedSession.startedAt) / 1000) % cycle;
+    const phase = elapsed < iSec ? 'inhale' : elapsed < iSec + hiSec ? 'hold' : elapsed < iSec + hiSec + eSec ? 'exhale' : 'hold';
+    $('brBreathCircle').dataset.phase = phase;
+    $('brBreathPhase').textContent = phase === 'inhale' ? tr('吸う','Breathe in') : phase === 'hold' ? tr('止める','Hold') : tr('吐く','Breathe out');
+    if (rem <= 0) {
+      playBrowserBell(528);
+      endBrowserMeditation();
+    }
+  }
+  if (brWorkoutSession && !brWorkoutSession.paused) {
+    const step = brWorkoutSession.steps[brWorkoutSession.index];
+    const rem = Math.max(0,(brWorkoutSession.stepEnd - now) / 1000);
+    $('brWorkoutTime').value = time(Math.ceil(rem));
+    $('brWorkoutProgress').value = Math.min(1,Math.max(0,1 - rem / step.duration));
+    if (rem <= 0) advanceBrowserWorkout();
+  }
+}
+setInterval(pollBrowserTimers,250);
+document.querySelectorAll('[data-br-sleep]').forEach(btn => {
+  btn.onclick = () => {
+    const min = Number(btn.dataset.brSleep);
+    brSleepTimer = {end:Date.now() + min * 60000};
+    pollBrowserTimers();
+  };
+});
+if ($('brSleepCancel')) $('brSleepCancel').onclick = () => { brSleepTimer = null; if ($('brSleepStatus')) $('brSleepStatus').value = ''; };
+
+function playBrowserBell(freq = 528) {
+  enableEffects().then(() => {
+    if (!effects?.context) return;
+    const ctx = effects.context, now = ctx.currentTime;
+    const osc = ctx.createOscillator(), g = ctx.createGain();
+    osc.frequency.value = freq;
+    g.gain.setValueAtTime(0.001,now);
+    g.gain.exponentialRampToValueAtTime(0.22,now + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.0001,now + 1.8);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(now); osc.stop(now + 1.85);
+  }).catch(() => {});
+}
+function endBrowserMeditation() {
+  brMedSession = null;
+  effects?.setAmbienceMix?.({});
+  $('brBreathCircle').dataset.phase = '';
+  $('brBreathPhase').textContent = tr('準備完了','Ready');
+  $('brMedTimer').value = time((Number($('brMedMinutes')?.value || 5)) * 60);
+  $('brMedStart').hidden = false;
+  $('brMedPause').hidden = $('brMedExtend').hidden = $('brMedEnd').hidden = true;
+}
+if ($('brMedStart')) {
+  $('brMedStart').onclick = async () => {
+    const mins = Math.min(120,Math.max(1,Number($('brMedMinutes').value) || 5));
+    const sound = $('brMedSound').value;
+    await enableEffects();
+    if (sound !== 'silent') effects?.setAmbienceMix?.({[sound]:0.45});
+    playBrowserBell(528);
+    brMedSession = {startedAt:Date.now(),end:Date.now() + mins * 60000,pattern:$('brMedPattern').value,paused:false};
+    $('brMedStart').hidden = true;
+    $('brMedPause').hidden = $('brMedExtend').hidden = $('brMedEnd').hidden = false;
+    $('brMedPause').textContent = tr('一時停止','Pause');
+  };
+  $('brMedPause').onclick = () => {
+    if (!brMedSession) return;
+    if (brMedSession.paused) {
+      brMedSession.end += Date.now() - brMedSession.pausedAt;
+      brMedSession.paused = false;
+      $('brMedPause').textContent = tr('一時停止','Pause');
+    } else {
+      brMedSession.pausedAt = Date.now();
+      brMedSession.paused = true;
+      $('brMedPause').textContent = tr('再開','Resume');
+    }
+  };
+  $('brMedExtend').onclick = () => { if (brMedSession) brMedSession.end += 60000; };
+  $('brMedEnd').onclick = endBrowserMeditation;
+}
+
+// Browser Workout Coach
+const brWorkoutPlans = {
+  core:[['プランク','Plank',30,'お腹を引き締めて一直線を保ちます。','Keep your body straight and brace your core.'],['デッドバグ','Dead bug',35,'腰を床につけたまま対角の手足を伸ばします。','Extend opposite arm and leg with lower back flat.'],['ヒップリフト','Glute bridge',35,'お尻を持ち上げて2秒キープします。','Lift hips and hold for 2 seconds.']],
+  posture:[['キャット＆カウ','Cat-Cow',30,'呼吸に合わせて背骨を丸めたり反らしたりします。','Flex and extend your spine with your breath.'],['肩甲骨回し','Shoulder rolls',30,'大きく後ろ回しで肩まわりをほぐします。','Roll shoulders backward in wide circles.'],['胸開きストレッチ','Chest opener',30,'両手を後ろで組んで胸を開きます。','Clasp hands behind back and open chest.']],
+  lower:[['スクワット','Squat',35,'つま先と膝の向きを揃えて腰を下ろします。','Align knees with toes and lower your hips.'],['ランジ','Alternating lunge',40,'左右交互に大きく一歩踏み出します。','Step forward alternating legs with control.'],['カーフレイズ','Calf raise',30,'かかとを高く上げてふくらはぎを意識します。','Rise onto toes slowly and lower with control.']],
+  full:[['ジャンピングジャック','Jumping jacks',30,'リズムよく全身を温めます。','Move rhythmically to warm up your body.'],['スクワット','Squat',35,'背筋を伸ばして腰を落とします。','Keep chest tall as you squat.'],['プッシュアップ','Push-ups',30,'無理のない深さで胸を床へ近づけます。','Lower chest toward floor with control.'],['プランク','Plank',30,'体幹を安定させます。','Hold steady plank position.']],
+  quick:[['深呼吸ストレッチ','Deep reach',25,'大きく息を吸いながら両手を上へ伸ばします。','Inhale deeply and reach both arms up.'],['スクワット','Squat',30,'テンポよく10回ほど繰り返します。','Perform controlled squats for 30s.'],['プランク','Plank',30,'最後の30秒をキープしましょう。','Hold steady for the final 30 seconds.']]
+};
+function buildBrowserWorkoutSteps(presetKey) {
+  const plan = brWorkoutPlans[presetKey] || brWorkoutPlans.core;
+  const steps = [];
+  plan.forEach(([ja,en,dur,instJa,instEn],i) => {
+    steps.push({phase:tr('運動','Work'),name:tr(ja,en),instruction:tr(instJa,instEn),duration:dur});
+    if (i < plan.length - 1) steps.push({phase:tr('休憩','Rest'),name:tr('休憩','Rest'),instruction:tr('深呼吸して次の種目に備えましょう。','Breathe and prepare for the next move.'),duration:15});
+  });
+  return steps;
+}
+function renderBrowserWorkoutPlan() {
+  const planEl = $('brWorkoutPlan');
+  if (!planEl) return;
+  const steps = brWorkoutSession ? brWorkoutSession.steps : buildBrowserWorkoutSteps($('brWorkoutPreset').value);
+  planEl.replaceChildren(...steps.map((s,idx) => {
+    const li = document.createElement('li');
+    if (brWorkoutSession && idx === brWorkoutSession.index) li.className = 'active';
+    const name = document.createElement('span');
+    name.textContent = `${s.phase}: ${s.name}`;
+    const dur = document.createElement('small');
+    dur.textContent = s.duration + 's';
+    li.append(name,dur);
+    return li;
+  }));
+}
+function speakBrowserWorkout(text) {
+  if (!$('brWorkoutVoice')?.checked || typeof speechSynthesis === 'undefined') return;
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = language === 'ja' ? 'ja-JP' : 'en-US';
+    speechSynthesis.speak(u);
+  } catch {}
+}
+function startBrowserWorkoutStep() {
+  if (!brWorkoutSession) return;
+  const step = brWorkoutSession.steps[brWorkoutSession.index];
+  if (!step) {
+    playBrowserBell(639);
+    speakBrowserWorkout(tr('お疲れさまでした。ワークアウト完了です。','Workout complete. Great job!'));
+    endBrowserWorkout();
+    return;
+  }
+  brWorkoutSession.stepEnd = Date.now() + step.duration * 1000;
+  $('brWorkoutPhase').textContent = step.phase;
+  $('brWorkoutExercise').textContent = step.name;
+  $('brWorkoutInstruction').textContent = step.instruction;
+  renderBrowserWorkoutPlan();
+  playBrowserBell(528);
+  speakBrowserWorkout(`${step.name}。${step.instruction}`);
+}
+function advanceBrowserWorkout() {
+  if (!brWorkoutSession) return;
+  brWorkoutSession.index++;
+  startBrowserWorkoutStep();
+}
+function endBrowserWorkout() {
+  brWorkoutSession = null;
+  try { speechSynthesis?.cancel(); } catch {}
+  $('brWorkoutPhase').textContent = tr('準備完了','Ready');
+  $('brWorkoutExercise').textContent = tr('目的を選んで開始','Choose a goal and start');
+  $('brWorkoutInstruction').textContent = tr('動作・呼吸・フォームを音声で案内します。','Voice guidance will explain the movement and breathing.');
+  $('brWorkoutTime').value = '00:00';
+  $('brWorkoutProgress').value = 0;
+  $('brWorkoutStart').hidden = false;
+  $('brWorkoutPause').hidden = $('brWorkoutSkip').hidden = $('brWorkoutEnd').hidden = true;
+  renderBrowserWorkoutPlan();
+}
+if ($('brWorkoutPreset')) {
+  renderBrowserWorkoutPlan();
+  $('brWorkoutPreset').onchange = () => { if (!brWorkoutSession) renderBrowserWorkoutPlan(); };
+  $('brWorkoutStart').onclick = () => {
+    brWorkoutSession = {steps:buildBrowserWorkoutSteps($('brWorkoutPreset').value),index:0,paused:false,stepEnd:0};
+    $('brWorkoutStart').hidden = true;
+    $('brWorkoutPause').hidden = $('brWorkoutSkip').hidden = $('brWorkoutEnd').hidden = false;
+    $('brWorkoutPause').textContent = tr('一時停止','Pause');
+    startBrowserWorkoutStep();
+  };
+  $('brWorkoutPause').onclick = () => {
+    if (!brWorkoutSession) return;
+    if (brWorkoutSession.paused) {
+      brWorkoutSession.stepEnd += Date.now() - brWorkoutSession.pausedAt;
+      brWorkoutSession.paused = false;
+      $('brWorkoutPause').textContent = tr('一時停止','Pause');
+    } else {
+      brWorkoutSession.pausedAt = Date.now();
+      brWorkoutSession.paused = true;
+      $('brWorkoutPause').textContent = tr('再開','Resume');
+    }
+  };
+  $('brWorkoutSkip').onclick = advanceBrowserWorkout;
+  $('brWorkoutEnd').onclick = endBrowserWorkout;
+}
 document.querySelectorAll('[data-sleep]').forEach(el => {
   el.onclick = () => control('sleep',0,{minutes:Number(el.dataset.sleep),finishTrack:$('hostFinishTrack').checked});
 });

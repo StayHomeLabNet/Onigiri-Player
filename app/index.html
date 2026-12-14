@@ -25,6 +25,7 @@
         <div class="chrome-popover">
           <button id="openFolder" data-en="Open folder">フォルダを開く</button>
           <button id="url" data-en="Open URL">URLを開く</button>
+          <button id="playClipboard" data-en="Play clipboard URL">クリップボードのURLを再生</button>
         </div>
       </details>
     </div>
@@ -95,7 +96,7 @@
         <button id="stageOpen" class="indigo-button" data-en="Open files">ファイルを開く</button>
         <div id="stageUrlEntry" class="stage-url-entry">
           <label for="stageUrlInput" data-en="YouTube or HTTPS media URL">YouTubeまたはHTTPSメディアのURL</label>
-          <div class="stage-url-controls"><input id="stageUrlInput" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://…"><button id="stageUrlPlay" type="button" data-en="Play URL">URLを再生</button></div>
+          <div class="stage-url-controls"><input id="stageUrlInput" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="youtube.com/... / https://…"><button id="stageUrlPlay" type="button" data-en="Play URL">URLを再生</button><button id="stageClipboardPlay" type="button" data-en="Play from clipboard" title="クリップボードのYouTubeリンク等を再生" data-en-title="Play YouTube or media URL from clipboard">📋 クリップボード再生</button></div>
           <span id="stageUrlError" role="status"></span>
         </div>
       </div>

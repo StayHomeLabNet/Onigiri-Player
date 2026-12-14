@@ -661,6 +661,14 @@ const OnigiriLocale = (() => {
     "Opacity": ["不透明度", "不透明度", "투명도", "Opacidad", "Opacité", "Deckkraft"],
     "Search tracks, playlists, modes, and actions…": ["搜索曲目、播放列表、模式和操作…", "搜尋曲目、播放清單、模式與操作…", "곡, 재생목록, 모드, 작업 검색…", "Buscar pistas, listas, modos y acciones…", "Rechercher des pistes, playlists, modes et actions…", "Titel, Playlists, Modi und Aktionen suchen…"],
     "Search commands": ["搜索命令", "搜尋命令", "명령 검색", "Buscar comandos", "Rechercher des commandes", "Befehle suchen"],
+    "Play clipboard URL": ["播放剪贴板中的 URL", "播放剪貼簿中的 URL", "클립보드 URL 재생", "Reproducir URL del portapapeles", "Lire l’URL du presse-papiers", "URL aus Zwischenablage abspielen"],
+    "Play from clipboard": ["从剪贴板播放", "從剪貼簿播放", "클립보드에서 재생", "Reproducir desde portapapeles", "Lire depuis le presse-papiers", "Aus Zwischenablage abspielen"],
+    "Play YouTube or media URL from clipboard": ["播放剪贴板中的 YouTube 或媒体 URL", "播放剪貼簿中的 YouTube 或媒體 URL", "클립보드의 YouTube 또는 미디어 URL 재생", "Reproducir URL de YouTube o multimedia del portapapeles", "Lire une URL YouTube ou média depuis le presse-papiers", "YouTube- oder Medien-URL aus Zwischenablage abspielen"],
+    "Host mode": ["主机模式", "主機模式", "호스트 모드", "Modo del host", "Mode de l’hôte", "Host-Modus"],
+    "Rainy focus": ["雨声专注", "雨聲專注", "빗소리 집중", "Enfoque bajo lluvia", "Concentration sous la pluie", "Regenfokus"],
+    "Fireplace calm": ["壁炉休憩", "壁爐休憩", "벽난로 휴식", "Calma junto al fuego", "Calme au coin du feu", "Kaminruhe"],
+    "Ocean drift": ["海浪深呼吸", "海浪深呼吸", "파도 깊은 호흡", "Brisa marina", "Dérive océanique", "Meeresrauschen"],
+    "Deep forest": ["深林静谧", "深林靜謐", "깊은 숲", "Bosque profundo", "Forêt profonde", "Tiefer Wald"],
   });
 
   function supported(locale) { return typeof locale === 'string' && Object.hasOwn(names,locale); }

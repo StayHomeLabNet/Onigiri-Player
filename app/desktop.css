@@ -171,8 +171,18 @@
 #stageUrlError:empty {display:none}
 @media (max-width:660px) {.stage-url-controls {flex-wrap:wrap}.stage-url-controls input {flex-basis:100%}}
 .desktop-player .stage-tools {position:absolute; z-index:2; top:.62rem; right:.62rem; display:flex; gap:.35rem; transition:opacity .26s ease,transform .26s ease}
+.desktop-stage.is-playing-youtube .stage-tools {
+  top:.45rem; left:50%; right:auto; transform:translateX(-50%);
+  padding:.22rem .36rem; border-radius:999px; border:1px solid #64748b80;
+  background:#141821d8; backdrop-filter:blur(8px); box-shadow:0 4px 16px #0006
+}
+.desktop-stage.is-playing-youtube .stage-tools button {background:transparent; border-color:transparent; min-height:28px; min-width:28px}
+.desktop-stage.is-playing-youtube .stage-tools button:hover {background:#ffffff1f; border-color:#94a3b8}
 .desktop-stage.is-playing-video.stage-controls-idle .stage-tools {opacity:0; transform:translateY(-4px); pointer-events:none}
+.desktop-stage.is-playing-youtube.stage-controls-idle .stage-tools {opacity:.18; transform:translateX(-50%) translateY(-2px); pointer-events:auto}
+.desktop-stage.is-playing-youtube .stage-tools:hover,.desktop-stage.is-playing-youtube .stage-tools:focus-within {opacity:1; transform:translateX(-50%); pointer-events:auto}
 .desktop-stage.is-playing-video .stage-tools:hover,.desktop-stage.is-playing-video .stage-tools:focus-within {opacity:1; transform:none; pointer-events:auto}
+.desktop-stage.is-playing-youtube .stage-tools:hover,.desktop-stage.is-playing-youtube .stage-tools:focus-within {transform:translateX(-50%)}
 .desktop-player .stage-tool {position:absolute; z-index:2; top:.62rem; right:.62rem; color:var(--ink); font-size:1.2rem; background:var(--raised); border:1px solid var(--line)}
 .desktop-player .stage-tools button {color:var(--ink); font-size:1.08rem; background:var(--raised); border:1px solid var(--line)}
 .video-popover:popover-open {display:grid; gap:.5rem; padding:.7rem; min-width:210px}

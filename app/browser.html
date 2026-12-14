@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Onigiri Player</title><link rel="stylesheet" href="/style.css">
-<script defer src="/dsp-core.js"></script><script defer src="/locales.js"></script><script defer src="/sound-settings.js"></script><script defer src="/sound-controls.js"></script><script defer src="/audio-engine.js"></script><script defer src="/browser-controls.js"></script><script defer src="/browser.js"></script>
+<script defer src="/dsp-core.js"></script><script defer src="/locales.js"></script><script defer src="/sound-settings.js"></script><script defer src="/sound-controls.js"></script><script defer src="/brainwave-engine.js"></script><script defer src="/audio-engine.js"></script><script defer src="/browser-controls.js"></script><script defer src="/browser.js"></script>
 </head>
 <body class="browser-app">
 <header class="bar">
@@ -18,7 +18,13 @@
     <form id="pairForm"><label><span data-en="Pairing code">ペアリングコード</span><input id="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label><button class="primary" data-en="Connect">接続</button></form>
   </section>
   <div id="content" hidden>
-    <div class="tabs browser-tabs"><button id="independent" aria-current="true" data-en="Play on this device">この端末で再生</button><button id="remote" data-en="Control host">ホストを操作</button></div>
+    <div class="tabs browser-tabs">
+      <button id="independent" aria-current="true" data-en="Play on this device">この端末で再生</button>
+      <button id="remote" data-en="Control host">ホストを操作</button>
+      <button id="tabRelax" data-browser-tab="relax" data-en="Relaxation">リラクゼーション</button>
+      <button id="tabMeditation" data-browser-tab="meditation" data-en="Meditation">瞑想</button>
+      <button id="tabWorkout" data-browser-tab="workout" data-en="Workout">筋トレ</button>
+    </div>
     <section id="local" class="browser-grid">
       <div class="player-card">
         <div id="browserStage" class="stage browser-stage">
@@ -35,6 +41,12 @@
             <label><span data-en="Speed">速度</span> <select id="speed"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="2.5">2.5×</option><option value="3">3×</option></select></label>
             <button id="retryLocal" hidden data-en="Retry">再試行</button>
             <button id="convertLocal" hidden data-en="Play converted version">変換して再生</button>
+          </div>
+          <div class="row browser-ab-row">
+            <button id="localPointA" type="button" aria-label="A">A</button>
+            <button id="localPointB" type="button" aria-label="B">B</button>
+            <button id="localClearAB" type="button" data-en="Clear A–B">A–B解除</button>
+            <output id="localABStatus" class="browser-muted"></output>
           </div>
           <details id="soundPanel"><summary data-en="Sound controls">音質・環境音</summary>
             <div class="browser-sounds">
@@ -55,6 +67,16 @@
       <button data-action="subtitle" id="hostSubtitle" aria-pressed="false" data-en="Subtitles">字幕</button>
       <label><span data-en="Speed">速度</span> <select id="hostSpeed"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="2.5">2.5×</option><option value="3">3×</option></select></label>
       <label><span data-en="Volume">音量</span> <input id="volume" type="range" min="0" max="1" value="0" step=".01"></label></div>
+      <div class="host-modes" id="hostModes">
+        <span class="browser-muted" data-en="Host mode">ホストのモード</span>
+        <div class="row">
+          <button type="button" data-host-purpose="video" data-en="Video">動画</button>
+          <button type="button" data-host-purpose="music" data-en="Music">音楽</button>
+          <button type="button" data-host-purpose="relax" data-en="Relaxation">リラクゼーション</button>
+          <button type="button" data-host-purpose="meditation" data-en="Meditation">瞑想</button>
+          <button type="button" data-host-purpose="workout" data-en="Workout">筋トレ</button>
+        </div>
+      </div>
       <details id="hostSoundPanel"><summary data-en="Sound controls">音質・環境音</summary>
         <div class="browser-sounds">
           <label><span data-en="Tuning">調律</span><select id="hostTuning"><option value="0" data-en="Original">オリジナル</option><option value="-31.77">A4 = 432 Hz</option><option value="15.641287">C5 = 528 Hz</option></select></label>
@@ -72,6 +94,15 @@
           <output id="hostMeditationStatus"></output>
         </div>
       </details>
+      <details id="hostWorkoutPanel"><summary data-en="Workout">筋トレ</summary>
+        <div class="row host-meditation-controls">
+          <button type="button" data-host-workout="start" data-en="Start">開始</button>
+          <button type="button" data-host-workout="pause" data-en="Pause / resume">一時停止・再開</button>
+          <button type="button" data-host-workout="skip" data-en="Skip">次へ</button>
+          <button type="button" data-host-workout="end" data-en="End">終了</button>
+          <output id="hostWorkoutStatus"></output>
+        </div>
+      </details>
       <details id="hostSleepPanel"><summary data-en="Sleep timer">スリープタイマー</summary>
         <div class="row host-sleep-controls">
           <button type="button" data-sleep="15">15m</button>
@@ -86,6 +117,120 @@
         <div class="host-section"><h3 data-en="Queue">キュー</h3><ul id="hostQueue" class="items"></ul></div>
         <div class="host-section" id="hostListsSection" hidden><h3 data-en="Playlists">プレイリスト</h3><ul id="hostLists" class="items"></ul></div>
       </div>
+    </section>
+    <section id="browserRelax" class="panel browser-mode-panel" hidden>
+      <div class="section-heading">
+        <h2 data-en="Relaxation mixer">リラクゼーション・ミキサー</h2>
+        <div class="row">
+          <button id="brRelaxAllOff" type="button" data-en="Turn everything off">すべてオフ</button>
+        </div>
+      </div>
+      <div class="row br-relax-scenes">
+        <label><span data-en="Scene">シーン</span>
+          <select id="brRelaxScene">
+            <option value="" data-en="Manual">手動設定</option>
+            <option value="rainyFocus" data-en="Rainy focus">雨の集中</option>
+            <option value="fireplaceCalm" data-en="Fireplace calm">焚き火で休息</option>
+            <option value="oceanDrift" data-en="Ocean drift">波音と深呼吸</option>
+            <option value="deepForest" data-en="Deep forest">深い森</option>
+          </select>
+        </label>
+        <label><span data-en="Ambience master">環境音・トーン全体</span> <input id="brMixerMaster" type="range" min="0" max="1" step=".01" value="1"></label>
+      </div>
+      <div id="brMixerGrid" class="br-mixer-grid"></div>
+      <div class="br-brainwave-box">
+        <div class="row">
+          <strong data-en="Brainwave & Binaural">脳波・バイノーラルビート</strong>
+          <select id="brToneFreq">
+            <option value="174">174 Hz</option><option value="285">285 Hz</option><option value="396">396 Hz</option>
+            <option value="417">417 Hz</option><option value="432">432 Hz</option><option value="528" selected>528 Hz</option>
+            <option value="639">639 Hz</option><option value="741">741 Hz</option><option value="852">852 Hz</option><option value="963">963 Hz</option>
+          </select>
+          <select id="brBwMode">
+            <option value="pure">Pure</option>
+            <option value="binaural">Binaural</option>
+            <option value="monaural">Monaural</option>
+            <option value="isochronic">Pulse</option>
+          </select>
+          <select id="brBwPreset">
+            <option value="2">Delta 2 Hz</option>
+            <option value="6">Theta 6 Hz</option>
+            <option value="10" selected>Alpha 10 Hz</option>
+            <option value="40">Gamma 40 Hz</option>
+          </select>
+        </div>
+      </div>
+      <div class="row br-sleep-row">
+        <span class="browser-muted" data-en="Sleep timer (min)">スリープタイマー (分)</span>
+        <button type="button" data-br-sleep="15">15m</button>
+        <button type="button" data-br-sleep="30">30m</button>
+        <button type="button" data-br-sleep="60">60m</button>
+        <button id="brSleepCancel" type="button" data-en="Cancel">解除</button>
+        <output id="brSleepStatus"></output>
+      </div>
+    </section>
+    <section id="browserMeditation" class="panel browser-mode-panel br-meditation-panel" hidden>
+      <h2 data-en="Meditation">瞑想</h2>
+      <div class="row br-med-controls">
+        <label><span data-en="Session (min)">セッション (分)</span> <input id="brMedMinutes" type="number" min="1" max="120" step="1" value="5"></label>
+        <label><span data-en="Breathing pattern">呼吸パターン</span>
+          <select id="brMedPattern">
+            <option value="equal" data-en="4-4 (Balanced)">4-4（基本）</option>
+            <option value="longExhale" data-en="Inhale 4 s / Exhale 6 s">吸う4秒／吐く6秒</option>
+            <option value="box" data-en="4-4-4-4 (Box)">4-4-4-4（ボックス）</option>
+            <option value="relax" data-en="4-7-8 (Relax)">4-7-8（リラックス）</option>
+          </select>
+        </label>
+        <label><span data-en="Session sound">セッション音源</span>
+          <select id="brMedSound">
+            <option value="silent" data-en="Silence">無音</option>
+            <option value="rain" data-en="Rain">雨</option>
+            <option value="fire" data-en="Fireplace">焚き火</option>
+            <option value="wind" data-en="Wind">風</option>
+            <option value="ocean" data-en="Ocean">波音</option>
+            <option value="brown" data-en="Brown noise">ブラウン</option>
+          </select>
+        </label>
+      </div>
+      <div id="brBreathCircle" class="br-breath-circle">
+        <strong id="brBreathPhase" data-en="Ready">準備完了</strong>
+        <output id="brMedTimer">05:00</output>
+      </div>
+      <div class="row br-med-actions">
+        <button id="brMedStart" class="primary" type="button" data-en="Start session">セッション開始</button>
+        <button id="brMedPause" type="button" hidden data-en="Pause">一時停止</button>
+        <button id="brMedExtend" type="button" hidden data-en="Add one minute">+1分</button>
+        <button id="brMedEnd" type="button" hidden data-en="End session">終了</button>
+      </div>
+    </section>
+    <section id="browserWorkout" class="panel browser-mode-panel br-workout-panel" hidden>
+      <div class="section-heading">
+        <h2 data-en="Workout coach">筋トレ・音声コーチ</h2>
+        <label><span data-en="Goal">目的</span>
+          <select id="brWorkoutPreset">
+            <option value="core" data-en="Core stability">体幹を作る</option>
+            <option value="posture" data-en="Posture and mobility">姿勢・肩まわり</option>
+            <option value="lower" data-en="Lower body">下半身</option>
+            <option value="full" data-en="Full body">全身</option>
+            <option value="quick" data-en="Quick five-minute reset">5分リセット</option>
+          </select>
+        </label>
+      </div>
+      <div class="br-workout-stage">
+        <p id="brWorkoutPhase" class="br-workout-phase" data-en="Ready">準備完了</p>
+        <h3 id="brWorkoutExercise" data-en="Choose a goal and start">目的を選んで開始</h3>
+        <p id="brWorkoutInstruction" class="browser-muted" data-en="Voice guidance will explain the movement and breathing.">動作・呼吸・フォームを音声で案内します。</p>
+        <output id="brWorkoutTime" class="br-workout-clock">00:00</output>
+        <progress id="brWorkoutProgress" max="1" value="0"></progress>
+      </div>
+      <div class="row br-workout-actions">
+        <button id="brWorkoutStart" class="primary" type="button" data-en="Start workout">開始</button>
+        <button id="brWorkoutPause" type="button" hidden data-en="Pause">一時停止</button>
+        <button id="brWorkoutSkip" type="button" hidden data-en="Skip">次へ</button>
+        <button id="brWorkoutEnd" type="button" hidden data-en="End">終了</button>
+        <label><input id="brWorkoutVoice" type="checkbox" checked> <span data-en="Voice guidance">音声ガイド</span></label>
+      </div>
+      <ol id="brWorkoutPlan" class="br-workout-plan"></ol>
     </section>
   </div>
   <p id="message" role="status"></p>

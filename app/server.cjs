@@ -73,7 +73,7 @@ async function readJsonBody(req, maxBytes = 512) {
     return null;
   }
 }
-async function startServer({address, files, shared, state, control:dispatchControl, converter, tls, protocol = 'http', sessionMinutes = 120, codeMinutes = 10, now = Date.now, conversion = () => false, shareItem = id => files.get(id)}) {
+async function startServer({address, files, shared, state, control:dispatchControl, converter, tls, protocol = 'http', sessionMinutes = 120, codeMinutes = 10, now = Date.now, conversion = () => false, lanModes = () => ({relax:true,meditation:true,workout:true}), shareItem = id => files.get(id)}) {
   const desktopKey = randomBytes(32).toString('hex');
   const local = address === '127.0.0.1';
   if (!['http','https'].includes(protocol)) throw Error('Invalid LAN protocol.');
@@ -230,9 +230,28 @@ async function startServer({address, files, shared, state, control:dispatchContr
           }
         }
         if (action === 'meditation') {
+          if (lanModes().meditation === false) return send(403,{});
           const body = await readJsonBody(req, 512);
           if (['start','pause','end','extend'].includes(body?.command)) {
             if (!control({action,value:{command:body.command}})) return send(403,{});
+            return send(200,{});
+          }
+        }
+        if (action === 'workout') {
+          if (lanModes().workout === false) return send(403,{});
+          const body = await readJsonBody(req, 512);
+          if (['start','pause','skip','end'].includes(body?.command)) {
+            if (!control({action,value:{command:body.command}})) return send(403,{});
+            return send(200,{});
+          }
+        }
+        if (action === 'purpose') {
+          const body = await readJsonBody(req, 512);
+          const p = body?.purpose;
+          const modes = lanModes();
+          if (['video','music','relax','meditation','workout'].includes(p)) {
+            if (['relax','meditation','workout'].includes(p) && modes[p] === false) return send(403,{});
+            if (!control({action,value:p})) return send(403,{});
             return send(200,{});
           }
         }
@@ -247,7 +266,7 @@ async function startServer({address, files, shared, state, control:dispatchContr
       return send(403, {});
     }
     if (!['GET','HEAD'].includes(req.method)) return send(405, {});
-    const page = {'/':'browser.html','/browser.js':'browser.js','/style.css':'style.css','/dsp-core.js':'dsp-core.js','/dsp.js':'dsp.js','/audio-engine.js':'audio-engine.js','/locales.js':'locales.js','/sound-settings.js':'sound-settings.js','/sound-controls.js':'sound-controls.js'};
+    const page = {'/':'browser.html','/browser.js':'browser.js','/style.css':'style.css','/dsp-core.js':'dsp-core.js','/dsp.js':'dsp.js','/audio-engine.js':'audio-engine.js','/brainwave-engine.js':'brainwave-engine.js','/locales.js':'locales.js','/sound-settings.js':'sound-settings.js','/sound-controls.js':'sound-controls.js'};
     page['/browser-controls.js'] = 'browser-controls.js';
     if (Object.hasOwn(page,url.pathname)) {
       const file = page[url.pathname];
@@ -276,7 +295,7 @@ async function startServer({address, files, shared, state, control:dispatchContr
       const item = shareItem(id);
       return item ? [{id,name:item.name,...(item.youtube ? {youtube:item.youtube,embeddable:item.embeddable} : {})}] : [];
     }));
-    if (url.pathname === '/capabilities') return send(200,{conversion:conversion()});
+    if (url.pathname === '/capabilities') return send(200,{conversion:conversion(),lanModes:lanModes()});
     if (url.pathname === '/state') {
       res.setHeader('X-Onigiri-Library-Revision',String(sessions.get(session).revision));
       const control = Boolean(sessions.get(session)?.control);

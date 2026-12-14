@@ -1356,6 +1356,11 @@ async function openSettings(section = '') {
       const input = field.querySelector('input');
       if (input) { input.checked = true; modeVisibility[input.dataset.mode] = true; }
     }
+    state.lanModes = {...defaults.lanModes};
+    for (const field of lanModeFields) {
+      const input = field.querySelector('input');
+      if (input) { input.checked = true; lanModes[input.dataset.lanMode] = true; }
+    }
     state.sound = OnigiriSound.settings();
     for (const id of fields) {
       const el = $(id);
@@ -1383,7 +1388,7 @@ async function openSettings(section = '') {
     const payload = {
       app:'Onigiri Player',version:configVersion,exportedAt:new Date().toISOString(),
       data:{
-        purpose:state.purpose,complexity:state.complexity,theme:state.theme,language:state.language,modeVisibility:state.modeVisibility,
+        purpose:state.purpose,complexity:state.complexity,theme:state.theme,language:state.language,modeVisibility:state.modeVisibility,lanModes:state.lanModes,
         lists:state.lists,presets:state.presets,notes:state.notes,favorites:state.favorites,aiPromptHistory:state.aiPromptHistory,
         trackSettings:state.trackSettings,meditationStats:state.meditationStats,metadata:state.metadata,
         sound:state.sound,controls:state.controls
@@ -1488,6 +1493,9 @@ async function openSettings(section = '') {
       if (data.modeVisibility && typeof data.modeVisibility === 'object' && !Array.isArray(data.modeVisibility)) {
         state.modeVisibility = Object.fromEntries(['relax','meditation','workout'].map(id => [id,data.modeVisibility[id] !== false]));
       }
+      if (data.lanModes && typeof data.lanModes === 'object' && !Array.isArray(data.lanModes)) {
+        state.lanModes = Object.fromEntries(['relax','meditation','workout'].map(id => [id,data.lanModes[id] !== false]));
+      }
       if (themeOrder.includes(data.theme)) { state.theme = data.theme; theme.value = state.theme; }
       if (OnigiriLocale.supported(data.language)) { state.language = data.language; languagePicker.value = state.language; }
       soundPanel.replace(state.sound);
@@ -1577,9 +1585,24 @@ async function openSettings(section = '') {
   lanCodeMinutes.id = 'lanCodeMinutes';
   lanCodeMinutes.replaceChildren(...[5,10,30,60].map(minutes => option(tr('{minutes}分','{minutes} minutes',{minutes}),String(minutes))));
   lanCodeMinutes.value = String(state.lanCodeMinutes || 10);
+  const lanModes = Object.fromEntries(['relax','meditation','workout'].map(id => [id,state.lanModes?.[id] !== false]));
+  const lanModeFields = [
+    ['relax',tr('リラクゼーション','Relaxation')],
+    ['meditation',tr('瞑想','Meditation')],
+    ['workout',tr('筋トレ','Workout')]
+  ].map(([id,label]) => {
+    const input = document.createElement('input');
+    input.type = 'checkbox'; input.checked = lanModes[id];
+    input.dataset.lanMode = id;
+    input.onchange = () => { lanModes[id] = input.checked; };
+    return labelled(label,input);
+  });
   lanCard.append(labelled(tr('新規端末の接続期限','New device connection lifetime'),lanSessionMinutes),
     labelled(tr('ペアリングコードの有効期間','Pairing code lifetime'),lanCodeMinutes),
-    element('p',tr('接続期限は新しく接続する端末に適用します。接続中の端末の期限延長・共有範囲の設定、コード再発行はLAN画面で行えます。','Connection lifetime applies to newly paired devices. Extend existing connections, set device share scopes, and reissue codes in the LAN screen.'),'setup-intro'));
+    element('p',tr('接続期限は新しく接続する端末に適用します。接続中の端末の期限延長・共有範囲の設定、コード再発行はLAN画面で行えます。','Connection lifetime applies to newly paired devices. Extend existing connections, set device share scopes, and reissue codes in the LAN screen.'),'setup-intro'),
+    element('h4',tr('LAN・ブラウザで使うモード','Modes available in LAN & browser')),
+    element('p',tr('ブラウザで開いた画面やLAN共有で、リラクゼーション・瞑想・筋トレを使えるようにするか個別に切り替えられます。','Choose whether Relaxation, Meditation, and Workout are enabled in Open in browser and LAN sharing.'),'setup-intro'),
+    ...lanModeFields);
   generalPane.firstElementChild.append(lanCard);
   const modeVisibility = Object.fromEntries(['relax','meditation','workout'].map(id => [id,state.modeVisibility?.[id] !== false]));
   const modeVisibilityFields = [
@@ -1906,6 +1929,7 @@ async function openSettings(section = '') {
     state.language = languagePicker.value;
     state.theme = theme.value;
     state.modeVisibility = Object.fromEntries(Object.entries(modeVisibility).map(([id,visible]) => [id,Boolean(visible)]));
+    state.lanModes = Object.fromEntries(Object.entries(lanModes).map(([id,enabled]) => [id,Boolean(enabled)]));
     state.panicKey = panicKeyValue;
     state.panicDisplay = panicDisplaySelect.value;
     state.panicText = panicTextInput.value;

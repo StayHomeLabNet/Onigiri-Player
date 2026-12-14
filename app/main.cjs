@@ -211,6 +211,7 @@ const start = async (address,protocol = options.lanProtocol === 'https' ? 'https
   const tls = protocol === 'https' ? await lanCertificate(app.getPath('userData'),address) : null;
   const server = await startServer({address,files,shared:() => shared,shareItem,state:() => playback,converter,tls,protocol,
     sessionMinutes:options.lanSessionMinutes ?? 120,codeMinutes:options.lanCodeMinutes ?? 10,conversion:() => Boolean(config().convert),
+    lanModes:() => ({relax:options.lanModes?.relax !== false,meditation:options.lanModes?.meditation !== false,workout:options.lanModes?.workout !== false}),
     control:command => window?.webContents.send('control', command)});
   return Object.assign(server,{protocol,fingerprint:tls?.fingerprint,trustFingerprint:tls?.trustFingerprint,certificate:tls?.trust});
 };
@@ -387,6 +388,8 @@ app.whenReady().then(async () => {
     if (previous && !config().convert) converter.abort();
     syncWatchFolders();
     ensureTray(Boolean(options.trayOnClose));
+    loopback?.refreshShares();
+    lan?.refreshShares();
     return persist();
   });
   handle('sidecarSubtitles', async id => {
@@ -618,6 +621,7 @@ app.whenReady().then(async () => {
     return selected.canceled ? [] : registerFolder(selected.filePaths[0]);
   });
   handle('copyNotes', text => clipboard.writeText(String(text).slice(0,500000)));
+  handle('readClipboard', () => String(clipboard.readText() || '').slice(0,4096));
 
   handle('browser', () => shell.openExternal(loopback.browserUrl()));
   handle('share', (ids, subtitleIds) => {
