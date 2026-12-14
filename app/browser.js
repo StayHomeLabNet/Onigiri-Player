@@ -789,18 +789,25 @@ if ($('brMedStart')) {
 
 // Browser Workout Coach
 const brWorkoutPlans = {
-  core:[['プランク','Plank',30,'お腹を引き締めて一直線を保ちます。','Keep your body straight and brace your core.'],['デッドバグ','Dead bug',35,'腰を床につけたまま対角の手足を伸ばします。','Extend opposite arm and leg with lower back flat.'],['ヒップリフト','Glute bridge',35,'お尻を持ち上げて2秒キープします。','Lift hips and hold for 2 seconds.']],
-  posture:[['キャット＆カウ','Cat-Cow',30,'呼吸に合わせて背骨を丸めたり反らしたりします。','Flex and extend your spine with your breath.'],['肩甲骨回し','Shoulder rolls',30,'大きく後ろ回しで肩まわりをほぐします。','Roll shoulders backward in wide circles.'],['胸開きストレッチ','Chest opener',30,'両手を後ろで組んで胸を開きます。','Clasp hands behind back and open chest.']],
-  lower:[['スクワット','Squat',35,'つま先と膝の向きを揃えて腰を下ろします。','Align knees with toes and lower your hips.'],['ランジ','Alternating lunge',40,'左右交互に大きく一歩踏み出します。','Step forward alternating legs with control.'],['カーフレイズ','Calf raise',30,'かかとを高く上げてふくらはぎを意識します。','Rise onto toes slowly and lower with control.']],
-  full:[['ジャンピングジャック','Jumping jacks',30,'リズムよく全身を温めます。','Move rhythmically to warm up your body.'],['スクワット','Squat',35,'背筋を伸ばして腰を落とします。','Keep chest tall as you squat.'],['プッシュアップ','Push-ups',30,'無理のない深さで胸を床へ近づけます。','Lower chest toward floor with control.'],['プランク','Plank',30,'体幹を安定させます。','Hold steady plank position.']],
-  quick:[['深呼吸ストレッチ','Deep reach',25,'大きく息を吸いながら両手を上へ伸ばします。','Inhale deeply and reach both arms up.'],['スクワット','Squat',30,'テンポよく10回ほど繰り返します。','Perform controlled squats for 30s.'],['プランク','Plank',30,'最後の30秒をキープしましょう。','Hold steady for the final 30 seconds.']]
+  core:[['プランク','Plank',30,'お腹を引き締めて一直線を保ちます。','Keep your body straight and brace your core.','プランク'],['デッドバグ','Dead bug',35,'腰を床につけたまま対角の手足を伸ばします。','Extend opposite arm and leg with lower back flat.','デッドバグ'],['ヒップリフト','Glute bridge',35,'お尻を持ち上げて2秒キープします。','Lift hips and hold for 2 seconds.','ヒップリフト']],
+  posture:[['キャット・カウ','Cat-Cow',30,'呼吸に合わせて背骨を丸めたり反らしたりします。','Flex and extend your spine with your breath.','キャット・カウ'],['肩甲骨回し','Shoulder rolls',30,'大きく後ろ回しで肩まわりをほぐします。','Roll shoulders backward in wide circles.','肩回し'],['胸開きストレッチ','Chest opener',30,'両手を後ろで組んで胸を開きます。','Clasp hands behind back and open chest.','ストレッチ']],
+  lower:[['スクワット','Squat',35,'つま先と膝の向きを揃えて腰を下ろします。','Align knees with toes and lower your hips.','スクワット'],['リバースランジ','Reverse lunge',40,'左右交互に一歩後ろへ踏み出して腰を落とします。','Step back alternating legs with control.','リバースランジ'],['カーフレイズ','Calf raise',30,'かかとを高く上げてふくらはぎを意識します。','Rise onto toes slowly and lower with control.','カーフレイズ']],
+  full:[['マウンテンクライマー','Mountain climber',30,'リズムよく膝を交互に胸へ引き寄せます。','Drive knees toward chest rhythmically.','マウンテンクライマー'],['スクワット','Squat',35,'背筋を伸ばして腰を落とします。','Keep chest tall as you squat.','スクワット'],['腕立て伏せ','Push-ups',30,'無理のない深さで胸を床へ近づけます。','Lower chest toward floor with control.','腕立て伏せ'],['プランク','Plank',30,'体幹を安定させます。','Hold steady plank position.','プランク']],
+  quick:[['深呼吸ストレッチ','Deep reach',25,'大きく息を吸いながら両手を上へ伸ばします。','Inhale deeply and reach both arms up.','ストレッチ'],['スクワット','Squat',30,'テンポよく10回ほど繰り返します。','Perform controlled squats for 30s.','スクワット'],['プランク','Plank',30,'最後の30秒をキープしましょう。','Hold steady for the final 30 seconds.','プランク']]
 };
+let brWorkoutGuideInstance = null;
+function showBrowserWorkoutGuide(guideKey, paused = false) {
+  const host = $('brWorkoutGuide');
+  if (!host || typeof window.createWorkoutGuide !== 'function') return;
+  brWorkoutGuideInstance ||= window.createWorkoutGuide(host,tr);
+  brWorkoutGuideInstance.show(guideKey,paused);
+}
 function buildBrowserWorkoutSteps(presetKey) {
   const plan = brWorkoutPlans[presetKey] || brWorkoutPlans.core;
   const steps = [];
-  plan.forEach(([ja,en,dur,instJa,instEn],i) => {
-    steps.push({phase:tr('運動','Work'),name:tr(ja,en),instruction:tr(instJa,instEn),duration:dur});
-    if (i < plan.length - 1) steps.push({phase:tr('休憩','Rest'),name:tr('休憩','Rest'),instruction:tr('深呼吸して次の種目に備えましょう。','Breathe and prepare for the next move.'),duration:15});
+  plan.forEach(([ja,en,dur,instJa,instEn,guideKey],i) => {
+    steps.push({phase:tr('運動','Work'),name:tr(ja,en),instruction:tr(instJa,instEn),duration:dur,guideKey:guideKey || ja});
+    if (i < plan.length - 1) steps.push({phase:tr('休憩','Rest'),name:tr('休憩','Rest'),instruction:tr('深呼吸して次の種目に備えましょう。','Breathe and prepare for the next move.'),duration:15,guideKey:'休憩'});
   });
   return steps;
 }
@@ -816,8 +823,10 @@ function renderBrowserWorkoutPlan() {
     const dur = document.createElement('small');
     dur.textContent = s.duration + 's';
     li.append(name,dur);
+    li.onclick = () => { if (!brWorkoutSession) showBrowserWorkoutGuide(s.guideKey,false); };
     return li;
   }));
+  if (!brWorkoutSession && steps[0]) showBrowserWorkoutGuide(steps[0].guideKey,false);
 }
 function speakBrowserWorkout(text) {
   if (!$('brWorkoutVoice')?.checked || typeof speechSynthesis === 'undefined') return;
@@ -841,6 +850,7 @@ function startBrowserWorkoutStep() {
   $('brWorkoutPhase').textContent = step.phase;
   $('brWorkoutExercise').textContent = step.name;
   $('brWorkoutInstruction').textContent = step.instruction;
+  showBrowserWorkoutGuide(step.guideKey,Boolean(brWorkoutSession.paused));
   renderBrowserWorkoutPlan();
   playBrowserBell(528);
   speakBrowserWorkout(`${step.name}。${step.instruction}`);
@@ -878,10 +888,14 @@ if ($('brWorkoutPreset')) {
       brWorkoutSession.stepEnd += Date.now() - brWorkoutSession.pausedAt;
       brWorkoutSession.paused = false;
       $('brWorkoutPause').textContent = tr('一時停止','Pause');
+      const step = brWorkoutSession.steps[brWorkoutSession.index];
+      if (step) showBrowserWorkoutGuide(step.guideKey,false);
     } else {
       brWorkoutSession.pausedAt = Date.now();
       brWorkoutSession.paused = true;
       $('brWorkoutPause').textContent = tr('再開','Resume');
+      const step = brWorkoutSession.steps[brWorkoutSession.index];
+      if (step) showBrowserWorkoutGuide(step.guideKey,true);
     }
   };
   $('brWorkoutSkip').onclick = advanceBrowserWorkout;

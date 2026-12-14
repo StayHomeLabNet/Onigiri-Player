@@ -209,8 +209,30 @@ html:has(.browser-app),.browser-app {width:100%;max-width:100%;overflow-x:clip}
 .br-workout-stage progress {width:min(100%,380px);height:.65rem;accent-color:var(--accent)}
 .br-workout-actions {justify-content:center;gap:.45rem;flex-wrap:wrap}
 .br-workout-plan {margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.4rem}
-.br-workout-plan li {display:flex;justify-content:space-between;gap:.4rem;padding:.45rem .6rem;border:1px solid var(--line);border-radius:8px;background:var(--surface);font-size:.82rem;color:var(--muted)}
+.br-workout-plan li {display:flex;justify-content:space-between;gap:.4rem;padding:.45rem .6rem;border:1px solid var(--line);border-radius:8px;background:var(--surface);font-size:.82rem;color:var(--muted);cursor:pointer}
 .br-workout-plan li.active {border-color:var(--accent);color:var(--ink);font-weight:650}
+.workout-guide {padding:.95rem;border:1px solid var(--line);border-radius:14px;background:var(--surface);text-align:left}
+.workout-guide[hidden] {display:none}
+.workout-guide-head {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.4rem .8rem;margin-bottom:.6rem}
+.workout-guide-legend {display:inline-flex;align-items:center;gap:.4rem;font-size:.78rem;color:var(--muted)}
+.workout-guide-dot {display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent)}
+.workout-guide-stage {position:relative;width:100%;max-width:640px;margin:0 auto .6rem;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:radial-gradient(ellipse at 50% 20%,color-mix(in srgb,var(--accent) 16%,var(--panel)),color-mix(in srgb,var(--panel) 88%,#06080f) 76%)}
+.workout-guide canvas {display:block;width:100%;height:auto;margin:auto}
+.workout-guide canvas[hidden],.workout-guide-overlay[hidden],.workout-guide-breath[hidden] {display:none}
+.workout-guide-canvas3d {aspect-ratio:640/340;cursor:grab;touch-action:none}
+.workout-guide-canvas3d:active {cursor:grabbing}
+.workout-guide-overlay {position:absolute;top:.55rem;left:.55rem;right:.55rem;display:flex;align-items:center;justify-content:space-between;gap:.5rem;pointer-events:none}
+.workout-guide-angles {display:inline-flex;gap:.25rem;padding:.2rem;border-radius:8px;background:color-mix(in srgb,var(--panel) 80%,transparent);border:1px solid color-mix(in srgb,var(--line) 80%,transparent);backdrop-filter:blur(6px);pointer-events:auto}
+.workout-guide-angles button {min-height:24px;padding:.15rem .5rem;font-size:.74rem;border-radius:6px;border:1px solid transparent;background:transparent;color:var(--muted);cursor:pointer}
+.workout-guide-angles button[aria-pressed=true] {color:var(--ink);background:color-mix(in srgb,var(--accent) 26%,var(--raised));border-color:color-mix(in srgb,var(--accent) 55%,transparent)}
+.workout-guide-hint {font-size:.73rem;color:var(--muted);padding:.2rem .5rem;border-radius:999px;background:color-mix(in srgb,var(--panel) 75%,transparent);backdrop-filter:blur(6px)}
+.workout-guide-breath {position:absolute;left:.65rem;right:.65rem;bottom:.55rem;display:grid;gap:.28rem;pointer-events:none}
+.workout-guide-breath span {font-size:.78rem;font-weight:650;color:var(--ink);text-shadow:0 1px 4px rgba(0,0,0,.55)}
+.workout-guide-breath-track {height:4px;border-radius:999px;background:rgba(255,255,255,.14);overflow:hidden}
+.workout-guide-breath-fill {height:100%;width:30%;border-radius:999px;background:var(--accent);transition:width .12s linear}
+.workout-guide p {font-size:.86rem;line-height:1.5;margin:.5rem 0;color:var(--muted)}
+.workout-guide p:first-of-type {color:var(--accent);font-weight:650;min-height:2.4em}
+.workout-guide .row {flex-wrap:wrap;gap:.5rem;align-items:center}
 .host-modes {display:grid;gap:.4rem;margin:0 0 .75rem;text-align:left}
 .host-modes .row {justify-content:center;gap:.35rem;flex-wrap:wrap}
 .host-modes button[aria-pressed=true] {border-color:var(--accent);background:color-mix(in srgb,var(--accent) 20%,var(--surface));color:var(--accent);font-weight:700}

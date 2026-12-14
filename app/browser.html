@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Onigiri Player</title><link rel="stylesheet" href="/style.css">
-<script defer src="/dsp-core.js"></script><script defer src="/locales.js"></script><script defer src="/sound-settings.js"></script><script defer src="/sound-controls.js"></script><script defer src="/brainwave-engine.js"></script><script defer src="/audio-engine.js"></script><script defer src="/browser-controls.js"></script><script defer src="/browser.js"></script>
+<script defer src="/dsp-core.js"></script><script defer src="/locales.js"></script><script defer src="/sound-settings.js"></script><script defer src="/sound-controls.js"></script><script defer src="/brainwave-engine.js"></script><script defer src="/workout-guide.js"></script><script defer src="/audio-engine.js"></script><script defer src="/browser-controls.js"></script><script defer src="/browser.js"></script>
 </head>
 <body class="browser-app">
 <header class="bar">
@@ -230,6 +230,7 @@
         <button id="brWorkoutEnd" type="button" hidden data-en="End">終了</button>
         <label><input id="brWorkoutVoice" type="checkbox" checked> <span data-en="Voice guidance">音声ガイド</span></label>
       </div>
+      <section id="brWorkoutGuide" class="workout-guide" hidden></section>
       <ol id="brWorkoutPlan" class="br-workout-plan"></ol>
     </section>
   </div>
