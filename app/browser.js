@@ -7,9 +7,12 @@ let language = OnigiriLocale.detect(navigator.languages?.length ? navigator.lang
 let queue = [], index = -1, revision = 0, fade, polling = false, hostState, accessRevision;
 let effects, graphPromise, conversion = false, prepare, remoteMode = false, paired = false, activeTab = 'local';
 let lanModes = {relax:true,meditation:true,workout:true};
-let localSegment = [], browserBrainwave = null;
-const brAmbienceLevels = {rain:0,fire:0,wind:0,ocean:0,brown:0,pink:0,forest:0,stream:0,fan:0,white:0,tone:0};
+let localSegment = [], browserBrainwave = null, browserRamping = null;
+const brAmbienceLevels = {music:.75,rain:0,fire:0,wind:0,ocean:0,brown:0,pink:0,forest:0,stream:0,fan:0,white:0,tone:0};
+const brMixerMutes = {};
 let brSleepTimer = null, brMedSession = null, brWorkoutSession = null;
+let brVisualizerEnabled = true, brVisualizerStyle = 'spectrum', brVisualizerFrame = 0;
+let brBwMode = 'pure', brMusicBwActive = false;
 let preference = {};
 let lastSave = 0;
 let videoControls;
@@ -128,9 +131,14 @@ function updateMediaSession() {
 function syncTransport() {
   const youtube = Boolean(queue[index]?.youtube);
   const hasMedia = Boolean(media.getAttribute('src'));
+  const hasVideo = Boolean(!youtube && media.videoWidth > 0);
   $('togglePlay').textContent = hasMedia && !media.paused && !media.ended ? '⏸' : '▶';
   $('togglePlay').disabled = youtube || !queue.length;
   $('stopLocal').disabled = youtube || !hasMedia;
+  if ($('brStageVideo')) $('brStageVideo').hidden = !hasVideo;
+  if ($('brStageShot')) $('brStageShot').hidden = !hasVideo;
+  if ($('brMusicPlay')) $('brMusicPlay').textContent = hasMedia && !media.paused && !media.ended ? '⏸' : '▶';
+  if ($('brMusicTitle')) $('brMusicTitle').textContent = queue[index]?.name || tr('再生するメディアを選択','Ready to play');
   updateMediaSession();
   videoControls?.update();
 }
@@ -184,6 +192,14 @@ async function enableEffects() {
       effects = engine;
       if (window.OnigiriBrainwave && !browserBrainwave) {
         browserBrainwave = new OnigiriBrainwave.BrainwaveEngine(engine.context,engine.brainwaveBus);
+      }
+      if (window.OnigiriRamping && !browserRamping) {
+        browserRamping = new OnigiriRamping.RampingScheduler({
+          engine:browserBrainwave,
+          onUpdate:() => updateBrowserRampingUI(),
+          onComplete:() => { if ($('brRampingBell')?.checked) playBrowserBell(528); updateBrowserRampingUI(); }
+        });
+        renderBrowserRampingGraph();
       }
       applyEffects();
       return engine;
@@ -344,6 +360,7 @@ async function refresh() {
     $('localTitle').textContent = '—';
   }
   renderLocalLibrary();
+  renderBrowserMusicList();
   if (!queue.length) status('ホストのLAN共有で再生する項目を選択してください。','Choose the items to share on the host.');
   else status();
   syncTransport();
@@ -558,6 +575,7 @@ function changeMode(tabOrHost) {
   remoteMode = nextTab === 'host';
   $('local').hidden = nextTab !== 'local';
   $('host').hidden = nextTab !== 'host';
+  if ($('browserMusic')) $('browserMusic').hidden = nextTab !== 'music';
   if ($('browserRelax')) $('browserRelax').hidden = nextTab !== 'relax';
   if ($('browserMeditation')) $('browserMeditation').hidden = nextTab !== 'meditation';
   if ($('browserWorkout')) $('browserWorkout').hidden = nextTab !== 'workout';
@@ -579,6 +597,8 @@ function changeMode(tabOrHost) {
     updateMediaSession();
     status();
   } else {
+    if (nextTab === 'music') renderBrowserMusicList();
+    syncBrowserVisualizerLoop();
     status();
   }
 }
@@ -610,11 +630,172 @@ if ($('localPointA')) $('localPointA').onclick = () => { if (media.readyState >=
 if ($('localPointB')) $('localPointB').onclick = () => { if (localSegment.length && media.currentTime > localSegment[0]) { localSegment[1] = media.currentTime; updateLocalABStatus(); } };
 if ($('localClearAB')) $('localClearAB').onclick = () => { localSegment = []; updateLocalABStatus(); };
 
-// Browser Relaxation Mixer + Brainwave + Sleep Timer
+// Browser Video Stage Adjustments & Screenshot
+let brVideoRotation = 0;
+function applyBrowserVideoTransform() {
+  const mirror = $('brVideoMirror')?.checked;
+  const bright = Number($('brVideoBrightness')?.value || 1);
+  const contrast = Number($('brVideoContrast')?.value || 1);
+  const sat = Number($('brVideoSaturation')?.value ?? 1);
+  const zoom = Number($('brVideoZoom')?.value || 1);
+  const aspect = $('brVideoAspect')?.value || 'auto';
+  const parts = [];
+  if (mirror) parts.push('scaleX(-1)');
+  if (zoom !== 1) parts.push(`scale(${zoom})`);
+  if (brVideoRotation) parts.push(`rotate(${brVideoRotation}deg)`);
+  media.style.transform = parts.join(' ');
+  const filters = [];
+  if (bright !== 1) filters.push(`brightness(${bright})`);
+  if (contrast !== 1) filters.push(`contrast(${contrast})`);
+  if (sat !== 1) filters.push(`saturate(${sat})`);
+  media.style.filter = filters.join(' ');
+  if (aspect === 'cover') { media.style.objectFit = 'cover'; media.style.aspectRatio = ''; }
+  else if (aspect && aspect !== 'auto') { media.style.objectFit = 'fill'; media.style.aspectRatio = aspect; }
+  else { media.style.objectFit = ''; media.style.aspectRatio = ''; }
+}
+if ($('brVideoMirror')) {
+  $('brVideoMirror').onchange = $('brVideoBrightness').oninput = $('brVideoContrast').oninput =
+    $('brVideoSaturation').oninput = $('brVideoZoom').oninput = $('brVideoAspect').onchange = applyBrowserVideoTransform;
+  $('brVideoRotate').onclick = () => { brVideoRotation = (brVideoRotation + 90) % 360; applyBrowserVideoTransform(); };
+  $('brVideoReset').onclick = () => {
+    $('brVideoMirror').checked = false; brVideoRotation = 0;
+    $('brVideoBrightness').value = '1'; $('brVideoContrast').value = '1';
+    $('brVideoSaturation').value = '1'; $('brVideoZoom').value = '1'; $('brVideoAspect').value = 'auto';
+    applyBrowserVideoTransform();
+  };
+}
+if ($('brStageShot')) {
+  $('brStageShot').onclick = () => {
+    if (!media.videoWidth) return;
+    const c = document.createElement('canvas');
+    c.width = media.videoWidth; c.height = media.videoHeight;
+    c.getContext('2d').drawImage(media,0,0,c.width,c.height);
+    const a = document.createElement('a');
+    a.href = c.toDataURL('image/png');
+    a.download = (queue[index]?.name || 'screenshot').replace(/\.[^.]+$/,'') + '.png';
+    a.click();
+  };
+}
+
+// Browser Music View + 8-Mode Visualizer + Synced Lyrics
+function renderBrowserMusicList() {
+  const listEl = $('brMusicQuickList');
+  if (!listEl) return;
+  listEl.replaceChildren(...queue.map((item,i) => {
+    const li = document.createElement('li');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'item-name';
+    btn.textContent = item.name;
+    btn.setAttribute('aria-current',String(i === index));
+    btn.onclick = () => select(i);
+    li.append(btn);
+    return li;
+  }));
+}
+function renderBrowserVisualizerStyles() {
+  if (!window.OnigiriVisualizer?.styles) return;
+  for (const id of ['brMusicVizStyle','brRelaxVizStyle','brMedVizStyle']) {
+    const el = $(id);
+    if (!el) continue;
+    el.replaceChildren(...OnigiriVisualizer.styles.map(s => new Option(tr(s.ja,s.en),s.id)));
+    el.value = brVisualizerStyle;
+    el.onchange = () => {
+      brVisualizerStyle = el.value;
+      for (const other of ['brMusicVizStyle','brRelaxVizStyle','brMedVizStyle']) if ($(other)) $(other).value = brVisualizerStyle;
+    };
+  }
+}
+renderBrowserVisualizerStyles();
+function updateBrowserMusicLyrics() {
+  const box = $('brMusicLyrics');
+  if (!box || activeTab !== 'music') return;
+  const track = Array.from(media.textTracks || []).find(t => t.cues?.length);
+  if (!track) return;
+  const now = media.currentTime || 0;
+  const cues = Array.from(track.cues);
+  const active = cues.filter(c => c.startTime <= now && c.endTime > now).map(c => c.text).join('\n');
+  const next = cues.find(c => c.startTime > now)?.text || '';
+  const activeEl = document.createElement('div');
+  activeEl.className = 'lyric-active';
+  activeEl.textContent = active;
+  activeEl.hidden = !active;
+  const nextEl = document.createElement('div');
+  nextEl.textContent = next;
+  box.replaceChildren(activeEl,nextEl);
+}
+function drawBrowserVisualizers() {
+  brVisualizerFrame = 0;
+  if (!['music','relax','meditation'].includes(activeTab) || !brVisualizerEnabled) return;
+  const canvas = activeTab === 'music' ? $('brMusicVisualizer') : activeTab === 'relax' ? $('brRelaxVisualizer') : $('brMedVisualizer');
+  if (canvas && effects?.analyser && window.OnigiriVisualizer) {
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#8b5cf6';
+    OnigiriVisualizer.render(canvas,effects.analyser,brVisualizerStyle,{
+      accent,
+      sampleRate:effects.context?.sampleRate || 48000,
+      playing:Boolean(!media.paused || browserBrainwave?.active)
+    });
+  }
+  updateBrowserMusicLyrics();
+  brVisualizerFrame = requestAnimationFrame(drawBrowserVisualizers);
+}
+function syncBrowserVisualizerLoop() {
+  if ($('brMusicVisualizer')) $('brMusicVisualizer').hidden = !brVisualizerEnabled;
+  if (['music','relax','meditation'].includes(activeTab) && brVisualizerEnabled) {
+    if (!brVisualizerFrame) brVisualizerFrame = requestAnimationFrame(drawBrowserVisualizers);
+  } else if (brVisualizerFrame) {
+    cancelAnimationFrame(brVisualizerFrame);
+    brVisualizerFrame = 0;
+  }
+}
+if ($('brToggleVisualizer')) {
+  $('brToggleVisualizer').onclick = () => {
+    brVisualizerEnabled = !brVisualizerEnabled;
+    $('brToggleVisualizer').setAttribute('aria-pressed',String(brVisualizerEnabled));
+    syncBrowserVisualizerLoop();
+  };
+  $('brMusicPrev').onclick = () => advance(-1);
+  $('brMusicPlay').onclick = () => $('togglePlay').click();
+  $('brMusicNext').onclick = () => advance(1);
+}
+if ($('brMusicBwToggle')) {
+  const syncMusicBw = async () => {
+    await enableEffects();
+    if (brMusicBwActive) {
+      let carrier = 528;
+      if ($('brMusicBwFollowTuning')?.checked) {
+        const t = Number($('browserTuning')?.value || 0);
+        carrier = Math.round(528 * Math.pow(2,t / 1200));
+      }
+      browserBrainwave?.start({
+        mode:'binaural',
+        carrier,
+        delta:Number($('brMusicBwPreset').value || 10),
+        gain:Number($('brMusicBwVol').value || .2) * .35
+      });
+      effects?.setBrainwaveActive?.(true);
+    } else {
+      browserBrainwave?.stop();
+      effects?.setBrainwaveActive?.(false);
+    }
+    syncBrowserVisualizerLoop();
+  };
+  $('brMusicBwToggle').onclick = () => {
+    brMusicBwActive = !brMusicBwActive;
+    $('brMusicBwToggle').setAttribute('aria-pressed',String(brMusicBwActive));
+    syncMusicBw();
+  };
+  $('brMusicBwPreset').onchange = $('brMusicBwVol').oninput = $('brMusicBwFollowTuning').onchange = () => {
+    if (brMusicBwActive) syncMusicBw();
+  };
+}
+
+// Browser Relaxation 12ch Mixer + Brainwave + Ramping + Sleep Timer
 const brMixerChannels = [
-  ['rain','雨音','Rain'],['fire','焚き火','Fireplace'],['wind','風','Wind'],['ocean','波音','Ocean'],
-  ['brown','ブラウン','Brown noise'],['pink','ピンク','Pink noise'],['forest','森','Forest'],
-  ['stream','小川','Stream'],['fan','換気扇','Fan'],['white','ホワイト','White noise'],['tone','トーン','Tone']
+  ['music','♫','音楽','Music'],['rain','♧','雨音','Rain'],['fire','♨','焚き火','Fireplace'],
+  ['wind','≈','風','Wind'],['ocean','〰','波音','Ocean'],['brown','◌','ブラウン','Brown noise'],
+  ['pink','✧','ピンク','Pink noise'],['forest','☘','森','Forest'],['stream','∿','小川','Stream'],
+  ['fan','▥','換気扇','Fan'],['white','❄','ホワイト','White noise'],['tone','◈','トーン','Tone']
 ];
 const brScenes = {
   rainyFocus:{rain:.55,forest:.25,brown:.2,tone:.15},
@@ -622,76 +803,163 @@ const brScenes = {
   oceanDrift:{ocean:.6,wind:.25,pink:.2,tone:.2},
   deepForest:{forest:.6,stream:.45,wind:.2}
 };
+function updateBrowserBwReadout() {
+  const out = $('brBwReadout');
+  if (!out || !window.OnigiriBrainwave) return;
+  const carrier = Number($('brToneFreq')?.value || 528);
+  const delta = Number($('brBwDelta')?.value || 10);
+  const oct = Boolean($('brBwOctave')?.checked);
+  const f = OnigiriBrainwave.computeFrequencies(brBwMode,carrier,delta,oct);
+  out.value = brBwMode === 'binaural' ? `L ${f.left.toFixed(1)} Hz / R ${f.right.toFixed(1)} Hz` : `${f.left.toFixed(1)} Hz`;
+}
 function syncBrowserAmbience() {
   if (!effects) return;
   const master = Number($('brMixerMaster')?.value ?? 1);
+  if ($('brMixerMasterLevel')) $('brMixerMasterLevel').value = Math.round(master * 100) + '%';
   const mix = {};
   for (const [k] of brMixerChannels) {
-    if (k !== 'tone') mix[k] = brAmbienceLevels[k] * master;
+    if (k !== 'music' && k !== 'tone') mix[k] = brMixerMutes[k] ? 0 : brAmbienceLevels[k] * master;
+  }
+  if (effects.volume) {
+    const musicGain = brMixerMutes.music ? 0 : brAmbienceLevels.music;
+    effects.volume.gain.setTargetAtTime(musicGain,effects.context.currentTime,.025);
   }
   effects.setAmbienceMix?.(mix);
   if (browserBrainwave) {
-    const toneVol = brAmbienceLevels.tone * master;
+    const toneVol = brMixerMutes.tone ? 0 : brAmbienceLevels.tone * master;
     const carrier = Number($('brToneFreq')?.value || 528);
-    const mode = $('brBwMode')?.value || 'pure';
-    const delta = Number($('brBwPreset')?.value || 10);
+    const delta = Number($('brBwDelta')?.value || 10);
+    const octaveDown = Boolean($('brBwOctave')?.checked);
+    const toneShape = $('brBwToneShape')?.value || 'sine';
+    const pulseShape = $('brBwPulseShape')?.value || 'soft';
     if (toneVol > 0) {
-      browserBrainwave.start({mode,carrier,delta,gain:toneVol * .35});
+      browserBrainwave.start({mode:brBwMode,carrier,delta,gain:toneVol * .35,octaveDown,toneShape,pulseShape});
       effects.setBrainwaveActive?.(true);
-    } else {
+    } else if (!brMusicBwActive) {
       browserBrainwave.stop();
       effects.setBrainwaveActive?.(false);
     }
   }
+  updateBrowserBwReadout();
 }
 function renderBrowserMixer() {
   const grid = $('brMixerGrid');
   if (!grid) return;
-  grid.replaceChildren(...brMixerChannels.map(([id,ja,en]) => {
-    const card = document.createElement('label');
+  grid.replaceChildren(...brMixerChannels.map(([id,sym,ja,en]) => {
+    const card = document.createElement('div');
     card.className = 'br-mixer-ch';
-    const head = document.createElement('div');
-    head.className = 'br-mixer-ch-head';
+    const symEl = document.createElement('span');
+    symEl.textContent = sym;
+    const range = document.createElement('input');
+    range.type = 'range'; range.min = '0'; range.max = '1'; range.step = '.01';
+    range.value = String(brAmbienceLevels[id]);
     const nameEl = document.createElement('strong');
     nameEl.textContent = tr(ja,en);
     const out = document.createElement('output');
     out.textContent = Math.round(brAmbienceLevels[id] * 100) + '%';
-    head.append(nameEl,out);
-    const range = document.createElement('input');
-    range.type = 'range'; range.min = '0'; range.max = '1'; range.step = '.01';
-    range.value = String(brAmbienceLevels[id]);
+    const muteBtn = document.createElement('button');
+    muteBtn.type = 'button';
+    muteBtn.className = 'br-mixer-mute';
+    muteBtn.setAttribute('aria-pressed',String(Boolean(brMixerMutes[id])));
+    muteBtn.textContent = brMixerMutes[id] ? tr('消音中','Muted') : tr('消音','Mute');
+    muteBtn.onclick = async () => {
+      brMixerMutes[id] = !brMixerMutes[id];
+      muteBtn.setAttribute('aria-pressed',String(brMixerMutes[id]));
+      muteBtn.textContent = brMixerMutes[id] ? tr('消音中','Muted') : tr('消音','Mute');
+      await enableEffects();
+      syncBrowserAmbience();
+    };
     range.oninput = async () => {
       brAmbienceLevels[id] = Number(range.value);
       out.textContent = Math.round(brAmbienceLevels[id] * 100) + '%';
       if (brAmbienceLevels[id] > 0) await enableEffects();
       syncBrowserAmbience();
     };
-    card.append(head,range);
+    card.append(symEl,range,nameEl,out,muteBtn);
     return card;
   }));
 }
 renderBrowserMixer();
+updateBrowserBwReadout();
+function renderBrowserRampingGraph() {
+  const svg = $('brRampingGraph');
+  if (!svg || !window.OnigiriRamping) return;
+  const preset = OnigiriRamping.BUILT_IN_PRESETS[$('brRampingPreset')?.value || 'deepMeditation'];
+  if (!preset) return;
+  const phases = preset.phases;
+  const total = phases.reduce((s,p) => s + p.duration,0) || 1;
+  let t = 0, pts = [];
+  for (const p of phases) {
+    const x1 = (t / total) * 320;
+    const y1 = 60 - (Math.min(45,p.startFreq) / 45) * 48;
+    t += p.duration;
+    const x2 = (t / total) * 320;
+    const y2 = 60 - (Math.min(45,p.endFreq) / 45) * 48;
+    pts.push(`${x1.toFixed(1)},${y1.toFixed(1)}`,`${x2.toFixed(1)},${y2.toFixed(1)}`);
+  }
+  svg.innerHTML = `<polyline fill="none" stroke="var(--accent)" stroke-width="2.5" points="${pts.join(' ')}"/>`;
+}
+function updateBrowserRampingUI() {
+  const st = $('brRampingStatus');
+  if (!st || !browserRamping) return;
+  const state = browserRamping.getState?.();
+  if (!state?.active) { st.value = ''; $('brRampingStart').hidden = false; $('brRampingPause').hidden = true; return; }
+  $('brRampingStart').hidden = true;
+  $('brRampingPause').hidden = false;
+  $('brRampingPause').textContent = state.paused ? tr('再開','Resume') : tr('一時停止','Pause');
+  st.value = `${state.currentFreq?.toFixed(1) || '—'} Hz · ${time(state.remainingSeconds || 0)}`;
+}
+renderBrowserRampingGraph();
+if ($('brRampingPreset')) {
+  $('brRampingPreset').onchange = renderBrowserRampingGraph;
+  $('brRampingStart').onclick = async () => {
+    await enableEffects();
+    if (brAmbienceLevels.tone <= 0) { brAmbienceLevels.tone = .35; renderBrowserMixer(); syncBrowserAmbience(); }
+    const preset = window.OnigiriRamping?.BUILT_IN_PRESETS?.[$('brRampingPreset').value];
+    if (preset && browserRamping) browserRamping.start(preset);
+    updateBrowserRampingUI();
+  };
+  $('brRampingPause').onclick = () => { browserRamping?.togglePause?.(); updateBrowserRampingUI(); };
+  $('brRampingReset').onclick = () => { browserRamping?.stop?.(); updateBrowserRampingUI(); };
+}
+document.querySelectorAll('[data-br-bw-mode]').forEach(btn => {
+  btn.onclick = () => {
+    brBwMode = btn.dataset.brBwMode;
+    document.querySelectorAll('[data-br-bw-mode]').forEach(b => b.setAttribute('aria-current',String(b === btn)));
+    syncBrowserAmbience();
+  };
+});
+document.querySelectorAll('[data-br-bw-delta]').forEach(btn => {
+  btn.onclick = () => {
+    $('brBwDelta').value = btn.dataset.brBwDelta;
+    $('brBwDeltaOut').value = Number(btn.dataset.brBwDelta).toFixed(1) + ' Hz';
+    syncBrowserAmbience();
+  };
+});
+if ($('brBwDelta')) $('brBwDelta').oninput = () => { $('brBwDeltaOut').value = Number($('brBwDelta').value).toFixed(1) + ' Hz'; syncBrowserAmbience(); };
 if ($('brMixerMaster')) $('brMixerMaster').oninput = syncBrowserAmbience;
 if ($('brToneFreq')) $('brToneFreq').onchange = syncBrowserAmbience;
-if ($('brBwMode')) $('brBwMode').onchange = syncBrowserAmbience;
-if ($('brBwPreset')) $('brBwPreset').onchange = syncBrowserAmbience;
+if ($('brBwOctave')) $('brBwOctave').onchange = syncBrowserAmbience;
+if ($('brBwToneShape')) $('brBwToneShape').onchange = syncBrowserAmbience;
+if ($('brBwPulseShape')) $('brBwPulseShape').onchange = syncBrowserAmbience;
 if ($('brRelaxScene')) {
   $('brRelaxScene').onchange = async () => {
     const preset = brScenes[$('brRelaxScene').value];
-    for (const [k] of brMixerChannels) brAmbienceLevels[k] = preset?.[k] || 0;
+    for (const [k] of brMixerChannels) if (k !== 'music') brAmbienceLevels[k] = preset?.[k] || 0;
     renderBrowserMixer();
     await enableEffects();
     syncBrowserAmbience();
   };
 }
-if ($('brRelaxAllOff')) {
-  $('brRelaxAllOff').onclick = () => {
-    for (const [k] of brMixerChannels) brAmbienceLevels[k] = 0;
-    if ($('brRelaxScene')) $('brRelaxScene').value = '';
-    renderBrowserMixer();
-    syncBrowserAmbience();
-  };
-}
+const turnBrowserMixerOff = includeMusic => {
+  for (const [k] of brMixerChannels) if (includeMusic || k !== 'music') brAmbienceLevels[k] = 0;
+  if ($('brRelaxScene')) $('brRelaxScene').value = '';
+  renderBrowserMixer();
+  syncBrowserAmbience();
+};
+if ($('brRelaxAmbienceOff')) $('brRelaxAmbienceOff').onclick = () => turnBrowserMixerOff(false);
+if ($('brRelaxAllOff')) $('brRelaxAllOff').onclick = () => turnBrowserMixerOff(true);
+
 function pollBrowserTimers() {
   const now = Date.now();
   if (brSleepTimer && $('brSleepStatus')) {
@@ -701,21 +969,33 @@ function pollBrowserTimers() {
       brSleepTimer = null;
       $('brSleepStatus').value = '';
       media.pause();
-      $('brRelaxAllOff')?.click();
+      turnBrowserMixerOff(true);
     }
   }
   if (brMedSession && !brMedSession.paused) {
     const rem = Math.max(0,(brMedSession.end - now) / 1000);
     $('brMedTimer').value = time(Math.ceil(rem));
-    const pats = {equal:[4,0,4,0],longExhale:[4,0,6,0],box:[4,4,4,4],relax:[4,7,8,0]};
+    const pats = {
+      equal:[4,0,4,0],short:[3,0,3,0],longExhale:[4,0,6,0],slow:[5,0,5,0],
+      box:[4,4,4,4],relax:[4,7,8,0],longBox:[5,5,5,5],longExhaleWithHolds:[4,2,8,2],
+      custom:[Number($('brMedInhale')?.value || 4),Number($('brMedHoldIn')?.value || 0),Number($('brMedExhale')?.value || 6),Number($('brMedHoldOut')?.value || 0)]
+    };
     const [iSec,hiSec,eSec,hoSec] = pats[brMedSession.pattern] || [4,0,4,0];
-    const cycle = iSec + hiSec + eSec + hoSec;
+    const cycle = Math.max(2,iSec + hiSec + eSec + hoSec);
     const elapsed = ((now - brMedSession.startedAt) / 1000) % cycle;
     const phase = elapsed < iSec ? 'inhale' : elapsed < iSec + hiSec ? 'hold' : elapsed < iSec + hiSec + eSec ? 'exhale' : 'hold';
+    if (brMedSession.lastPhase && brMedSession.lastPhase !== phase && $('brMedCueSound')?.checked) {
+      playBrowserBell(phase === 'inhale' ? 528 : phase === 'exhale' ? 396 : 432);
+    }
+    brMedSession.lastPhase = phase;
     $('brBreathCircle').dataset.phase = phase;
     $('brBreathPhase').textContent = phase === 'inhale' ? tr('吸う','Breathe in') : phase === 'hold' ? tr('止める','Hold') : tr('吐く','Breathe out');
-    if (rem <= 0) {
+    if (brMedSession.intervalSec > 0 && now >= brMedSession.nextBellAt) {
       playBrowserBell(528);
+      brMedSession.nextBellAt += brMedSession.intervalSec * 1000;
+    }
+    if (rem <= 0) {
+      if ($('brMedBell')?.checked) playBrowserBell(528);
       endBrowserMeditation();
     }
   }
@@ -753,28 +1033,59 @@ function playBrowserBell(freq = 528) {
 function endBrowserMeditation() {
   brMedSession = null;
   effects?.setAmbienceMix?.({});
+  if ($('brMedRampingSync')?.checked) browserRamping?.stop?.();
   $('brBreathCircle').dataset.phase = '';
   $('brBreathPhase').textContent = tr('準備完了','Ready');
   $('brMedTimer').value = time((Number($('brMedMinutes')?.value || 5)) * 60);
   $('brMedStart').hidden = false;
   $('brMedPause').hidden = $('brMedExtend').hidden = $('brMedEnd').hidden = true;
 }
+if ($('brMedPreset')) {
+  const medPresetDefaults = {
+    breath1:{min:1,sound:'silent',bell:true},
+    breath5:{min:5,sound:'rain',bell:true},
+    still10:{min:10,sound:'silent',bell:true},
+    sleep15:{min:15,sound:'rain',bell:false}
+  };
+  $('brMedPreset').onchange = () => {
+    const p = medPresetDefaults[$('brMedPreset').value];
+    if (!p) return;
+    $('brMedMinutes').value = String(p.min);
+    $('brMedSound').value = p.sound;
+    $('brMedBell').checked = p.bell;
+    if (!brMedSession) $('brMedTimer').value = time(p.min * 60);
+  };
+  $('brMedPattern').onchange = () => {
+    if ($('brMedCustomBreath')) $('brMedCustomBreath').hidden = $('brMedPattern').value !== 'custom';
+  };
+}
 if ($('brMedStart')) {
   $('brMedStart').onclick = async () => {
     const mins = Math.min(120,Math.max(1,Number($('brMedMinutes').value) || 5));
     const sound = $('brMedSound').value;
+    const intervalSec = (Number($('brMedBellMin')?.value || 0)) * 60;
     await enableEffects();
     if (sound !== 'silent') effects?.setAmbienceMix?.({[sound]:0.45});
-    playBrowserBell(528);
-    brMedSession = {startedAt:Date.now(),end:Date.now() + mins * 60000,pattern:$('brMedPattern').value,paused:false};
+    if ($('brMedRampingSync')?.checked && window.OnigiriRamping?.BUILT_IN_PRESETS?.deepMeditation) {
+      browserRamping?.start(OnigiriRamping.BUILT_IN_PRESETS.deepMeditation);
+    }
+    if ($('brMedBell')?.checked) playBrowserBell(528);
+    brMedSession = {
+      startedAt:Date.now(),end:Date.now() + mins * 60000,
+      pattern:$('brMedPattern').value,paused:false,lastPhase:'',
+      intervalSec,nextBellAt:intervalSec > 0 ? Date.now() + intervalSec * 1000 : Infinity
+    };
     $('brMedStart').hidden = true;
     $('brMedPause').hidden = $('brMedExtend').hidden = $('brMedEnd').hidden = false;
     $('brMedPause').textContent = tr('一時停止','Pause');
+    syncBrowserVisualizerLoop();
   };
   $('brMedPause').onclick = () => {
     if (!brMedSession) return;
     if (brMedSession.paused) {
-      brMedSession.end += Date.now() - brMedSession.pausedAt;
+      const delta = Date.now() - brMedSession.pausedAt;
+      brMedSession.end += delta;
+      brMedSession.nextBellAt += delta;
       brMedSession.paused = false;
       $('brMedPause').textContent = tr('一時停止','Pause');
     } else {
@@ -787,46 +1098,56 @@ if ($('brMedStart')) {
   $('brMedEnd').onclick = endBrowserMeditation;
 }
 
-// Browser Workout Coach
+// Browser Workout Coach (matches desktop workoutPlans & layout)
 const brWorkoutPlans = {
-  core:[['プランク','Plank',30,'お腹を引き締めて一直線を保ちます。','Keep your body straight and brace your core.','プランク'],['デッドバグ','Dead bug',35,'腰を床につけたまま対角の手足を伸ばします。','Extend opposite arm and leg with lower back flat.','デッドバグ'],['ヒップリフト','Glute bridge',35,'お尻を持ち上げて2秒キープします。','Lift hips and hold for 2 seconds.','ヒップリフト']],
-  posture:[['キャット・カウ','Cat-Cow',30,'呼吸に合わせて背骨を丸めたり反らしたりします。','Flex and extend your spine with your breath.','キャット・カウ'],['肩甲骨回し','Shoulder rolls',30,'大きく後ろ回しで肩まわりをほぐします。','Roll shoulders backward in wide circles.','肩回し'],['胸開きストレッチ','Chest opener',30,'両手を後ろで組んで胸を開きます。','Clasp hands behind back and open chest.','ストレッチ']],
-  lower:[['スクワット','Squat',35,'つま先と膝の向きを揃えて腰を下ろします。','Align knees with toes and lower your hips.','スクワット'],['リバースランジ','Reverse lunge',40,'左右交互に一歩後ろへ踏み出して腰を落とします。','Step back alternating legs with control.','リバースランジ'],['カーフレイズ','Calf raise',30,'かかとを高く上げてふくらはぎを意識します。','Rise onto toes slowly and lower with control.','カーフレイズ']],
-  full:[['マウンテンクライマー','Mountain climber',30,'リズムよく膝を交互に胸へ引き寄せます。','Drive knees toward chest rhythmically.','マウンテンクライマー'],['スクワット','Squat',35,'背筋を伸ばして腰を落とします。','Keep chest tall as you squat.','スクワット'],['腕立て伏せ','Push-ups',30,'無理のない深さで胸を床へ近づけます。','Lower chest toward floor with control.','腕立て伏せ'],['プランク','Plank',30,'体幹を安定させます。','Hold steady plank position.','プランク']],
-  quick:[['深呼吸ストレッチ','Deep reach',25,'大きく息を吸いながら両手を上へ伸ばします。','Inhale deeply and reach both arms up.','ストレッチ'],['スクワット','Squat',30,'テンポよく10回ほど繰り返します。','Perform controlled squats for 30s.','スクワット'],['プランク','Plank',30,'最後の30秒をキープしましょう。','Hold steady for the final 30 seconds.','プランク']]
+  core:[['デッドバグ',30,'仰向けで腰を床に近づけ、呼吸を止めずに手足をゆっくり動かします。'],['プランク',30,'頭からかかとまで一直線。お腹を引き締め、腰を反らさないでください。'],['サイドプランク（右）',20,'右ひじを肩の下に置き、体を一直線に保ちます。'],['サイドプランク（左）',20,'左ひじを肩の下に置き、体を一直線に保ちます。'],['バードドッグ',30,'四つ這いで対角の手足を伸ばし、骨盤を安定させます。']],
+  posture:[['キャット・カウ',40,'背中を丸め、次に胸を開きます。呼吸に合わせてゆっくり動きます。'],['肩回し',40,'肩をすくめず、大きな円を描くように回します。'],['バードドッグ',30,'背中を長く保ち、腰をひねらないようにします。'],['ヒップリフト',40,'かかとで床を押し、お尻を締めて骨盤を持ち上げます。']],
+  lower:[['スクワット',40,'足裏全体で床を押し、ひざとつま先の向きをそろえます。'],['リバースランジ',40,'一歩後ろに引き、前足で床を押して戻ります。'],['ヒップリフト',40,'腰を反らさず、お尻の力で持ち上げます。'],['カーフレイズ',30,'壁などで支え、かかとをゆっくり上げ下げします。']],
+  full:[['スクワット',40,'胸を起こし、足裏で床を押します。'],['腕立て伏せ',30,'体を一直線に保ち、無理ならひざを床につけます。'],['マウンテンクライマー',30,'肩の下に手を置き、腰を安定させて足を交互に動かします。'],['バードドッグ',30,'体幹を安定させ、反動を使わずに動きます。']],
+  quick:[['スクワット',30,'呼吸を止めず、ゆっくり立ち上がります。'],['プランク',30,'お腹を引き締め、腰を反らさないでください。'],['休憩',30,'水分を取り、次の動きに備えます。'],['マウンテンクライマー',30,'無理のない速さで、姿勢を保ちます。'],['ストレッチ',60,'深く呼吸しながら、気持ちよく体を伸ばします。']]
 };
 let brWorkoutGuideInstance = null;
-function showBrowserWorkoutGuide(guideKey, paused = false) {
+function brMovementGuide() {
   const host = $('brWorkoutGuide');
-  if (!host || typeof window.createWorkoutGuide !== 'function') return;
-  brWorkoutGuideInstance ||= window.createWorkoutGuide(host,tr);
-  brWorkoutGuideInstance.show(guideKey,paused);
+  if (!host || typeof window.createWorkoutGuide !== 'function') return null;
+  return brWorkoutGuideInstance ||= window.createWorkoutGuide(host,tr);
 }
 function buildBrowserWorkoutSteps(presetKey) {
-  const plan = brWorkoutPlans[presetKey] || brWorkoutPlans.core;
-  const steps = [];
-  plan.forEach(([ja,en,dur,instJa,instEn,guideKey],i) => {
-    steps.push({phase:tr('運動','Work'),name:tr(ja,en),instruction:tr(instJa,instEn),duration:dur,guideKey:guideKey || ja});
-    if (i < plan.length - 1) steps.push({phase:tr('休憩','Rest'),name:tr('休憩','Rest'),instruction:tr('深呼吸して次の種目に備えましょう。','Breathe and prepare for the next move.'),duration:15,guideKey:'休憩'});
-  });
-  return steps;
+  const entries = brWorkoutPlans[presetKey] || brWorkoutPlans.core;
+  return entries.map(([name,duration,instruction]) => ({
+    phase:name === '休憩' ? tr('休憩','Rest') : name === 'ストレッチ' ? tr('整理','Cool down') : tr('種目','Exercise'),
+    name,
+    instruction,
+    duration,
+    guideKey:name
+  }));
 }
 function renderBrowserWorkoutPlan() {
   const planEl = $('brWorkoutPlan');
   if (!planEl) return;
   const steps = brWorkoutSession ? brWorkoutSession.steps : buildBrowserWorkoutSteps($('brWorkoutPreset').value);
+  const guide = brMovementGuide();
   planEl.replaceChildren(...steps.map((s,idx) => {
     const li = document.createElement('li');
     if (brWorkoutSession && idx === brWorkoutSession.index) li.className = 'active';
-    const name = document.createElement('span');
-    name.textContent = `${s.phase}: ${s.name}`;
+    const num = document.createElement('span');
+    num.textContent = String(idx + 1).padStart(2,'0');
+    const title = document.createElement('strong');
+    title.textContent = s.name;
     const dur = document.createElement('small');
-    dur.textContent = s.duration + 's';
-    li.append(name,dur);
-    li.onclick = () => { if (!brWorkoutSession) showBrowserWorkoutGuide(s.guideKey,false); };
+    dur.textContent = s.duration + tr('秒','s');
+    li.append(num,title,dur);
+    if (guide?.supports(s.guideKey)) {
+      const preview = document.createElement('button');
+      preview.type = 'button';
+      preview.textContent = tr('動作を見る','View movement');
+      preview.disabled = Boolean(brWorkoutSession);
+      preview.onclick = () => guide.show(s.guideKey,false);
+      li.append(preview);
+    }
     return li;
   }));
-  if (!brWorkoutSession && steps[0]) showBrowserWorkoutGuide(steps[0].guideKey,false);
+  guide?.show(brWorkoutSession ? steps[brWorkoutSession.index]?.guideKey : undefined,Boolean(brWorkoutSession?.paused));
 }
 function speakBrowserWorkout(text) {
   if (!$('brWorkoutVoice')?.checked || typeof speechSynthesis === 'undefined') return;
@@ -850,7 +1171,6 @@ function startBrowserWorkoutStep() {
   $('brWorkoutPhase').textContent = step.phase;
   $('brWorkoutExercise').textContent = step.name;
   $('brWorkoutInstruction').textContent = step.instruction;
-  showBrowserWorkoutGuide(step.guideKey,Boolean(brWorkoutSession.paused));
   renderBrowserWorkoutPlan();
   playBrowserBell(528);
   speakBrowserWorkout(`${step.name}。${step.instruction}`);
@@ -889,13 +1209,13 @@ if ($('brWorkoutPreset')) {
       brWorkoutSession.paused = false;
       $('brWorkoutPause').textContent = tr('一時停止','Pause');
       const step = brWorkoutSession.steps[brWorkoutSession.index];
-      if (step) showBrowserWorkoutGuide(step.guideKey,false);
+      if (step) brMovementGuide()?.show(step.guideKey,false);
     } else {
       brWorkoutSession.pausedAt = Date.now();
       brWorkoutSession.paused = true;
       $('brWorkoutPause').textContent = tr('再開','Resume');
       const step = brWorkoutSession.steps[brWorkoutSession.index];
-      if (step) showBrowserWorkoutGuide(step.guideKey,true);
+      if (step) brMovementGuide()?.show(step.guideKey,true);
     }
   };
   $('brWorkoutSkip').onclick = advanceBrowserWorkout;

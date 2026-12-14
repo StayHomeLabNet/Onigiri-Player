@@ -266,7 +266,7 @@ async function startServer({address, files, shared, state, control:dispatchContr
       return send(403, {});
     }
     if (!['GET','HEAD'].includes(req.method)) return send(405, {});
-    const page = {'/':'browser.html','/browser.js':'browser.js','/style.css':'style.css','/dsp-core.js':'dsp-core.js','/dsp.js':'dsp.js','/audio-engine.js':'audio-engine.js','/brainwave-engine.js':'brainwave-engine.js','/workout-guide.js':'workout-guide.js','/locales.js':'locales.js','/sound-settings.js':'sound-settings.js','/sound-controls.js':'sound-controls.js'};
+    const page = {'/':'browser.html','/browser.js':'browser.js','/style.css':'style.css','/dsp-core.js':'dsp-core.js','/dsp.js':'dsp.js','/audio-engine.js':'audio-engine.js','/brainwave-engine.js':'brainwave-engine.js','/ramping-scheduler.js':'ramping-scheduler.js','/visualizer-engine.js':'visualizer-engine.js','/workout-guide.js':'workout-guide.js','/locales.js':'locales.js','/sound-settings.js':'sound-settings.js','/sound-controls.js':'sound-controls.js'};
     page['/browser-controls.js'] = 'browser-controls.js';
     if (Object.hasOwn(page,url.pathname)) {
       const file = page[url.pathname];
