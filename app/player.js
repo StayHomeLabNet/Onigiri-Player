@@ -281,6 +281,7 @@ let contextAnchor;
 function openContextMenu(entries, event, anchor) {
   const menu = $('contextMenu');
   if (!menu) return;
+  hideTooltip();
   contextAnchor = anchor;
   menu.replaceChildren(...entries.map(entry => {
     if (entry.separator) return element('div',null,'context-menu-separator');
@@ -292,15 +293,17 @@ function openContextMenu(entries, event, anchor) {
     item.disabled = Boolean(entry.disabled);
     return item;
   }));
+  menu.style.visibility = 'hidden';
   if (!menu.matches(':popover-open')) menu.showPopover();
   const bounds = menu.getBoundingClientRect(), edge = 8;
   if (event && (event.clientX || event.clientY)) {
-    menu.style.left = Math.max(edge,Math.min(event.clientX,window.innerWidth-bounds.width-edge))+'px';
-    menu.style.top = Math.max(edge,Math.min(event.clientY,window.innerHeight-bounds.height-edge))+'px';
+    menu.style.left = Math.max(edge,Math.min(event.clientX + 2,window.innerWidth-bounds.width-edge))+'px';
+    menu.style.top = Math.max(edge,Math.min(event.clientY + 2,window.innerHeight-bounds.height-edge))+'px';
   } else {
     placeFloating(menu,anchor,'start');
   }
-  menu.querySelector('[role=menuitem]:not(:disabled)')?.focus();
+  menu.style.visibility = '';
+  menu.querySelector('[role=menuitem]:not(:disabled)')?.focus({preventScroll:true});
 }
 async function clearLibrary() {
   await api.clearLibrary();
@@ -3378,7 +3381,21 @@ function wire() {
     if (popup.matches(':popover-open') && !popup.contains(event.target) && event.target.closest?.('select') !== selectTarget) {
       popup.hidePopover();
     }
+    const menu = $('contextMenu');
+    if (menu?.matches(':popover-open') && !menu.contains(event.target) && event.button !== 2 && !(event.button === 0 && event.ctrlKey)) {
+      menu.hidePopover();
+    }
   },true);
+  document.addEventListener('contextmenu',event => {
+    const menu = $('contextMenu');
+    if (menu?.matches(':popover-open') && !event.defaultPrevented && !menu.contains(event.target)) {
+      menu.hidePopover();
+    }
+  });
+  window.addEventListener('blur',() => {
+    const menu = $('contextMenu');
+    if (menu?.matches(':popover-open')) menu.hidePopover();
+  });
   document.addEventListener('keydown',event => {
     const menu = $('contextMenu');
     if (menu?.matches(':popover-open')) {
