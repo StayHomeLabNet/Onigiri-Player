@@ -11,7 +11,7 @@ let localSegment = [], browserBrainwave = null, browserRamping = null;
 const brAmbienceLevels = {music:.75,rain:0,fire:0,wind:0,ocean:0,brown:0,pink:0,forest:0,stream:0,fan:0,white:0,tone:0};
 const brMixerMutes = {};
 let brSleepTimer = null, brMedSession = null, brWorkoutSession = null;
-let brVisualizerEnabled = true, brVisualizerStyle = 'spectrum', brVisualizerFrame = 0;
+let brVisualizerEnabled = true, brVisualizerStyle = 'spectrum', brVisualizerFrame = 0, brVisualizerRenderer = null;
 let brBwMode = 'pure', brMusicBwActive = false;
 let preference = {};
 let lastSave = 0;
@@ -196,9 +196,11 @@ async function enableEffects() {
       if (window.OnigiriRamping && !browserRamping) {
         browserRamping = new OnigiriRamping.RampingScheduler({
           engine:browserBrainwave,
-          onUpdate:() => updateBrowserRampingUI(),
+          onTick:() => updateBrowserRampingUI(),
+          onStateChange:() => updateBrowserRampingUI(),
           onComplete:() => { if ($('brRampingBell')?.checked) playBrowserBell(528); updateBrowserRampingUI(); }
         });
+        browserRamping.setPreset($('brRampingPreset')?.value || 'deepMeditation');
         renderBrowserRampingGraph();
       }
       applyEffects();
@@ -694,11 +696,11 @@ function renderBrowserMusicList() {
   }));
 }
 function renderBrowserVisualizerStyles() {
-  if (!window.OnigiriVisualizer?.styles) return;
+  if (!window.OnigiriVisualizer?.MODES) return;
   for (const id of ['brMusicVizStyle','brRelaxVizStyle','brMedVizStyle']) {
     const el = $(id);
     if (!el) continue;
-    el.replaceChildren(...OnigiriVisualizer.styles.map(s => new Option(tr(s.ja,s.en),s.id)));
+    el.replaceChildren(...OnigiriVisualizer.MODES.map(s => new Option(tr(s.ja,s.en),s.id)));
     el.value = brVisualizerStyle;
     el.onchange = () => {
       brVisualizerStyle = el.value;
@@ -728,12 +730,12 @@ function drawBrowserVisualizers() {
   brVisualizerFrame = 0;
   if (!['music','relax','meditation'].includes(activeTab) || !brVisualizerEnabled) return;
   const canvas = activeTab === 'music' ? $('brMusicVisualizer') : activeTab === 'relax' ? $('brRelaxVisualizer') : $('brMedVisualizer');
-  if (canvas && effects?.analyser && window.OnigiriVisualizer) {
+  if (canvas && effects?.analyser && window.OnigiriVisualizer?.VisualizerRenderer) {
+    brVisualizerRenderer ||= new OnigiriVisualizer.VisualizerRenderer();
     const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#8b5cf6';
-    OnigiriVisualizer.render(canvas,effects.analyser,brVisualizerStyle,{
+    brVisualizerRenderer.render(canvas,effects.analyser,brVisualizerStyle,effects.context?.sampleRate || 48000,{
       accent,
-      sampleRate:effects.context?.sampleRate || 48000,
-      playing:Boolean(!media.paused || browserBrainwave?.active)
+      playing:Boolean(!media.paused || browserBrainwave?.running)
     });
   }
   updateBrowserMusicLyrics();
@@ -767,11 +769,11 @@ if ($('brMusicBwToggle')) {
         const t = Number($('browserTuning')?.value || 0);
         carrier = Math.round(528 * Math.pow(2,t / 1200));
       }
-      browserBrainwave?.start({
+      browserBrainwave?.setParams({
         mode:'binaural',
-        carrier,
-        delta:Number($('brMusicBwPreset').value || 10),
-        gain:Number($('brMusicBwVol').value || .2) * .35
+        carrierHz:carrier,
+        deltaHz:Number($('brMusicBwPreset').value || 10),
+        gainLevel:Math.min(OnigiriBrainwave.MAX_SAFE_GAIN || .5,Number($('brMusicBwVol').value || .2) * .5)
       });
       effects?.setBrainwaveActive?.(true);
     } else {
@@ -833,11 +835,13 @@ function syncBrowserAmbience() {
     const toneShape = $('brBwToneShape')?.value || 'sine';
     const pulseShape = $('brBwPulseShape')?.value || 'soft';
     if (toneVol > 0) {
-      browserBrainwave.start({mode:brBwMode,carrier,delta,gain:toneVol * .35,octaveDown,toneShape,pulseShape});
+      if (browserRamping?.status !== 'running') {
+        browserBrainwave.setParams({mode:brBwMode,carrierHz:carrier,deltaHz:delta,gainLevel:Math.min(OnigiriBrainwave.MAX_SAFE_GAIN || .5,toneVol * .5),octaveDown,toneShape,pulseShape});
+      }
       effects.setBrainwaveActive?.(true);
     } else if (!brMusicBwActive) {
       browserBrainwave.stop();
-      effects.setBrainwaveActive?.(false);
+      effects.setBrainwaveActive?.(browserRamping?.status === 'running');
     }
   }
   updateBrowserBwReadout();
@@ -883,18 +887,18 @@ renderBrowserMixer();
 updateBrowserBwReadout();
 function renderBrowserRampingGraph() {
   const svg = $('brRampingGraph');
-  if (!svg || !window.OnigiriRamping) return;
-  const preset = OnigiriRamping.BUILT_IN_PRESETS[$('brRampingPreset')?.value || 'deepMeditation'];
+  if (!svg || !window.OnigiriRamping?.PRESETS) return;
+  const preset = OnigiriRamping.PRESETS[$('brRampingPreset')?.value || 'deepMeditation'];
   if (!preset) return;
   const phases = preset.phases;
-  const total = phases.reduce((s,p) => s + p.duration,0) || 1;
+  const total = phases.reduce((s,p) => s + p.durationSec,0) || 1;
   let t = 0, pts = [];
   for (const p of phases) {
     const x1 = (t / total) * 320;
-    const y1 = 60 - (Math.min(45,p.startFreq) / 45) * 48;
-    t += p.duration;
+    const y1 = 60 - (Math.min(45,p.startHz) / 45) * 48;
+    t += p.durationSec;
     const x2 = (t / total) * 320;
-    const y2 = 60 - (Math.min(45,p.endFreq) / 45) * 48;
+    const y2 = 60 - (Math.min(45,p.endHz) / 45) * 48;
     pts.push(`${x1.toFixed(1)},${y1.toFixed(1)}`,`${x2.toFixed(1)},${y2.toFixed(1)}`);
   }
   svg.innerHTML = `<polyline fill="none" stroke="var(--accent)" stroke-width="2.5" points="${pts.join(' ')}"/>`;
@@ -902,25 +906,39 @@ function renderBrowserRampingGraph() {
 function updateBrowserRampingUI() {
   const st = $('brRampingStatus');
   if (!st || !browserRamping) return;
-  const state = browserRamping.getState?.();
-  if (!state?.active) { st.value = ''; $('brRampingStart').hidden = false; $('brRampingPause').hidden = true; return; }
+  const running = browserRamping.status === 'running';
+  const paused = browserRamping.status === 'paused';
+  if (!running && !paused) { st.value = ''; $('brRampingStart').hidden = false; $('brRampingPause').hidden = true; return; }
   $('brRampingStart').hidden = true;
   $('brRampingPause').hidden = false;
-  $('brRampingPause').textContent = state.paused ? tr('再開','Resume') : tr('一時停止','Pause');
-  st.value = `${state.currentFreq?.toFixed(1) || '—'} Hz · ${time(state.remainingSeconds || 0)}`;
+  $('brRampingPause').textContent = paused ? tr('再開','Resume') : tr('一時停止','Pause');
+  const rem = Math.max(0,Math.ceil(browserRamping.totalSec - browserRamping.currentElapsed()));
+  st.value = `${browserRamping.deltaAt().toFixed(1)} Hz · ${time(rem)}`;
 }
 renderBrowserRampingGraph();
 if ($('brRampingPreset')) {
-  $('brRampingPreset').onchange = renderBrowserRampingGraph;
+  $('brRampingPreset').onchange = () => {
+    browserRamping?.setPreset($('brRampingPreset').value);
+    renderBrowserRampingGraph();
+  };
   $('brRampingStart').onclick = async () => {
     await enableEffects();
     if (brAmbienceLevels.tone <= 0) { brAmbienceLevels.tone = .35; renderBrowserMixer(); syncBrowserAmbience(); }
-    const preset = window.OnigiriRamping?.BUILT_IN_PRESETS?.[$('brRampingPreset').value];
-    if (preset && browserRamping) browserRamping.start(preset);
+    if (browserRamping) {
+      browserRamping.setPreset($('brRampingPreset').value);
+      browserRamping.endWithBell = Boolean($('brRampingBell')?.checked);
+      browserRamping.start(Math.min(OnigiriBrainwave.MAX_SAFE_GAIN || .5,brAmbienceLevels.tone * .5));
+      effects?.setBrainwaveActive?.(true);
+    }
     updateBrowserRampingUI();
   };
-  $('brRampingPause').onclick = () => { browserRamping?.togglePause?.(); updateBrowserRampingUI(); };
-  $('brRampingReset').onclick = () => { browserRamping?.stop?.(); updateBrowserRampingUI(); };
+  $('brRampingPause').onclick = () => {
+    if (!browserRamping) return;
+    if (browserRamping.status === 'running') browserRamping.pause();
+    else if (browserRamping.status === 'paused') browserRamping.resume();
+    updateBrowserRampingUI();
+  };
+  $('brRampingReset').onclick = () => { browserRamping?.reset(); updateBrowserRampingUI(); };
 }
 document.querySelectorAll('[data-br-bw-mode]').forEach(btn => {
   btn.onclick = () => {
@@ -1033,7 +1051,7 @@ function playBrowserBell(freq = 528) {
 function endBrowserMeditation() {
   brMedSession = null;
   effects?.setAmbienceMix?.({});
-  if ($('brMedRampingSync')?.checked) browserRamping?.stop?.();
+  if ($('brMedRampingSync')?.checked) browserRamping?.reset?.();
   $('brBreathCircle').dataset.phase = '';
   $('brBreathPhase').textContent = tr('準備完了','Ready');
   $('brMedTimer').value = time((Number($('brMedMinutes')?.value || 5)) * 60);
@@ -1066,8 +1084,10 @@ if ($('brMedStart')) {
     const intervalSec = (Number($('brMedBellMin')?.value || 0)) * 60;
     await enableEffects();
     if (sound !== 'silent') effects?.setAmbienceMix?.({[sound]:0.45});
-    if ($('brMedRampingSync')?.checked && window.OnigiriRamping?.BUILT_IN_PRESETS?.deepMeditation) {
-      browserRamping?.start(OnigiriRamping.BUILT_IN_PRESETS.deepMeditation);
+    if ($('brMedRampingSync')?.checked && window.OnigiriRamping?.PRESETS?.deepMeditation && browserRamping) {
+      browserRamping.setPreset('deepMeditation');
+      browserRamping.start(Math.min(OnigiriBrainwave.MAX_SAFE_GAIN || .5,.18));
+      effects?.setBrainwaveActive?.(true);
     }
     if ($('brMedBell')?.checked) playBrowserBell(528);
     brMedSession = {
