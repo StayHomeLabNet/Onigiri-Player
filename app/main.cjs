@@ -380,6 +380,11 @@ app.whenReady().then(async () => {
   });
   handle('persist', value => {
     const previous = options.integrations?.convert;
+    const prevLanSnapshot = JSON.stringify({
+      convert:Boolean(config().convert),
+      lanModes:options.lanModes || null,
+      external:options.external || null
+    });
     const language = options.language;
     options = value;
     lan?.setPolicy({sessionMinutes:options.lanSessionMinutes,codeMinutes:options.lanCodeMinutes});
@@ -388,8 +393,15 @@ app.whenReady().then(async () => {
     if (previous && !config().convert) converter.abort();
     syncWatchFolders();
     ensureTray(Boolean(options.trayOnClose));
-    loopback?.refreshShares();
-    lan?.refreshShares();
+    const nextLanSnapshot = JSON.stringify({
+      convert:Boolean(config().convert),
+      lanModes:options.lanModes || null,
+      external:options.external || null
+    });
+    if (nextLanSnapshot !== prevLanSnapshot) {
+      loopback?.refreshShares();
+      lan?.refreshShares();
+    }
     return persist();
   });
   handle('sidecarSubtitles', async id => {

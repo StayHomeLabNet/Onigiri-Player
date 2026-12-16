@@ -193,7 +193,8 @@ html:has(.browser-app),.browser-app {width:100%;max-width:100%;overflow-x:clip}
 .br-mixer-ch-head {display:flex;justify-content:space-between;align-items:center;gap:.3rem;width:100%}
 .br-mixer-mute {padding:.12rem .35rem;font-size:.7rem;color:var(--muted)}
 .br-mixer-mute[aria-pressed=true] {color:var(--accent);border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,var(--surface))}
-.br-stage-tools {position:absolute;top:.55rem;right:.55rem;z-index:3;display:flex;gap:.35rem}
+.br-stage-tools {position:absolute;top:.55rem;left:.55rem;z-index:3;display:flex;gap:.35rem}
+#localVolume {width:84px;max-width:100%}
 .br-stage-tools button {background:color-mix(in srgb,var(--panel) 84%,transparent);border:1px solid var(--line);border-radius:8px;padding:.3rem .45rem}
 .br-video-popover:popover-open {display:grid;gap:.45rem;padding:.7rem;min-width:210px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;position:fixed;inset:auto;top:4.5rem;right:1.5rem}
 .br-video-popover label {display:flex;justify-content:space-between;align-items:center;gap:.45rem;font-size:.84rem}

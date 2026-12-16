@@ -2733,24 +2733,37 @@ function updateTime() {
   pollCrossfade();
   showCaption();
   const now = Date.now();
-  if (now - lastStatus > 300) {
-    lastStatus = now;
-    const levels = ambienceModes.map(name => [name,Number(value(name+'Volume'))]);
-    const [topMode,topVolume] = levels.reduce((best,entry) => entry[1] > best[1] ? entry : best,['off',0]);
-    const ambience = topVolume > 0 ? topMode : 'off';
-    const sleep = timer ? {active:true,remaining:Math.max(0,Math.ceil((timer.end-now)/1000)),waiting:Boolean(timer.waiting),finishTrack:Boolean(value('finishTrack'))} :
-      {active:false,finishTrack:Boolean(value('finishTrack'))};
-    api.state({title:current ? itemName(current.id) : '',time:playbackTime(),duration:Number.isFinite(playbackLength()) ? playbackLength() : 0,
-      currentId:current?.id,playing:available && !playbackPaused(),volume:Number(value('volume')),speed:Number(value('fineSpeed')),external:Boolean(current?.youtube),
-      purpose:state.purpose,
-      subtitle:{available:$('subtitleTrack').options.length > 1,enabled:Boolean(value('subtitleTrack')),label:$('subtitleTrack').selectedOptions[0]?.textContent || ''},
-      tuning:Number(value('tuning')),ambience,ambienceVolume:topVolume,sound:state.sound,sleep,
-      meditation:session ? {active:true,paused:Boolean(session.pausedAt),remaining:Math.max(0,Math.ceil((session.end-now)/1000)),phase:session.phase || '',name:session.name} : {active:false},
-      workout:currentWorkout ? {active:true,paused:Boolean(currentWorkout.pausedAt),phase:currentWorkout.phase || '',exercise:$('workoutExercise')?.textContent || '',remaining:Math.max(0,Math.ceil((currentWorkout.end-now)/1000))} : {active:false},
-      index:state.index,queue:state.queue.map((id,idx) => ({id,index:idx,name:itemName(id)})),
-      lists:state.lists.map((list,idx) => ({ids:list.ids,index:idx,name:list.name,count:list.ids.length}))}).catch(console.error);
-  }
+  publishHostState(false,now);
   if (available && !playbackPaused() && now-lastPosition > 3500) { lastPosition = now; rememberPosition(); save(); }
+}
+function publishHostState(force = false, now = Date.now()) {
+  if (!force && now - lastStatus <= 300) return;
+  lastStatus = now;
+  const available = Boolean(current && !current.youtube);
+  const master = Number(value('mixerMaster'));
+  const levels = ambienceModes.map(name => [name,state?.mixerMutes?.[name] ? 0 : Number(value(name+'Volume')) * master]);
+  const [topMode,topVolume] = levels.reduce((best,entry) => entry[1] > best[1] ? entry : best,['off',0]);
+  const ambience = topVolume > 0 ? topMode : 'off';
+  const sleep = timer ? {active:true,remaining:Math.max(0,Math.ceil((timer.end-now)/1000)),waiting:Boolean(timer.waiting),finishTrack:Boolean(value('finishTrack'))} :
+    {active:false,finishTrack:Boolean(value('finishTrack'))};
+  const medRemaining = !session ? 0 :
+    Math.max(0,Math.ceil(((session.pausedAt ? session.end - session.pausedAt : session.end - now))/1000));
+  const workoutEntry = workoutSession?.plan?.entries?.[workoutSession.index];
+  const workoutRemaining = !workoutSession ? 0 :
+    workoutSession.announcing ? (workoutEntry?.[1] || 0) :
+    workoutSession.pausedAt ? Math.max(0,Math.ceil((workoutSession.end - workoutSession.pausedAt)/1000)) :
+    Math.max(0,Math.ceil((workoutSession.end - now)/1000));
+  const currentPos = Number.isFinite(playbackTime()) ? playbackTime() : 0;
+  const currentDur = Number.isFinite(playbackLength()) ? playbackLength() : 0;
+  api.state({title:current ? itemName(current.id) : '',time:currentPos,duration:currentDur,
+    currentId:current?.id,playing:available && !playbackPaused(),volume:Number(value('volume')),speed:Number(value('fineSpeed')),external:Boolean(current?.youtube),
+    purpose:state.purpose,
+    subtitle:{available:$('subtitleTrack').options.length > 1,enabled:Boolean(value('subtitleTrack')),label:$('subtitleTrack').selectedOptions[0]?.textContent || ''},
+    tuning:Number(value('tuning')),ambience,ambienceVolume:topVolume,sound:state.sound,sleep,
+    meditation:session ? {active:true,paused:Boolean(session.pausedAt),remaining:medRemaining,phase:session.phase || '',name:session.name} : {active:false},
+    workout:workoutSession ? {active:true,paused:Boolean(workoutSession.pausedAt && !workoutSession.announcing),announcing:Boolean(workoutSession.announcing),phase:workoutSession.announcing ? 'announcing' : (workoutSession.pausedAt ? 'paused' : 'exercise'),exercise:workoutEntry?.[0] || $('workoutExercise')?.textContent || '',remaining:workoutRemaining} : {active:false},
+    index:state.index,queue:state.queue.map((id,idx) => ({id,index:idx,name:itemName(id)})),
+    lists:state.lists.map((list,idx) => ({ids:list.ids,index:idx,name:list.name,count:list.ids.length}))}).catch(console.error);
 }
 function finishSleep() {
   timer = null;
@@ -4351,7 +4364,12 @@ function wire() {
       }
     } else if (action === 'ambience') {
       const mode = argument?.mode, level = limit(argument?.volume ?? 0,0,1);
-      for (const name of ambienceModes) write(name+'Volume',name === mode ? level : 0);
+      state.mixerMutes ||= {};
+      for (const name of ambienceModes) {
+        write(name+'Volume',name === mode ? level : 0);
+        if (name === mode && level > 0) state.mixerMutes[name] = false;
+      }
+      if (mode && mode !== 'off' && level > 0 && Number(value('mixerMaster')) <= 0) write('mixerMaster',1);
       syncMixer();
       if (await awakeAudio()) updateAmbience();
       save();
@@ -4359,20 +4377,22 @@ function wire() {
       state.sound = OnigiriSound.settings(argument);
       soundPanel.replace(state.sound);
       syncOutputProfile();
-  syncFavoriteButton();
-  syncVisualizerVisibility();
+      syncFavoriteButton();
+      syncVisualizerVisibility();
       if (await awakeAudio()) updateAudio();
       save();
     } else if (action === 'sleep') {
-      write('finishTrack',Boolean(argument?.finishTrack));
-      if (!argument?.minutes) {
-        timer = null; $('sleepStatus').value = ''; sleepFactor = 1;
-        updateAudio(); updateAmbience(); updateTone(); gapless?.schedule();
-        if (!session) api.awake(false);
-      } else {
-        write('sleepMinutes',limit(argument.minutes,.1,720));
-        timer = {end:Date.now()+limit(argument.minutes,.1,720)*60000};
-        api.awake(true); pollTimers();
+      if (typeof argument?.finishTrack === 'boolean') write('finishTrack',argument.finishTrack);
+      if (argument?.minutes !== undefined) {
+        if (!argument.minutes) {
+          timer = null; $('sleepStatus').value = ''; sleepFactor = 1;
+          updateAudio(); updateAmbience(); updateTone(); gapless?.schedule();
+          if (!session) api.awake(false);
+        } else {
+          write('sleepMinutes',limit(argument.minutes,.1,720));
+          timer = {end:Date.now()+limit(argument.minutes,.1,720)*60000};
+          api.awake(true); pollTimers();
+        }
       }
       save();
     } else if (action === 'meditation') {
@@ -4394,6 +4414,8 @@ function wire() {
         save();
       }
     }
+    updateTime();
+    publishHostState(true);
   });
 }
 (async () => {

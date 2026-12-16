@@ -29,7 +29,16 @@ function mountBrowserVideoControls({stage,media,translate:tr,getSpeed,setSpeed,t
   });
   menu.setAttribute('aria-controls',panel.id); menu.setAttribute('aria-expanded','false');
   const seek = document.createElement('input'); seek.id = 'browserVideoSeek'; seek.type = 'range'; seek.min = '0'; seek.max = '1'; seek.step = '.1'; seek.value = '0';
-  seek.oninput = () => { if (media.readyState >= 1 && Number.isFinite(media.duration)) media.currentTime = Math.min(media.duration,Number(seek.value)); };
+  let draggingSeek = false;
+  const endSeekDrag = () => { draggingSeek = false; };
+  seek.addEventListener('pointerdown',() => { draggingSeek = true; });
+  for (const event of ['pointerup','pointercancel','change','blur']) seek.addEventListener(event,endSeekDrag);
+  seek.oninput = () => {
+    const duration = Number.isFinite(media.duration) ? media.duration : 0;
+    const target = Math.min(duration || 0,Math.max(0,Number(seek.value) || 0));
+    if (media.readyState >= 1 && duration > 0) media.currentTime = target;
+    clock.value = formatTime(target)+' / '+formatTime(duration);
+  };
   bottom.append(row,seek);
   const mute = button('browserVideoMute','🔊',()=>{
     if (media.muted || media.volume === 0) {media.muted = false;if (media.volume === 0) media.volume = 1;}
@@ -93,8 +102,10 @@ function mountBrowserVideoControls({stage,media,translate:tr,getSpeed,setSpeed,t
     play.setAttribute('aria-label',tr(media.paused ? '再生' : '一時停止',media.paused ? 'Play' : 'Pause'));
     const duration = Number.isFinite(media.duration) ? media.duration : 0;
     seek.disabled = duration <= 0; seek.max = String(duration || 1);
-    if (document.activeElement !== seek) seek.value = String(media.currentTime || 0);
-    clock.value = formatTime(media.currentTime)+' / '+formatTime(duration);
+    if (!draggingSeek) {
+      seek.value = String(media.currentTime || 0);
+      clock.value = formatTime(media.currentTime)+' / '+formatTime(duration);
+    }
     const rate = Number(getSpeed());
     if (!Array.from(speed.select.options).some(option=>Number(option.value) === rate)) speed.select.append(new Option(rate+'×',String(rate)));
     speed.select.value = String(rate);

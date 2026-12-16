@@ -41,6 +41,8 @@ applyPlaybackSpeed();
 let localShuffle = Boolean(preference.shuffleLocal);
 $('shuffleLocal').setAttribute('aria-pressed',String(localShuffle));
 if (Number.isFinite(preference.volume)) media.volume = Math.min(1,Math.max(0,preference.volume));
+brAmbienceLevels.music = media.volume;
+if ($('localVolume')) $('localVolume').value = String(media.volume);
 if (OnigiriLocale.supported(preference.language)) language = preference.language;
 function savePreferences(position = false) {
   for (const field of soundFields) preference[field] = $(field).value;
@@ -63,13 +65,23 @@ const soundPanel = mountSoundControls($('browserSound'),preference.sound,{
   translate:tr,
   onChange:profile => { preference.sound = profile; savePreferences(); enableEffects().then(applyEffects); }
 });
-let hostSoundLock = 0, hostSoundSnapshot = '';
+let hostSoundLock = 0, hostSoundSnapshot = '', hostSoundThrottle = 0, hostSoundPending = null;
 const hostSoundPanel = mountSoundControls($('hostSound'),OnigiriSound.settings(),{
   translate:tr,
   onChange:profile => {
-    hostSoundLock = Date.now() + 900;
+    hostSoundLock = Date.now() + 1200;
     hostSoundSnapshot = JSON.stringify(profile);
-    control('sound',0,{sound:profile});
+    hostSoundPending = profile;
+    if (!hostSoundThrottle) {
+      hostSoundThrottle = setTimeout(() => {
+        hostSoundThrottle = 0;
+        if (hostSoundPending) {
+          const next = hostSoundPending;
+          hostSoundPending = null;
+          control('sound',0,{sound:next});
+        }
+      },80);
+    }
   }
 });
 let lastMessage = ['', ''];
@@ -90,7 +102,14 @@ function renderLanguage() {
   soundPanel.relabel();
   hostSoundPanel.relabel();
   videoControls?.relabel();
-  status(...lastMessage);
+  renderBrowserVisualizerStyles();
+  renderBrowserMixer();
+  renderBrowserWorkoutPlan();
+  updateBrowserRampingUI();
+  if (brMedSession && $('brMedPause')) $('brMedPause').textContent = brMedSession.paused ? tr('再開','Resume') : tr('一時停止','Pause');
+  if (brWorkoutSession && $('brWorkoutPause')) $('brWorkoutPause').textContent = brWorkoutSession.paused ? tr('再開','Resume') : tr('一時停止','Pause');
+  if (remoteMode && hostState) renderHostState();
+  else status(...lastMessage);
 }
 videoControls = mountBrowserVideoControls({stage:$('browserStage'),media,translate:tr,formatTime:time,
   getSpeed:() => $('speed').value,
@@ -184,7 +203,7 @@ function applyEffects() {
   if (!effects) return;
   effects.setPitch(Number($('browserTuning').value),false);
   effects.setSound(preference.sound);
-  effects.setAmbience(remoteMode ? 'off' : $('browserAmbience').value,Number($('browserAmbienceVolume').value));
+  syncBrowserAmbience();
 }
 async function enableEffects() {
   if (!graphPromise) {
@@ -272,6 +291,7 @@ async function select(next, {manual = true,converted = false,position} = {}) {
   $('localTitle').textContent = item.name;
   $('soundPanel').hidden = Boolean(item.youtube);
   Array.from($('library').children).forEach(li => li.firstElementChild.setAttribute('aria-current',Number(li.dataset.index) === index));
+  if ($('brMusicQuickList')) Array.from($('brMusicQuickList').children).forEach((li,i) => li.firstElementChild?.setAttribute('aria-current',String(i === index)));
   if (item.youtube) {
     effects?.setAmbience('off',0);
     $('externalLink').href = 'https://www.youtube.com/watch?v='+item.youtube;
@@ -286,7 +306,7 @@ async function select(next, {manual = true,converted = false,position} = {}) {
   }
   applyEffects();
   if (!effects && ($('browserAmbience').value !== 'off' || Number($('browserTuning').value) !== 0 ||
-      OnigiriSound.active(preference.sound))) enableEffects().then(applyEffects);
+      OnigiriSound.active(preference.sound) || (activeTab === 'music' && brVisualizerEnabled))) enableEffects().then(applyEffects);
   const src = '/media/'+item.id+(converted ? '?converted=1' : '');
   if (converted) {
     prepare = new AbortController();
@@ -349,9 +369,10 @@ async function refresh() {
   }
   paired = true;
   connected(true);
+  const wasHidden = $('content').hidden;
   $('pair').hidden = true;
   $('content').hidden = false;
-  requestAnimationFrame(() => window.scrollTo(0,0));
+  if (wasHidden) requestAnimationFrame(() => window.scrollTo(0,0));
   const id = queue[index]?.id;
   queue = await response.json();
   index = queue.findIndex(entry => entry.id === id);
@@ -363,8 +384,10 @@ async function refresh() {
   }
   renderLocalLibrary();
   renderBrowserMusicList();
-  if (!queue.length) status('ホストのLAN共有で再生する項目を選択してください。','Choose the items to share on the host.');
-  else status();
+  if (!remoteMode) {
+    if (!queue.length) status('ホストのLAN共有で再生する項目を選択してください。','Choose the items to share on the host.');
+    else status();
+  }
   syncTransport();
 }
 function renderLocalLibrary() {
@@ -433,23 +456,69 @@ media.onratechange = () => {
   savePreferences();
   updateMediaSession();
 };
-media.onplay = syncTransport;
+media.onplay = () => {
+  syncTransport();
+  if (brMusicBwActive && $('brMusicBwFollowPlay')?.checked) syncMusicBw();
+};
 media.onended = () => {
   syncTransport();
+  if (brMusicBwActive && $('brMusicBwFollowPlay')?.checked) syncMusicBw();
   savePreferences(true);
   if ($('repeatLocal').value === 'one') select(index,{manual:false,position:0});
   else advance(1,false);
 };
-media.onpause = () => { syncTransport(); savePreferences(true); };
+media.onpause = () => {
+  syncTransport();
+  if (brMusicBwActive && $('brMusicBwFollowPlay')?.checked) syncMusicBw();
+  savePreferences(true);
+};
 media.ontimeupdate = () => {
   if (localSegment.length === 2 && media.currentTime >= localSegment[1]) media.currentTime = localSegment[0];
   const now = Date.now();
   if (now-lastSave > 2500) { lastSave = now; savePreferences(true); }
 };
 window.addEventListener('pagehide',() => savePreferences(true));
-media.onvolumechange = () => { if (!fade) savePreferences(); };
-for (const id of soundFields.filter(field => field !== 'speed' && field !== 'repeatLocal')) {
-  $(id).oninput = () => { savePreferences(); enableEffects().then(applyEffects); };
+media.onvolumechange = () => {
+  if (fade) return;
+  brAmbienceLevels.music = media.volume;
+  if ($('localVolume') && document.activeElement !== $('localVolume')) $('localVolume').value = String(media.muted ? 0 : media.volume);
+  const musicSlider = $('brMixerGrid')?.querySelector('[data-mixer-ch="music"]');
+  if (musicSlider) {
+    musicSlider.value = String(media.volume);
+    const out = musicSlider.parentElement?.querySelector('output');
+    if (out) out.textContent = Math.round(media.volume * 100) + '%';
+  }
+  savePreferences();
+};
+if ($('localVolume')) {
+  $('localVolume').oninput = () => {
+    const v = Math.min(1,Math.max(0,Number($('localVolume').value) || 0));
+    media.volume = v;
+    if (v > 0 && media.muted) media.muted = false;
+    brAmbienceLevels.music = v;
+    savePreferences();
+  };
+}
+$('browserTuning').oninput = () => {
+  savePreferences();
+  enableEffects().then(() => {
+    applyEffects();
+    if (brMusicBwActive && $('brMusicBwFollowTuning')?.checked) syncMusicBw();
+  });
+};
+const syncLocalAmbienceSelect = () => {
+  const mode = $('browserAmbience').value;
+  const vol = Number($('browserAmbienceVolume').value);
+  for (const [k] of brMixerChannels) if (k !== 'music' && k !== 'tone') brAmbienceLevels[k] = k === mode ? vol : 0;
+  if ($('brRelaxScene')) $('brRelaxScene').value = '';
+  renderBrowserMixer();
+  savePreferences();
+  enableEffects().then(applyEffects);
+};
+$('browserAmbience').oninput = syncLocalAmbienceSelect;
+$('browserAmbienceVolume').oninput = syncLocalAmbienceSelect;
+if ($('browserAmbience').value !== 'off') {
+  brAmbienceLevels[$('browserAmbience').value] = Number($('browserAmbienceVolume').value) || .25;
 }
 let hostLibrarySnapshot = '';
 function renderHostLibrary() {
@@ -484,6 +553,98 @@ function renderHostLibrary() {
     return li;
   }));
 }
+let hostSeekDragging = false, hostSeekLock = 0;
+let hostVolumeDragging = false, hostVolumeLock = 0, hostVolumeThrottle = 0, hostVolumePending = null;
+let hostSpeedLock = 0, hostSleepLock = 0, hostPollTimer = 0;
+function renderHostState() {
+  if (!remoteMode || !hostState) return;
+  const now = Date.now();
+  const canControl = Boolean(hostState.control);
+  const external = Boolean(hostState.external);
+  const duration = Number.isFinite(hostState.duration) && hostState.duration > 0 ? hostState.duration : 0;
+  const currentPos = Number.isFinite(hostState.time) && hostState.time >= 0 ? hostState.time : 0;
+  $('title').textContent = hostState.title || '—';
+  $('hostDuration').value = time(duration);
+  $('host').querySelector('[data-action=toggle]').textContent = hostState.playing ? '⏸' : '▶';
+  $('seek').max = String(duration || 1);
+  if (!hostSeekDragging && now > hostSeekLock) {
+    $('seek').value = String(duration ? Math.min(duration,currentPos) : 0);
+    $('hostTime').value = time(currentPos);
+  }
+  if (!hostVolumeDragging && now > hostVolumeLock && Number.isFinite(hostState.volume)) {
+    $('volume').value = String(Math.min(1,Math.max(0,hostState.volume)));
+  }
+  if (document.activeElement !== $('hostSpeed') && now > hostSpeedLock) {
+    speedOption($('hostSpeed'),hostState.speed ?? 1);
+  }
+  for (const el of $('host').querySelectorAll('input,button,select')) {
+    el.disabled = el.closest('#hostLibrary,#hostSleepPanel,#hostMeditationPanel,#hostWorkoutPanel,#hostModes') ? !canControl : !canControl || external;
+  }
+  $('seek').disabled = !canControl || external || duration <= 0;
+  $('hostSubtitle').setAttribute('aria-pressed',String(Boolean(hostState.subtitle?.enabled)));
+  $('hostSubtitle').disabled = !canControl || external || !hostState.subtitle?.available;
+  if (canControl && hostState.sleep) {
+    if (now > hostSleepLock) $('hostFinishTrack').checked = Boolean(hostState.sleep.finishTrack);
+    $('hostSleepCancel').disabled = !hostState.sleep.active;
+    $('hostSleepStatus').value = !hostState.sleep.active ? '' :
+      hostState.sleep.waiting ? tr('曲の終了後に停止','Stops after track') : time(hostState.sleep.remaining);
+  } else {
+    $('hostSleepCancel').disabled = true;
+    $('hostSleepStatus').value = '';
+  }
+  const meditationPanel = $('hostMeditationPanel');
+  if (meditationPanel) {
+    const med = canControl ? hostState.meditation : null;
+    if (med) {
+      const medPhaseLabel = med.paused ? tr('一時停止中','Paused') :
+        med.phase === 'inhale' ? tr('吸う','Breathe in') :
+        med.phase === 'hold' ? tr('止める','Hold') :
+        med.phase === 'exhale' ? tr('吐く','Breathe out') : tr('静坐','Stillness');
+      $('hostMeditationStatus').value = !med.active ? '' : medPhaseLabel + ' · ' + time(med.remaining);
+      meditationPanel.querySelectorAll('[data-meditation]').forEach(button => {
+        const cmd = button.dataset.meditation;
+        button.disabled = !canControl || (cmd === 'start' ? Boolean(med.active) : cmd === 'extend' ? (!med.active || Boolean(med.paused)) : !med.active);
+      });
+    } else {
+      $('hostMeditationStatus').value = '';
+      meditationPanel.querySelectorAll('[data-meditation]').forEach(button => { button.disabled = !canControl; });
+    }
+  }
+  const workoutPanel = $('hostWorkoutPanel');
+  if (workoutPanel) {
+    const wo = canControl ? hostState.workout : null;
+    if (wo) {
+      const woLabel = wo.announcing ? tr('音声を準備中','Preparing voice') : wo.paused ? tr('一時停止中','Paused') : (wo.exercise || tr('筋トレ','Workout'));
+      $('hostWorkoutStatus').value = !wo.active ? '' : woLabel + ' · ' + time(wo.remaining);
+      workoutPanel.querySelectorAll('[data-host-workout]').forEach(button => {
+        const cmd = button.dataset.hostWorkout;
+        button.disabled = !canControl || (cmd === 'start' ? Boolean(wo.active) : (cmd === 'pause' || cmd === 'skip') ? (!wo.active || Boolean(wo.announcing)) : !wo.active);
+      });
+    } else {
+      $('hostWorkoutStatus').value = '';
+      workoutPanel.querySelectorAll('[data-host-workout]').forEach(button => { button.disabled = !canControl; });
+    }
+  }
+  document.querySelectorAll('[data-host-purpose]').forEach(btn => {
+    btn.setAttribute('aria-pressed',String(Boolean(canControl && btn.dataset.hostPurpose === hostState.purpose)));
+    btn.disabled = !canControl;
+  });
+  if (canControl && now > hostSoundLock && !$('hostSoundPanel').contains(document.activeElement)) {
+    $('hostTuning').value = String(hostState.tuning ?? 0);
+    const nextAmbience = hostState.ambience || 'off';
+    if (Array.from($('hostAmbience').options).some(opt => opt.value === nextAmbience)) $('hostAmbience').value = nextAmbience;
+    if (hostState.ambience && hostState.ambience !== 'off' && Number.isFinite(hostState.ambienceVolume)) $('hostAmbienceVolume').value = String(hostState.ambienceVolume);
+    const nextSound = JSON.stringify(hostState.sound || {});
+    if (hostState.sound && nextSound !== hostSoundSnapshot) {
+      hostSoundSnapshot = nextSound;
+      hostSoundPanel.replace(hostState.sound);
+    }
+  }
+  renderHostLibrary();
+  if (!canControl) status('ホスト操作をデスクトップ側で許可してください。','Allow host control on the desktop.');
+  else if (external) status('YouTubeプレイヤーで操作してください。','Use the YouTube player to control playback.');
+  else status();
+}
 async function poll() {
   if (polling || $('content').hidden) return;
   polling = true;
@@ -499,57 +660,7 @@ async function poll() {
     hostState = await response.json();
     if (hostState.lanModes) { lanModes = hostState.lanModes; applyLanModes(); }
     if (!remoteMode) return;
-    $('title').textContent = hostState.title || '—';
-    $('hostTime').value = time(hostState.time);
-    $('hostDuration').value = time(hostState.duration);
-    $('host').querySelector('[data-action=toggle]').textContent = hostState.playing ? '⏸' : '▶';
-    $('seek').max = hostState.duration || 1;
-    if (document.activeElement !== $('seek')) $('seek').value = hostState.time || 0;
-    if (document.activeElement !== $('volume')) $('volume').value = hostState.volume || 0;
-    if (document.activeElement !== $('hostSpeed')) speedOption($('hostSpeed'),hostState.speed ?? 1);
-    $('hostSubtitle').setAttribute('aria-pressed',String(Boolean(hostState.subtitle?.enabled)));
-    $('hostSubtitle').disabled = !hostState.control || hostState.external || !hostState.subtitle?.available;
-    for (const el of $('host').querySelectorAll('input,button,select')) {
-      el.disabled = el.closest('#hostLibrary,#hostSleepPanel') ? !hostState.control : !hostState.control || hostState.external;
-    }
-    if (hostState.sleep) {
-      if (document.activeElement !== $('hostFinishTrack')) $('hostFinishTrack').checked = Boolean(hostState.sleep.finishTrack);
-      $('hostSleepCancel').disabled = !hostState.control || !hostState.sleep.active;
-      $('hostSleepStatus').value = !hostState.sleep.active ? '' :
-        hostState.sleep.waiting ? tr('曲の終了後に停止','Stops after track') : time(hostState.sleep.remaining);
-    }
-    const meditationPanel = $('hostMeditationPanel');
-    if (hostState.meditation) {
-      $('hostMeditationStatus').value = !hostState.meditation.active ? '' :
-        (hostState.meditation.paused ? tr('一時停止中','Paused') : tr(hostState.meditation.phase === 'inhale' ? '吸う' : hostState.meditation.phase === 'exhale' ? '吐く' : '静坐','Meditation')) +
-        ' · ' + time(hostState.meditation.remaining);
-      meditationPanel.querySelectorAll('[data-meditation]').forEach(button => { button.disabled = !hostState.control; });
-    }
-    const workoutPanel = $('hostWorkoutPanel');
-    if (workoutPanel && hostState.workout) {
-      $('hostWorkoutStatus').value = !hostState.workout.active ? '' :
-        (hostState.workout.paused ? tr('一時停止中','Paused') : (hostState.workout.exercise || tr('筋トレ','Workout'))) +
-        ' · ' + time(hostState.workout.remaining);
-      workoutPanel.querySelectorAll('[data-host-workout]').forEach(button => { button.disabled = !hostState.control; });
-    }
-    document.querySelectorAll('[data-host-purpose]').forEach(btn => {
-      btn.setAttribute('aria-pressed',String(btn.dataset.hostPurpose === hostState.purpose));
-      btn.disabled = !hostState.control;
-    });
-    if (hostState.control && Date.now() > hostSoundLock && !$('hostSoundPanel').contains(document.activeElement)) {
-      $('hostTuning').value = String(hostState.tuning ?? 0);
-      $('hostAmbience').value = hostState.ambience || 'off';
-      if (hostState.ambience && hostState.ambience !== 'off') $('hostAmbienceVolume').value = hostState.ambienceVolume ?? .25;
-      const nextSound = JSON.stringify(hostState.sound || {});
-      if (hostState.sound && nextSound !== hostSoundSnapshot) {
-        hostSoundSnapshot = nextSound;
-        hostSoundPanel.replace(hostState.sound);
-      }
-    }
-    renderHostLibrary();
-    if (!hostState.control) status('ホスト操作をデスクトップ側で許可してください。','Allow host control on the desktop.');
-    else if (hostState.external) status('YouTubeプレイヤーで操作してください。','Use the YouTube player to control playback.');
-    else status();
+    renderHostState();
   } finally { polling = false; }
 }
 function applyLanModes() {
@@ -592,14 +703,21 @@ function changeMode(tabOrHost) {
     $('browserEmbed').hidden = true;
     applyEffects();
     updateMediaSession();
+    syncBrowserVisualizerLoop();
+    if (hostState) renderHostState();
     poll();
   } else if (nextTab === 'local') {
     if (queue[index]?.youtube) select(index,{manual:false});
     applyEffects();
     updateMediaSession();
+    syncBrowserVisualizerLoop();
     status();
   } else {
-    if (nextTab === 'music') renderBrowserMusicList();
+    if (nextTab === 'music') {
+      renderBrowserMusicList();
+      if (brVisualizerEnabled && !media.paused && !effects) enableEffects().then(applyEffects);
+    }
+    applyEffects();
     syncBrowserVisualizerLoop();
     status();
   }
@@ -609,9 +727,13 @@ $('independent').onclick = () => changeMode('local');
 document.querySelectorAll('[data-browser-tab]').forEach(btn => {
   btn.onclick = () => changeMode(btn.dataset.browserTab);
 });
-function control(action,value = 0,body) {
+async function control(action,value = 0,body) {
   const allowExternal = ['selectTrack','selectList','sleep','purpose','meditation','workout'].includes(action);
-  if (hostState?.control && (allowExternal || !hostState.external)) request('/control',body ? {action} : {action,value},'POST',undefined,body);
+  if (!hostState?.control || (!allowExternal && hostState.external)) return;
+  const response = await request('/control',body ? {action} : {action,value},'POST',undefined,body);
+  if (response?.status === 401) return disconnect(true);
+  clearTimeout(hostPollTimer);
+  hostPollTimer = setTimeout(() => poll(),140);
 }
 document.querySelectorAll('[data-action]').forEach(el => { el.onclick = () => control(el.dataset.action); });
 document.querySelectorAll('[data-host-purpose]').forEach(el => {
@@ -712,8 +834,14 @@ renderBrowserVisualizerStyles();
 function updateBrowserMusicLyrics() {
   const box = $('brMusicLyrics');
   if (!box || activeTab !== 'music') return;
-  const track = Array.from(media.textTracks || []).find(t => t.cues?.length);
-  if (!track) return;
+  const tracks = Array.from(media.textTracks || []).filter(t => ['subtitles','captions'].includes(t.kind));
+  if (tracks.length && !tracks.some(t => t.mode === 'showing' || t.mode === 'hidden')) tracks[0].mode = 'hidden';
+  const track = tracks.find(t => t.cues?.length) || Array.from(media.textTracks || []).find(t => t.cues?.length);
+  if (!track) {
+    const placeholder = tr('字幕やLRCがあると、ここに歌詞が表示されます。','Load a subtitle or LRC file to see lyrics here.');
+    if (box.textContent !== placeholder || box.children.length) box.textContent = placeholder;
+    return;
+  }
   const now = media.currentTime || 0;
   const cues = Array.from(track.cues);
   const active = cues.filter(c => c.startTime <= now && c.endTime > now).map(c => c.text).join('\n');
@@ -754,40 +882,47 @@ if ($('brToggleVisualizer')) {
   $('brToggleVisualizer').onclick = () => {
     brVisualizerEnabled = !brVisualizerEnabled;
     $('brToggleVisualizer').setAttribute('aria-pressed',String(brVisualizerEnabled));
+    if (brVisualizerEnabled && !effects) enableEffects().then(applyEffects);
     syncBrowserVisualizerLoop();
   };
   $('brMusicPrev').onclick = () => advance(-1);
-  $('brMusicPlay').onclick = () => $('togglePlay').click();
+  $('brMusicPlay').onclick = () => {
+    if (brVisualizerEnabled && !effects) enableEffects().then(applyEffects);
+    $('togglePlay').click();
+  };
   $('brMusicNext').onclick = () => advance(1);
 }
-if ($('brMusicBwToggle')) {
-  const syncMusicBw = async () => {
+async function syncMusicBw() {
+  if (!$('brMusicBwToggle')) return;
+  const followPaused = Boolean($('brMusicBwFollowPlay')?.checked && (media.paused || media.ended));
+  const shouldPlay = brMusicBwActive && !remoteMode && !followPaused;
+  if (shouldPlay) {
     await enableEffects();
-    if (brMusicBwActive) {
-      let carrier = 528;
-      if ($('brMusicBwFollowTuning')?.checked) {
-        const t = Number($('browserTuning')?.value || 0);
-        carrier = Math.round(528 * Math.pow(2,t / 1200));
-      }
-      browserBrainwave?.setParams({
-        mode:'binaural',
-        carrierHz:carrier,
-        deltaHz:Number($('brMusicBwPreset').value || 10),
-        gainLevel:Math.min(OnigiriBrainwave.MAX_SAFE_GAIN || .5,Number($('brMusicBwVol').value || .2) * .5)
-      });
-      effects?.setBrainwaveActive?.(true);
-    } else {
-      browserBrainwave?.stop();
-      effects?.setBrainwaveActive?.(false);
+    let carrier = 528;
+    if ($('brMusicBwFollowTuning')?.checked) {
+      const t = Number($('browserTuning')?.value || 0);
+      carrier = Math.round(528 * Math.pow(2,t / 1200));
     }
-    syncBrowserVisualizerLoop();
-  };
+    browserBrainwave?.setParams({
+      mode:'binaural',
+      carrierHz:carrier,
+      deltaHz:Number($('brMusicBwPreset').value || 10),
+      gainLevel:Math.min(OnigiriBrainwave.MAX_SAFE_GAIN || .5,Number($('brMusicBwVol').value || .2) * .5)
+    });
+    effects?.setBrainwaveActive?.(true);
+  } else if (browserRamping?.status !== 'running' && (brMixerMutes.tone || brAmbienceLevels.tone <= 0 || remoteMode)) {
+    browserBrainwave?.stop();
+    effects?.setBrainwaveActive?.(false);
+  }
+  syncBrowserVisualizerLoop();
+}
+if ($('brMusicBwToggle')) {
   $('brMusicBwToggle').onclick = () => {
     brMusicBwActive = !brMusicBwActive;
     $('brMusicBwToggle').setAttribute('aria-pressed',String(brMusicBwActive));
     syncMusicBw();
   };
-  $('brMusicBwPreset').onchange = $('brMusicBwVol').oninput = $('brMusicBwFollowTuning').onchange = () => {
+  $('brMusicBwPreset').onchange = $('brMusicBwVol').oninput = $('brMusicBwFollowTuning').onchange = $('brMusicBwFollowPlay').onchange = () => {
     if (brMusicBwActive) syncMusicBw();
   };
 }
@@ -818,12 +953,25 @@ function syncBrowserAmbience() {
   if (!effects) return;
   const master = Number($('brMixerMaster')?.value ?? 1);
   if ($('brMixerMasterLevel')) $('brMixerMasterLevel').value = Math.round(master * 100) + '%';
+  if (remoteMode) {
+    effects.setAmbienceMix?.({});
+    if (browserBrainwave && browserRamping?.status !== 'running') {
+      browserBrainwave.stop();
+      effects.setBrainwaveActive?.(false);
+    }
+    updateBrowserBwReadout();
+    return;
+  }
   const mix = {};
-  for (const [k] of brMixerChannels) {
-    if (k !== 'music' && k !== 'tone') mix[k] = brMixerMutes[k] ? 0 : brAmbienceLevels[k] * master;
+  if (brMedSession) {
+    if (!brMedSession.paused && brMedSession.sound && brMedSession.sound !== 'silent') mix[brMedSession.sound] = 0.45 * master;
+  } else {
+    for (const [k] of brMixerChannels) {
+      if (k !== 'music' && k !== 'tone') mix[k] = brMixerMutes[k] ? 0 : brAmbienceLevels[k] * master;
+    }
   }
   if (effects.volume) {
-    const musicGain = brMixerMutes.music ? 0 : brAmbienceLevels.music;
+    const musicGain = brMixerMutes.music ? 0 : 1;
     effects.volume.gain.setTargetAtTime(musicGain,effects.context.currentTime,.025);
   }
   effects.setAmbienceMix?.(mix);
@@ -839,9 +987,11 @@ function syncBrowserAmbience() {
         browserBrainwave.setParams({mode:brBwMode,carrierHz:carrier,deltaHz:delta,gainLevel:Math.min(OnigiriBrainwave.MAX_SAFE_GAIN || .5,toneVol * .5),octaveDown,toneShape,pulseShape});
       }
       effects.setBrainwaveActive?.(true);
-    } else if (!brMusicBwActive) {
+    } else if (brMusicBwActive) {
+      syncMusicBw();
+    } else if (browserRamping?.status !== 'running') {
       browserBrainwave.stop();
-      effects.setBrainwaveActive?.(browserRamping?.status === 'running');
+      effects.setBrainwaveActive?.(false);
     }
   }
   updateBrowserBwReadout();
@@ -849,6 +999,7 @@ function syncBrowserAmbience() {
 function renderBrowserMixer() {
   const grid = $('brMixerGrid');
   if (!grid) return;
+  brAmbienceLevels.music = media.volume;
   grid.replaceChildren(...brMixerChannels.map(([id,sym,ja,en]) => {
     const card = document.createElement('div');
     card.className = 'br-mixer-ch';
@@ -856,6 +1007,7 @@ function renderBrowserMixer() {
     symEl.textContent = sym;
     const range = document.createElement('input');
     range.type = 'range'; range.min = '0'; range.max = '1'; range.step = '.01';
+    range.dataset.mixerCh = id;
     range.value = String(brAmbienceLevels[id]);
     const nameEl = document.createElement('strong');
     nameEl.textContent = tr(ja,en);
@@ -876,6 +1028,13 @@ function renderBrowserMixer() {
     range.oninput = async () => {
       brAmbienceLevels[id] = Number(range.value);
       out.textContent = Math.round(brAmbienceLevels[id] * 100) + '%';
+      if (id === 'music') {
+        media.volume = brAmbienceLevels.music;
+        if (media.volume > 0 && media.muted) media.muted = false;
+        if ($('localVolume')) $('localVolume').value = String(media.volume);
+        savePreferences();
+        return;
+      }
       if (brAmbienceLevels[id] > 0) await enableEffects();
       syncBrowserAmbience();
     };
@@ -970,10 +1129,19 @@ if ($('brRelaxScene')) {
   };
 }
 const turnBrowserMixerOff = includeMusic => {
-  for (const [k] of brMixerChannels) if (includeMusic || k !== 'music') brAmbienceLevels[k] = 0;
+  for (const [k] of brMixerChannels) if (k !== 'music') brAmbienceLevels[k] = 0;
+  if ($('browserAmbience')) $('browserAmbience').value = 'off';
   if ($('brRelaxScene')) $('brRelaxScene').value = '';
+  if (includeMusic) {
+    media.pause();
+    brMusicBwActive = false;
+    if ($('brMusicBwToggle')) $('brMusicBwToggle').setAttribute('aria-pressed','false');
+    browserRamping?.reset?.();
+    updateBrowserRampingUI();
+  }
   renderBrowserMixer();
   syncBrowserAmbience();
+  savePreferences();
 };
 if ($('brRelaxAmbienceOff')) $('brRelaxAmbienceOff').onclick = () => turnBrowserMixerOff(false);
 if ($('brRelaxAllOff')) $('brRelaxAllOff').onclick = () => turnBrowserMixerOff(true);
@@ -1049,9 +1217,13 @@ function playBrowserBell(freq = 528) {
   }).catch(() => {});
 }
 function endBrowserMeditation() {
+  const synced = Boolean(brMedSession?.rampingSynced);
   brMedSession = null;
-  effects?.setAmbienceMix?.({});
-  if ($('brMedRampingSync')?.checked) browserRamping?.reset?.();
+  if (synced) {
+    browserRamping?.reset?.();
+    updateBrowserRampingUI();
+  }
+  syncBrowserAmbience();
   $('brBreathCircle').dataset.phase = '';
   $('brBreathPhase').textContent = tr('準備完了','Ready');
   $('brMedTimer').value = time((Number($('brMedMinutes')?.value || 5)) * 60);
@@ -1082,19 +1254,20 @@ if ($('brMedStart')) {
     const mins = Math.min(120,Math.max(1,Number($('brMedMinutes').value) || 5));
     const sound = $('brMedSound').value;
     const intervalSec = (Number($('brMedBellMin')?.value || 0)) * 60;
+    const rampingSynced = Boolean($('brMedRampingSync')?.checked && window.OnigiriRamping?.PRESETS?.deepMeditation);
     await enableEffects();
-    if (sound !== 'silent') effects?.setAmbienceMix?.({[sound]:0.45});
-    if ($('brMedRampingSync')?.checked && window.OnigiriRamping?.PRESETS?.deepMeditation && browserRamping) {
+    if (rampingSynced && browserRamping) {
       browserRamping.setPreset('deepMeditation');
       browserRamping.start(Math.min(OnigiriBrainwave.MAX_SAFE_GAIN || .5,.18));
       effects?.setBrainwaveActive?.(true);
     }
     if ($('brMedBell')?.checked) playBrowserBell(528);
     brMedSession = {
-      startedAt:Date.now(),end:Date.now() + mins * 60000,
+      startedAt:Date.now(),end:Date.now() + mins * 60000,sound,rampingSynced,
       pattern:$('brMedPattern').value,paused:false,lastPhase:'',
       intervalSec,nextBellAt:intervalSec > 0 ? Date.now() + intervalSec * 1000 : Infinity
     };
+    syncBrowserAmbience();
     $('brMedStart').hidden = true;
     $('brMedPause').hidden = $('brMedExtend').hidden = $('brMedEnd').hidden = false;
     $('brMedPause').textContent = tr('一時停止','Pause');
@@ -1104,17 +1277,21 @@ if ($('brMedStart')) {
     if (!brMedSession) return;
     if (brMedSession.paused) {
       const delta = Date.now() - brMedSession.pausedAt;
+      brMedSession.startedAt += delta;
       brMedSession.end += delta;
       brMedSession.nextBellAt += delta;
       brMedSession.paused = false;
+      if (brMedSession.rampingSynced && browserRamping?.status === 'paused') browserRamping.resume();
       $('brMedPause').textContent = tr('一時停止','Pause');
     } else {
       brMedSession.pausedAt = Date.now();
       brMedSession.paused = true;
+      if (brMedSession.rampingSynced && browserRamping?.status === 'running') browserRamping.pause();
       $('brMedPause').textContent = tr('再開','Resume');
     }
+    syncBrowserAmbience();
   };
-  $('brMedExtend').onclick = () => { if (brMedSession) brMedSession.end += 60000; };
+  $('brMedExtend').onclick = () => { if (brMedSession && !brMedSession.paused) brMedSession.end += 60000; };
   $('brMedEnd').onclick = endBrowserMeditation;
 }
 
@@ -1242,27 +1419,96 @@ if ($('brWorkoutPreset')) {
   $('brWorkoutEnd').onclick = endBrowserWorkout;
 }
 document.querySelectorAll('[data-sleep]').forEach(el => {
-  el.onclick = () => control('sleep',0,{minutes:Number(el.dataset.sleep),finishTrack:$('hostFinishTrack').checked});
+  el.onclick = () => {
+    hostSleepLock = Date.now() + 900;
+    control('sleep',0,{minutes:Number(el.dataset.sleep),finishTrack:$('hostFinishTrack').checked});
+  };
 });
-$('seek').onchange = () => control('seek',$('seek').value);
-$('volume').onchange = () => control('volume',$('volume').value);
-$('hostSpeed').onchange = () => control('speed',$('hostSpeed').value);
+$('hostFinishTrack').onchange = () => {
+  hostSleepLock = Date.now() + 900;
+  control('sleep',0,{finishTrack:$('hostFinishTrack').checked});
+};
+const endHostSeekDrag = () => { hostSeekDragging = false; };
+$('seek').addEventListener('pointerdown',() => { hostSeekDragging = true; });
+for (const event of ['pointerup','pointercancel','blur']) $('seek').addEventListener(event,endHostSeekDrag);
+$('seek').oninput = () => {
+  hostSeekDragging = true;
+  hostSeekLock = Date.now() + 1200;
+  $('hostTime').value = time(Number($('seek').value));
+};
+$('seek').onchange = () => {
+  hostSeekDragging = false;
+  hostSeekLock = Date.now() + 1200;
+  const target = Number($('seek').value);
+  $('hostTime').value = time(target);
+  control('seek',target);
+};
+const endHostVolumeDrag = () => { hostVolumeDragging = false; };
+$('volume').addEventListener('pointerdown',() => { hostVolumeDragging = true; });
+for (const event of ['pointerup','pointercancel','blur']) $('volume').addEventListener(event,endHostVolumeDrag);
+$('volume').oninput = () => {
+  hostVolumeDragging = true;
+  hostVolumeLock = Date.now() + 1200;
+  hostVolumePending = Number($('volume').value);
+  if (!hostVolumeThrottle) {
+    hostVolumeThrottle = setTimeout(() => {
+      hostVolumeThrottle = 0;
+      if (hostVolumePending !== null) {
+        const next = hostVolumePending;
+        hostVolumePending = null;
+        control('volume',next);
+      }
+    },80);
+  }
+};
+$('volume').onchange = () => {
+  hostVolumeDragging = false;
+  hostVolumeLock = Date.now() + 1200;
+  clearTimeout(hostVolumeThrottle);
+  hostVolumeThrottle = 0;
+  hostVolumePending = null;
+  control('volume',Number($('volume').value));
+};
+$('hostSpeed').onchange = () => {
+  hostSpeedLock = Date.now() + 900;
+  control('speed',$('hostSpeed').value);
+};
 $('hostSubtitle').onclick = () => control('subtitle',0,{enabled:$('hostSubtitle').getAttribute('aria-pressed') !== 'true'});
-$('hostTuning').onchange = () => { hostSoundLock = Date.now() + 900; control('tuning',$('hostTuning').value); };
-const sendHostAmbience = () => {
-  hostSoundLock = Date.now() + 900;
+$('hostTuning').onchange = () => { hostSoundLock = Date.now() + 1200; control('tuning',$('hostTuning').value); };
+let hostAmbienceThrottle = 0, hostAmbiencePending = null;
+const sendHostAmbience = (immediate = false) => {
+  hostSoundLock = Date.now() + 1200;
   const mode = $('hostAmbience').value;
   if (mode !== 'off' && Number($('hostAmbienceVolume').value) === 0) $('hostAmbienceVolume').value = .25;
-  control('ambience',0,{mode,volume:Number($('hostAmbienceVolume').value)});
+  const payload = {mode,volume:Number($('hostAmbienceVolume').value)};
+  if (immediate) {
+    clearTimeout(hostAmbienceThrottle);
+    hostAmbienceThrottle = 0;
+    hostAmbiencePending = null;
+    control('ambience',0,payload);
+    return;
+  }
+  hostAmbiencePending = payload;
+  if (!hostAmbienceThrottle) {
+    hostAmbienceThrottle = setTimeout(() => {
+      hostAmbienceThrottle = 0;
+      if (hostAmbiencePending) {
+        const next = hostAmbiencePending;
+        hostAmbiencePending = null;
+        control('ambience',0,next);
+      }
+    },80);
+  }
 };
-$('hostAmbience').onchange = sendHostAmbience;
-$('hostAmbienceVolume').oninput = sendHostAmbience;
+$('hostAmbience').onchange = () => sendHostAmbience(true);
+$('hostAmbienceVolume').oninput = () => sendHostAmbience(false);
+$('hostAmbienceVolume').onchange = () => sendHostAmbience(true);
 if ('mediaSession' in navigator) {
   const actions = {
     play:() => { if (!remoteMode && media.paused) $('togglePlay').click(); },
     pause:() => { if (!remoteMode && !media.paused) media.pause(); },
-    previoustrack:() => { if (!remoteMode) select(index-1); },
-    nexttrack:() => { if (!remoteMode) select(index+1); },
+    previoustrack:() => { if (!remoteMode) advance(-1); },
+    nexttrack:() => { if (!remoteMode) advance(1); },
     seekto:details => { if (!remoteMode && media.readyState >= 1 && Number.isFinite(details?.seekTime)) { media.currentTime = details.seekTime; updateMediaSession(); } }
   };
   for (const [name,handler] of Object.entries(actions)) {
