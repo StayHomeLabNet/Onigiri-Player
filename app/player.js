@@ -17,7 +17,7 @@ const outputProfiles = {
   headphones:{crossfeed:35,width:100,compressor:0,reverb:8,lowCut:0},
   night:{crossfeed:40,width:95,compressor:45,reverb:0,lowCut:60}
 };
-const defaults = {purpose:'video',complexity:'standard',drawerOpen:true,drawerWidth:0,musicBrowseTab:'queue',tab:'queue',queueView:'queue',librarySort:'name',libraryFilterType:'all',language:OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language),theme:'dark',queue:[],index:-1,history:[],positions:{},trackSettings:{},favorites:[],playCounts:{},visualizer:true,visualizerStyle:'spectrum',meditationStats:{sessions:0,minutes:0},meditationPresets:[],meditationHistory:[],workoutHistory:[],modeVisibility:{relax:true,meditation:true,workout:true},lanModes:{relax:true,meditation:true,workout:true},rampingPresets:[],panicKey:'',panicDisplay:'black',panicText:'',panicImage:'',skippedVersion:'',lists:[],notes:[],metadata:{},presets:{},relaxScenes:[],mixerMutes:{},aiPromptHistory:[],audioDeviceId:'',deviceProfiles:{},crossfadeSeconds:0,shadowingMode:false,watchFolders:[],trayOnClose:false,miniAlwaysOnTop:false,miniOpacity:1};
+const defaults = {purpose:'video',complexity:'standard',drawerOpen:true,drawerWidth:0,musicBrowseTab:'queue',tab:'queue',queueView:'queue',librarySort:'name',libraryFilterType:'all',language:OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language),theme:'dark',queue:[],index:-1,history:[],positions:{},trackSettings:{},favorites:[],playCounts:{},visualizer:true,visualizerStyle:'spectrum',meditationStats:{sessions:0,minutes:0},meditationPresets:[],meditationHistory:[],workoutHistory:[],modeVisibility:{relax:true,meditation:true,workout:true},lanModes:{relax:true,meditation:true,workout:true},rampingPresets:[],panicKey:'',panicDisplay:'black',panicText:'',panicImage:'',skippedVersion:'',lists:[],notes:[],metadata:{},presets:{},relaxScenes:[],mixerMutes:{},aiPromptHistory:[],audioDeviceId:'',deviceProfiles:{},crossfadeSeconds:0,shadowingMode:false,watchFolders:[],folderIncludeSubfolders:false,folderMaxFiles:2000,trayOnClose:false,miniAlwaysOnTop:false,miniOpacity:1};
 const workoutPlans = {
   core:{name:'体幹を作る',entries:[['デッドバグ',30,'仰向けで腰を床に近づけ、呼吸を止めずに手足をゆっくり動かします。'],['プランク',30,'頭からかかとまで一直線。お腹を引き締め、腰を反らさないでください。'],['サイドプランク（右）',20,'右ひじを肩の下に置き、体を一直線に保ちます。'],['サイドプランク（左）',20,'左ひじを肩の下に置き、体を一直線に保ちます。'],['バードドッグ',30,'四つ這いで対角の手足を伸ばし、骨盤を安定させます.']]},
   posture:{name:'姿勢・肩まわり',entries:[['キャット・カウ',40,'背中を丸め、次に胸を開きます。呼吸に合わせてゆっくり動きます。'],['肩回し',40,'肩をすくめず、大きな円を描くように回します。'],['バードドッグ',30,'背中を長く保ち、腰をひねらないようにします。'],['ヒップリフト',40,'かかとで床を押し、お尻を締めて骨盤を持ち上げます。']]},
@@ -1878,6 +1878,15 @@ function enqueue(list, reset, position) {
   state.queue.push(...entries.map(item => item.id));
   return select(index,{reset,position});
 }
+function addFilesToLibrary(list) {
+  const entries = list.filter(Boolean);
+  if (!entries.length) return;
+  for (const item of entries) items.set(item.id,item);
+  renderLists();
+  save();
+  inspectCatalog(entries.slice(0,120)).then(renderLists);
+  status(tr('{count}件をライブラリへ追加しました。','Added {count} item(s) to library.',{count:entries.length}),2600);
+}
 async function open() {
   const entries = await api.open();
   if (entries.length) enqueue(entries,entries.length === 1);
@@ -3603,11 +3612,21 @@ function wire() {
   };
   const fullscreen = () => document.fullscreenElement ? document.exitFullscreen() : api.fullscreen(!fullScreen);
   actions = {
-    open,stageOpen:open,openFolder:async () => {
+    open,stageOpen:open,
+    openFiles:async () => {
       $('fileMenu').open = false;
-      const entries = await api.openFolder();
+      const entries = await api.open();
       if (!entries.length) return;
-      enqueue(entries,false);
+      addFilesToLibrary(entries);
+    },
+    openFolder:async () => {
+      $('fileMenu').open = false;
+      const entries = await api.openFolder({
+        includeSubfolders:Boolean(state.folderIncludeSubfolders),
+        maxFiles:Number.isFinite(Number(state.folderMaxFiles)) ? Number(state.folderMaxFiles) : 2000
+      });
+      if (!entries.length) return;
+      addFilesToLibrary(entries);
     },url:openUrl,stageUrl:openUrl,playClipboard:() => { $('fileMenu').open = false; playClipboardUrl(); },play:toggle,stop,clearCurrent,previous:() => jump(-1),next:() => jump(1),retry:() => select(state.index,{manual:false}),
     convertDesktop:() => select(state.index,{converted:true,position:playbackTime()}),
     external:() => api.youtube(current.youtube),browser:() => { $('lanPopover').hidePopover(); return api.browser(); },sharing,

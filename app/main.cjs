@@ -55,10 +55,15 @@ const publicItem = ({id,name,path:file,importRoot,addedAt,missing}) => {
     missing:Boolean(missing)
   };
 };
-async function registerFolder(root) {
+async function registerFolder(root, folderOptions = {}) {
+  const includeSubfolders = Boolean(folderOptions.includeSubfolders);
+  const rawMax = folderOptions.maxFiles;
+  const maxFiles = Number.isFinite(Number(rawMax)) ? Math.max(0,Math.floor(Number(rawMax))) : 2000;
+  const unlimited = maxFiles === 0;
+  const maxVisited = unlimited ? 50000 : Math.max(4000,maxFiles * 2);
   const pending = [root], paths = [];
   let visited = 0;
-  while (pending.length && paths.length < 2000 && visited++ < 4000) {
+  while (pending.length && (unlimited || paths.length < maxFiles) && visited++ < maxVisited) {
     const dir = pending.shift();
     const entries = await fs.readdir(dir,{withFileTypes:true}).catch(error => {
       if (dir === root) throw error;
@@ -66,10 +71,11 @@ async function registerFolder(root) {
     });
     for (const entry of entries.sort((a,b) => a.name.localeCompare(b.name))) {
       const full = path.join(dir,entry.name);
-      if (entry.isDirectory() && !entry.name.startsWith('.')) pending.push(full);
-      else if (entry.isFile() && !entry.name.startsWith('.') && mediaExtensions.includes(path.extname(entry.name).slice(1).toLowerCase())) {
+      if (entry.isDirectory() && !entry.name.startsWith('.')) {
+        if (includeSubfolders) pending.push(full);
+      } else if (entry.isFile() && !entry.name.startsWith('.') && mediaExtensions.includes(path.extname(entry.name).slice(1).toLowerCase())) {
         paths.push(full);
-        if (paths.length >= 2000) break;
+        if (!unlimited && paths.length >= maxFiles) break;
       }
     }
   }
@@ -132,7 +138,7 @@ function syncWatchFolders() {
         watchDebounce = setTimeout(async () => {
           try {
             const before = new Set(files.keys());
-            await registerFolder(dir);
+            await registerFolder(dir,{includeSubfolders:true,maxFiles:2000});
             await refreshMissingStatus();
             const added = [...files.values()].filter(item => !before.has(item.id)).map(publicItem);
             if (added.length || true) {
@@ -316,7 +322,7 @@ app.whenReady().then(async () => {
     const dir = selected.filePaths[0];
     options.watchFolders = [...new Set([...(options.watchFolders || []),dir])];
     const before = new Set(files.keys());
-    await registerFolder(dir);
+    await registerFolder(dir,{includeSubfolders:true,maxFiles:2000});
     await refreshMissingStatus();
     syncWatchFolders();
     await persist();
@@ -332,7 +338,7 @@ app.whenReady().then(async () => {
   handle('watchFolderScan', async () => {
     const before = new Set(files.keys());
     for (const dir of options.watchFolders || []) {
-      await registerFolder(dir).catch(() => {});
+      await registerFolder(dir,{includeSubfolders:true,maxFiles:2000}).catch(() => {});
     }
     await refreshMissingStatus();
     await persist();
@@ -628,9 +634,13 @@ app.whenReady().then(async () => {
     return register(selected.filePaths);
   });
   handle('drop', paths => register(paths));
-  handle('openFolder',async () => {
+  handle('openFolder',async folderOptions => {
     const selected = await dialog.showOpenDialog(window,{properties:['openDirectory']});
-    return selected.canceled ? [] : registerFolder(selected.filePaths[0]);
+    if (selected.canceled) return [];
+    return registerFolder(selected.filePaths[0],{
+      includeSubfolders:Boolean(folderOptions?.includeSubfolders ?? options.folderIncludeSubfolders ?? false),
+      maxFiles:folderOptions?.maxFiles ?? options.folderMaxFiles ?? 2000
+    });
   });
   handle('copyNotes', text => clipboard.writeText(String(text).slice(0,500000)));
   handle('readClipboard', () => {
@@ -761,7 +771,7 @@ app.whenReady().then(async () => {
   syncWatchFolders();
   ensureTray(Boolean(options.trayOnClose));
   if (Array.isArray(options.watchFolders) && options.watchFolders.length && !smokeDirectory) {
-    Promise.all(options.watchFolders.map(dir => registerFolder(dir).catch(() => {}))).then(() => refreshMissingStatus()).catch(() => {});
+    Promise.all(options.watchFolders.map(dir => registerFolder(dir,{includeSubfolders:true,maxFiles:2000}).catch(() => {}))).then(() => refreshMissingStatus()).catch(() => {});
   }
   let smokeInfo;
   if (smokeDirectory && process.env.ONIGIRI_SETTINGS_SMOKE !== '1') {

@@ -1724,6 +1724,23 @@ async function openSettings(section = '') {
     labelled(tr('ミニプレイヤーを常に最前面に表示','Keep mini player always on top'),miniAlwaysOnTopInput)
   );
   generalPane.firstElementChild.append(desktopCard);
+  const folderIncludeSubfoldersInput = document.createElement('input');
+  folderIncludeSubfoldersInput.type = 'checkbox';
+  folderIncludeSubfoldersInput.id = 'folderIncludeSubfolders';
+  folderIncludeSubfoldersInput.checked = Boolean(state.folderIncludeSubfolders);
+  const folderMaxFilesInput = textInput('number',String(Number.isFinite(Number(state.folderMaxFiles)) ? Number(state.folderMaxFiles) : 2000));
+  folderMaxFilesInput.id = 'folderMaxFiles';
+  folderMaxFilesInput.min = '0';
+  folderMaxFilesInput.max = '100000';
+  folderMaxFilesInput.step = '100';
+  const folderCard = element('section',null,'settings-card');
+  folderCard.append(
+    element('h3',tr('フォルダを開く','Open folder')),
+    element('p',tr('「フォルダを開く」で選択したフォルダ内の再生可能なファイルをライブラリへ追加する際の動作を設定します。','Configure how Open folder adds playable files from a selected folder to the library.'),'setup-intro'),
+    labelled(tr('サブフォルダ内のファイルも含める','Include files in subfolders'),folderIncludeSubfoldersInput),
+    labelled(tr('追加ファイル数の上限（0で無制限）','Maximum files to add (0 for unlimited)'),folderMaxFilesInput)
+  );
+  generalPane.firstElementChild.append(folderCard);
   const watchListEl = element('div',null,'watch-folder-list');
   const watchStatusEl = element('p','','setup-intro');
   let watchFolders = Array.isArray(state.watchFolders) ? [...state.watchFolders] : [];
@@ -1748,6 +1765,9 @@ async function openSettings(section = '') {
     if (!res) return;
     watchFolders = res.folders || [];
     state.watchFolders = watchFolders;
+    state.folderIncludeSubfolders = folderIncludeSubfoldersInput.checked;
+    const parsedFolderMax = Number(folderMaxFilesInput.value);
+    state.folderMaxFiles = Number.isFinite(parsedFolderMax) && parsedFolderMax >= 0 ? Math.floor(parsedFolderMax) : 2000;
     for (const item of res.files || []) items.set(item.id,item);
     renderWatchFolders(); renderLists();
     if (res.added?.length) inspectCatalog(res.added);
@@ -1937,6 +1957,9 @@ async function openSettings(section = '') {
     state.trayOnClose = trayOnCloseInput.checked;
     state.miniAlwaysOnTop = miniAlwaysOnTopInput.checked;
     state.watchFolders = watchFolders;
+    state.folderIncludeSubfolders = folderIncludeSubfoldersInput.checked;
+    const parsedFolderMax = Number(folderMaxFilesInput.value);
+    state.folderMaxFiles = Number.isFinite(parsedFolderMax) && parsedFolderMax >= 0 ? Math.floor(parsedFolderMax) : 2000;
     if (typeof syncMiniControls === 'function') syncMiniControls();
     state.integrations = {...config,ai:ai.value(),tts:tts.value(),...Object.fromEntries(Object.entries(paths).map(([key,input]) => [key,input.value.trim().slice(0,4096)])),convert:convert.checked,losslessConvert:losslessConvert.checked};
     state.integrations.region = state.integrations.region.toUpperCase();

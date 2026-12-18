@@ -141,3 +141,48 @@ test('URL, clipboard, and shortened YouTube URL parsing handles all formats',asy
 
   await assert.rejects(() => resolveShortUrl('http://127.0.0.1/secret'),/Private|Unsupported/);
 });
+
+test('openFiles menu item and registerFolder subfolder/maxFiles options',async () => {
+  const os = require('node:os');
+  const path = require('node:path');
+  const fsp = require('node:fs/promises');
+  const html = fs.readFileSync(require.resolve('../app/index.html'),'utf8');
+  assert.match(html,/<button id="openFiles" data-en="Open files">/);
+  const mainSrc = fs.readFileSync(require.resolve('../app/main.cjs'),'utf8');
+  const fnStart = mainSrc.indexOf('async function registerFolder(');
+  const fnEnd = mainSrc.indexOf('const interfaces =');
+  const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(),'onigiri-folder-test-'));
+  try {
+    await fsp.mkdir(path.join(tmpRoot,'sub'));
+    await fsp.writeFile(path.join(tmpRoot,'a.mp3'),'');
+    await fsp.writeFile(path.join(tmpRoot,'b.mp4'),'');
+    await fsp.writeFile(path.join(tmpRoot,'ignore.txt'),'');
+    await fsp.writeFile(path.join(tmpRoot,'sub','c.flac'),'');
+
+    const ctx = {
+      fs:fsp,
+      path,
+      mediaExtensions:['mp3','mp4','flac','wav'],
+      register:(paths,root) => ({paths,root})
+    };
+    vm.runInNewContext(mainSrc.slice(fnStart,fnEnd),ctx);
+
+    const flat = await ctx.registerFolder(tmpRoot);
+    assert.deepEqual(Array.from(flat.paths),[path.join(tmpRoot,'a.mp3'),path.join(tmpRoot,'b.mp4')]);
+
+    const recursive = await ctx.registerFolder(tmpRoot,{includeSubfolders:true});
+    assert.deepEqual(Array.from(recursive.paths),[
+      path.join(tmpRoot,'a.mp3'),
+      path.join(tmpRoot,'b.mp4'),
+      path.join(tmpRoot,'sub','c.flac')
+    ]);
+
+    const limited = await ctx.registerFolder(tmpRoot,{includeSubfolders:true,maxFiles:2});
+    assert.equal(limited.paths.length,2);
+
+    const unlimited = await ctx.registerFolder(tmpRoot,{includeSubfolders:true,maxFiles:0});
+    assert.equal(unlimited.paths.length,3);
+  } finally {
+    await fsp.rm(tmpRoot,{recursive:true,force:true});
+  }
+});
