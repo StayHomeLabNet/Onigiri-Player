@@ -1,4 +1,6 @@
 const http = require('node:http');
+const dns = require('node:dns');
+const net = require('node:net');
 const {randomBytes,createHash} = require('node:crypto');
 
 const youtubeId = /^[\w-]{11}$/;
@@ -147,4 +149,83 @@ function createYouTube({read,write,openExternal}) {
     }
   };
 }
-module.exports = {searchVideos,createYouTube,youtubeId};
+function isPrivateIp(ip) {
+  if (!ip) return true;
+  const lower = ip.toLowerCase();
+  if (lower.startsWith('::ffff:')) return isPrivateIp(lower.slice(7));
+  if (net.isIPv4(lower)) {
+    const [a,b] = lower.split('.').map(Number);
+    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224;
+  }
+  if (net.isIPv6(lower)) {
+    return lower === '::' || lower === '::1' || lower.startsWith('fc') || lower.startsWith('fd') || lower.startsWith('fe80:');
+  }
+  return true;
+}
+async function assertPublicHost(hostname, lookup = dns.promises.lookup) {
+  const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g,'');
+  if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal') || !host.includes('.')) {
+    throw Error('Unsupported host.');
+  }
+  if (net.isIP(host)) {
+    if (isPrivateIp(host)) throw Error('Private host is not allowed.');
+    return;
+  }
+  const records = await lookup(host,{all:true}).catch(() => []);
+  if (!records.length || records.some(entry => isPrivateIp(entry.address))) throw Error('Private host is not allowed.');
+}
+function extractHtmlRedirect(html, baseUrl) {
+  const meta = /<meta[^>]+http-equiv\s*=\s*["']?refresh["']?[^>]+content\s*=\s*["'][^"']*url\s*=\s*([^"'\s>]+)/i.exec(html) ||
+    /<meta[^>]+content\s*=\s*["'][^"']*url\s*=\s*([^"'\s>]+)[^>]+http-equiv\s*=\s*["']?refresh["']?/i.exec(html);
+  const jsLoc = /(?:location\.replace|window\.location(?:\.href)?\s*=)\s*\(?\s*["'](https?:\/\/[^"']+)["']/i.exec(html);
+  const target = (meta?.[1] || jsLoc?.[1] || '').replace(/&amp;/g,'&');
+  if (!target) return null;
+  try { return new URL(target,baseUrl).href; } catch { return null; }
+}
+async function resolveShortUrl(rawUrl, {fetchImpl = fetch, lookup = dns.promises.lookup, maxHops = 8, timeout = 8000} = {}) {
+  let current = new URL(String(rawUrl || '').trim());
+  if (!['http:','https:'].includes(current.protocol) || current.username || current.password) throw Error('Invalid URL.');
+  const deadline = Date.now() + timeout;
+  for (let hop = 0; hop < maxHops; hop++) {
+    await assertPublicHost(current.hostname,lookup);
+    const remaining = Math.max(1000,deadline - Date.now());
+    let response = await fetchImpl(current.href,{
+      method:'HEAD',redirect:'manual',
+      headers:{'User-Agent':'Mozilla/5.0'},
+      signal:AbortSignal.timeout(remaining)
+    });
+    if ([403,405,501].includes(response.status) || response.status === 200) {
+      response.body?.cancel?.().catch(() => {});
+      if (response.status !== 200 || /text\/html/i.test(response.headers.get('content-type') || '')) {
+        response = await fetchImpl(current.href,{
+          method:'GET',redirect:'manual',
+          headers:{'User-Agent':'Mozilla/5.0'},
+          signal:AbortSignal.timeout(Math.max(1000,deadline - Date.now()))
+        });
+      }
+    }
+    const location = response.headers.get('location');
+    if (response.status >= 300 && response.status < 400 && location) {
+      response.body?.cancel?.().catch(() => {});
+      const next = new URL(location,current);
+      if (!['http:','https:'].includes(next.protocol) || next.username || next.password) throw Error('Invalid redirect URL.');
+      current = next;
+      continue;
+    }
+    if (response.status === 200 && /text\/html/i.test(response.headers.get('content-type') || '')) {
+      const text = (await response.text().catch(() => '')).slice(0,16384);
+      const htmlTarget = extractHtmlRedirect(text,current);
+      if (htmlTarget && htmlTarget !== current.href) {
+        const next = new URL(htmlTarget);
+        if (!['http:','https:'].includes(next.protocol) || next.username || next.password) throw Error('Invalid redirect URL.');
+        current = next;
+        continue;
+      }
+    } else {
+      response.body?.cancel?.().catch(() => {});
+    }
+    break;
+  }
+  return current.href;
+}
+module.exports = {searchVideos,createYouTube,youtubeId,resolveShortUrl,isPrivateIp};

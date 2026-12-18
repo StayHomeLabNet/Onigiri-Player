@@ -44,3 +44,92 @@ test('native browser rate changes persist and become the default for the next so
   context.media.onratechange();
   assert.equal(select.value,'2.5','ignore resets before metadata');
 });
+
+test('URL, clipboard, and shortened YouTube URL parsing handles all formats',async () => {
+  const {resolveShortUrl,isPrivateIp} = require('../app/services.cjs');
+  const start = player.indexOf('const youtubeHosts = new Set(');
+  const end = player.indexOf('function qrImage(');
+  const code = player.slice(start,end);
+  const enqueued = [];
+  let purpose = 'music', rendered = 0, lastStatus = '';
+  const context = {
+    URL,
+    crypto:{randomUUID:() => 'uuid-1'},
+    state:{purpose:'music',external:{}},
+    api:{
+      readClipboard:async () => '',
+      resolveUrl:async u => {
+        if (u.startsWith('https://bit.ly/ytshort')) return 'https://youtu.be/FmBVUdu5y8M?si=xyz';
+        if (u.startsWith('http://t.co/abc') || u.startsWith('https://t.co/abc')) return 'https://www.youtube.com/watch?v=FmBVUdu5y8M';
+        if (u.startsWith('https://custom.short/clip')) return 'https://cdn.example.com/audio.mp3';
+        return u;
+      }
+    },
+    renderMode:() => { rendered++; },
+    enqueue:list => { enqueued.push(...list); },
+    status:msg => { lastStatus = msg; },
+    tr:(ja) => ja,
+    navigator:{}
+  };
+  vm.runInNewContext(code,context);
+
+  // Direct shortened YouTube URLs including trailing '?'
+  for (const input of [
+    'https://youtu.be/FmBVUdu5y8M?',
+    'https://youtu.be/FmBVUdu5y8M?si=share123',
+    'http://youtu.be/FmBVUdu5y8M',
+    'youtu.be/FmBVUdu5y8M',
+    'https://y2u.be/FmBVUdu5y8M',
+    'https://music.youtube.com/watch?v=FmBVUdu5y8M',
+    'https://www.youtube.com/shorts/FmBVUdu5y8M?feature=share',
+    'https://www.youtube.com/live/FmBVUdu5y8M',
+    'https://www.youtube.com/attribution_link?u=%2Fwatch%3Fv%3DFmBVUdu5y8M%26feature%3Dshare',
+    'https://www.google.com/url?q=https://youtu.be/FmBVUdu5y8M'
+  ]) {
+    const before = enqueued.length;
+    assert.equal(context.playUrl(input),true,`playUrl should accept ${input}`);
+    assert.equal(enqueued[before].youtube,'FmBVUdu5y8M',`parsed ID for ${input}`);
+  }
+  assert.equal(context.state.purpose,'video','switches to video mode for YouTube playback');
+  assert.ok(rendered > 0);
+
+  // Clipboard extraction from surrounding Japanese/English text
+  assert.equal(context.extractClipboardUrl('おすすめ動画「https://youtu.be/FmBVUdu5y8M?」を見て'), 'https://youtu.be/FmBVUdu5y8M?');
+  assert.equal(context.extractClipboardUrl('リンク: bit.ly/ytshort です'), 'bit.ly/ytshort');
+  assert.equal(context.extractClipboardUrl('http://t.co/abc'), 'http://t.co/abc');
+
+  // Non-YouTube plain HTTP remains rejected
+  assert.equal(context.playUrl('http://example.com/video.mp4'),false);
+  assert.equal(await context.playUrlSmart('http://example.com/video.mp4'),false);
+
+  // Shortened URL resolution via playUrlSmart
+  const beforeBitly = enqueued.length;
+  assert.equal(await context.playUrlSmart('bit.ly/ytshort'),true);
+  assert.equal(enqueued[beforeBitly].youtube,'FmBVUdu5y8M');
+  const beforeTco = enqueued.length;
+  assert.equal(await context.playUrlSmart('http://t.co/abc'),true);
+  assert.equal(enqueued[beforeTco].youtube,'FmBVUdu5y8M');
+  const beforeCustom = enqueued.length;
+  assert.equal(await context.playUrlSmart('https://custom.short/clip'),true);
+  assert.equal(enqueued[beforeCustom].url,'https://cdn.example.com/audio.mp3');
+
+  // Server-side resolveShortUrl tests (302 redirect, HTML meta refresh, and SSRF protection)
+  assert.equal(isPrivateIp('127.0.0.1'),true);
+  assert.equal(isPrivateIp('192.168.1.1'),true);
+  assert.equal(isPrivateIp('93.184.216.34'),false);
+  const resolved = await resolveShortUrl('https://bit.ly/demo',{
+    lookup:async () => [{address:'93.184.216.34',family:4}],
+    fetchImpl:async (url,{method}) => {
+      if (url === 'https://bit.ly/demo') return new Response(null,{status:302,headers:{location:'https://t.co/step2'}});
+      if (url === 'https://t.co/step2' && method === 'HEAD') return new Response(null,{status:405});
+      if (url === 'https://t.co/step2' && method === 'GET') {
+        return new Response('<meta http-equiv="refresh" content="0;url=https://youtu.be/FmBVUdu5y8M">',
+          {status:200,headers:{'content-type':'text/html; charset=utf-8'}});
+      }
+      return new Response(null,{status:200,headers:{'content-type':'text/html'}});
+    }
+  });
+  assert.equal(resolved,'https://youtu.be/FmBVUdu5y8M');
+
+  await assert.rejects(() => resolveShortUrl('http://127.0.0.1/secret'),/Private|Unsupported/);
+});

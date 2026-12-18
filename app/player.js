@@ -2935,40 +2935,112 @@ function pollTimers() {
   const countdown = clock(session ? (session.end-now)/1000 : limit(value('sessionMinutes'),.1,720)*60);
   if ($('sessionStatus').value !== countdown) $('sessionStatus').value = countdown;
 }
+const youtubeHosts = new Set(['www.youtube.com','youtube.com','m.youtube.com','music.youtube.com','gaming.youtube.com','youtu.be','www.youtu.be','y2u.be','www.youtube-nocookie.com','youtube-nocookie.com']);
+const shortenerHosts = new Set(['bit.ly','j.mp','t.co','tinyurl.com','x.gd','is.gd','v.gd','goo.gl','maps.app.goo.gl','ow.ly','buff.ly','rebrand.ly','cutt.ly','rb.gy','shorturl.at','s.id','tiny.cc','bl.ink','lnkd.in','aka.ms','amzn.to','ift.tt','dlvr.it','trib.al','clck.ru','u.to','qr.ae','t.ly','kutt.it','rotf.lol','vt.tiktok.com','vm.tiktok.com','fb.watch','nico.ms','dai.ly','spoti.fi','apple.co']);
 function normalizeInputUrl(raw) {
-  let text = String(raw || '').trim();
+  let text = String(raw || '').trim().replace(/^<|>$/g,'').replace(/[.,;:!)\]}」』）】、。]+$/g,'');
   if (!text) return '';
   if (/^\/\//.test(text)) text = 'https:' + text;
   else if (!/^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(text)) text = 'https://' + text;
   return text;
 }
+function unwrapRedirectorUrl(url) {
+  let current = url;
+  for (let i = 0; i < 3; i++) {
+    const host = current.hostname.toLowerCase();
+    const isGoogle = /(?:^|\.)google\.[a-z.]+$/.test(host) && current.pathname === '/url';
+    const isFb = (host === 'l.facebook.com' || host === 'lm.facebook.com' || host === 'l.instagram.com');
+    const isYtRedirect = youtubeHosts.has(host) && current.pathname === '/redirect';
+    const target = isGoogle ? (current.searchParams.get('q') || current.searchParams.get('url'))
+      : isFb ? current.searchParams.get('u')
+      : isYtRedirect ? current.searchParams.get('q') : null;
+    if (!target) break;
+    try { current = new URL(target,current); } catch { break; }
+  }
+  return current;
+}
+function parseYouTubeId(url) {
+  const host = url.hostname.toLowerCase();
+  if (!youtubeHosts.has(host)) return null;
+  if (url.pathname === '/attribution_link' && url.searchParams.get('u')) {
+    try { return parseYouTubeId(new URL(url.searchParams.get('u'),'https://www.youtube.com')); } catch {}
+  }
+  const paramId = url.searchParams.get('v') || url.searchParams.get('vi');
+  if (paramId && /^[\w-]{11}$/.test(paramId)) return paramId;
+  const segments = url.pathname.split('/').filter(Boolean);
+  if (host === 'youtu.be' || host === 'www.youtu.be' || host === 'y2u.be') {
+    return /^[\w-]{11}$/.test(segments[0] || '') ? segments[0] : null;
+  }
+  const pathMatch = /^\/(?:shorts|live|embed|v|e|watch)\/([\w-]{11})(?:\/|$)/.exec(url.pathname);
+  if (pathMatch) return pathMatch[1];
+  const last = segments.at(-1) || '';
+  return /^[\w-]{11}$/.test(last) ? last : null;
+}
+function isShortenerUrl(raw) {
+  try {
+    const normalized = normalizeInputUrl(raw);
+    if (!normalized) return false;
+    const url = new URL(normalized);
+    if (!['http:','https:'].includes(url.protocol) || !url.hostname.includes('.') || url.username || url.password) return false;
+    const host = url.hostname.toLowerCase().replace(/^www\./,'');
+    return shortenerHosts.has(host);
+  } catch { return false; }
+}
 function playUrl(value) {
   try {
     const normalized = normalizeInputUrl(value);
     if (!normalized) return false;
-    const url = new URL(normalized);
-    if (url.protocol !== 'https:' || !url.hostname.includes('.') || url.username || url.password) throw Error();
-    const isYouTube = ['www.youtube.com','youtube.com','m.youtube.com','youtu.be','www.youtube-nocookie.com'].includes(url.hostname);
-    const youtube = isYouTube ? (url.searchParams.get('v') || url.pathname.split('/').filter(Boolean).at(-1)) : null;
-    if (isYouTube && !/^[\w-]{11}$/.test(youtube)) throw Error();
+    const url = unwrapRedirectorUrl(new URL(normalized));
+    if (!['http:','https:'].includes(url.protocol) || !url.hostname.includes('.') || url.username || url.password) throw Error();
+    const isYouTube = youtubeHosts.has(url.hostname.toLowerCase());
+    if (!isYouTube && url.protocol !== 'https:') throw Error();
+    const youtube = isYouTube ? parseYouTubeId(url) : null;
+    if (isYouTube && !youtube) throw Error();
     const item = youtube ? {id:'yt-'+youtube,name:'YouTube · '+youtube,youtube}
       : {id:'url-'+crypto.randomUUID(),name:decodeURIComponent(url.pathname.split('/').filter(Boolean).at(-1) || '') || url.hostname,url:url.href};
     state.external = {...state.external,[item.id]:item};
+    if (youtube && state.purpose !== 'video') { state.purpose = 'video'; renderMode(); }
     enqueue([item],true);
     return true;
   } catch { return false; }
 }
+async function playUrlSmart(value) {
+  const normalized = normalizeInputUrl(value);
+  if (!normalized) return false;
+  let parsed;
+  try {
+    parsed = unwrapRedirectorUrl(new URL(normalized));
+    if (!['http:','https:'].includes(parsed.protocol) || !parsed.hostname.includes('.') || parsed.username || parsed.password) return false;
+  } catch { return false; }
+  const isYt = youtubeHosts.has(parsed.hostname.toLowerCase());
+  const shortener = isShortenerUrl(parsed.href);
+  if (isYt && parseYouTubeId(parsed)) return playUrl(parsed.href);
+  if (!shortener && parsed.protocol !== 'https:') return false;
+  const hasMediaExt = /\.(?:mp4|m4v|mov|webm|ogv|mp3|wav|ogg|opus|flac|m4a|aac|mkv|avi|wmv|ts|mpg|mpeg|m3u8)$/i.test(parsed.pathname);
+  if ((shortener || isYt || !hasMediaExt) && api.resolveUrl) {
+    status(tr('URLを確認・展開しています…','Resolving URL…'));
+    try {
+      const resolved = await api.resolveUrl(parsed.href);
+      if (resolved && playUrl(resolved)) return true;
+    } catch {}
+    if (shortener || isYt) return false;
+  }
+  return playUrl(parsed.href);
+}
 function extractClipboardUrl(text) {
   const raw = String(text || '').trim();
   if (!raw) return '';
-  const match = raw.match(/(?:https?:\/\/)?(?:[\w-]+\.)?(?:youtube\.com|youtu\.be|youtube-nocookie\.com)\/[^\s<>"']+|https:\/\/[^\s<>"']+/i);
-  return match ? match[0] : raw.split(/\s+/)[0];
+  const shortPattern = [...shortenerHosts].map(h => h.replace(/\./g,'\\.')).join('|');
+  const re = new RegExp(`https?:\\/\\/[^\\s<>"'」』）)】\\]]+|(?:[\\w-]+\\.)?(?:youtube\\.com|youtu\\.be|y2u\\.be|youtube-nocookie\\.com|${shortPattern})\\/[^\\s<>"'」』）)】\\]]+`,'i');
+  const match = raw.match(re);
+  const candidate = match ? match[0] : raw.split(/\s+/)[0];
+  return candidate.replace(/[.,;:!)\]}」』）】、。]+$/g,'');
 }
 async function playClipboardUrl() {
   let text = '';
   try { text = api.readClipboard ? await api.readClipboard() : (await navigator.clipboard?.readText?.() || ''); } catch {}
   const candidate = extractClipboardUrl(text);
-  if (candidate && playUrl(candidate)) {
+  if (candidate && await playUrlSmart(candidate)) {
     status(tr('クリップボードのURLを再生しました。','Playing URL from clipboard.'),2200);
     return true;
   }
@@ -2979,15 +3051,15 @@ async function openUrl() {
   const input = textInput('text');
   input.inputMode = 'url';
   input.required = true;
-  input.placeholder = 'youtube.com/... / https://…';
+  input.placeholder = 'youtube.com/... / youtu.be/... / bit.ly/... / https://…';
   const wrap = element('div',null,'settings-pane');
   const clipBtn = button(tr('📋 クリップボードのURLをすぐ再生','📋 Play from clipboard'),async () => {
     $('modal').close('cancel');
     await playClipboardUrl();
   });
-  wrap.append(labelled(tr('YouTubeまたはHTTPSメディアのURL（https:// 省略可）','YouTube or HTTPS media URL (https:// optional)'),input),clipBtn);
+  wrap.append(labelled(tr('YouTube・短縮URLまたはHTTPSメディアのURL（https:// 省略可）','YouTube, shortened URL, or HTTPS media URL (https:// optional)'),input),clipBtn);
   if (!await modal(tr('URLを開く','Open URL'),wrap)) return;
-  if (!playUrl(input.value)) status(tr('有効なHTTPSメディアURLを入力してください。','Enter a valid HTTPS media URL.'));
+  if (!await playUrlSmart(input.value)) status(tr('有効なHTTPSメディアURLまたはYouTube・短縮URLを入力してください。','Enter a valid HTTPS media, YouTube, or shortened URL.'));
 }
 function qrImage(text) {
   const qr = qrcode(0,'M');
@@ -3708,10 +3780,22 @@ function wire() {
     else if (event.key === 'Escape') { event.preventDefault(); $('sessionEnd').click(); }
     else if (event.key === '+' || event.key === '=') { event.preventDefault(); $('sessionExtend').click(); }
   });
-  const submitStageUrl = () => {
+  const submitStageUrl = async () => {
     const input = $('stageUrlInput'), error = $('stageUrlError');
-    if (playUrl(input.value)) { input.value = ''; error.textContent = ''; }
-    else { error.textContent = tr('入力したURLを確認してください。HTTPSの動画・音声URLまたはYouTubeの動画URLを利用できます。','Check the URL. Use an HTTPS video or audio URL, or a YouTube video URL.'); input.focus(); }
+    const raw = input.value;
+    const normalized = normalizeInputUrl(raw);
+    let parsed;
+    try { parsed = normalized ? unwrapRedirectorUrl(new URL(normalized)) : null; } catch {}
+    const isYt = parsed && youtubeHosts.has(parsed.hostname.toLowerCase());
+    const shortener = isShortenerUrl(raw);
+    if (!parsed || (!isYt && !shortener && parsed.protocol !== 'https:')) {
+      error.textContent = tr('入力したURLを確認してください。HTTPSの動画・音声URLまたはYouTubeの動画URLを利用できます。','Check the URL. Use an HTTPS video or audio URL, or a YouTube video URL.');
+      input.focus();
+      return;
+    }
+    if (isYt && parseYouTubeId(parsed) && playUrl(parsed.href)) { input.value = ''; error.textContent = ''; return; }
+    if (await playUrlSmart(raw)) { input.value = ''; error.textContent = ''; status(); }
+    else { error.textContent = tr('URLを展開・再生できませんでした。HTTPSの動画・音声URLまたはYouTubeのURLを確認してください。','Could not resolve or play URL. Check the HTTPS media or YouTube URL.'); input.focus(); }
   };
   $('stageUrlPlay').onclick = submitStageUrl;
   if ($('stageClipboardPlay')) $('stageClipboardPlay').onclick = () => playClipboardUrl();

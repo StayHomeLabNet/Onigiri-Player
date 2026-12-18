@@ -706,6 +706,7 @@ app.whenReady().then(async () => {
   handle('youtube', id => {
     if (/^[\w-]{11}$/.test(id)) return shell.openExternal('https://www.youtube.com/watch?v=' + id);
   });
+  handle('resolveUrl', url => services.resolveShortUrl(String(url || '').slice(0,2048)));
   handle('systemInfo', async () => {
     const cpus = os.cpus() || [];
     const totalMem = os.totalmem();
