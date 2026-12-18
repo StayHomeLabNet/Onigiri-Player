@@ -633,7 +633,31 @@ app.whenReady().then(async () => {
     return selected.canceled ? [] : registerFolder(selected.filePaths[0]);
   });
   handle('copyNotes', text => clipboard.writeText(String(text).slice(0,500000)));
-  handle('readClipboard', () => String(clipboard.readText() || '').slice(0,4096));
+  handle('readClipboard', () => {
+    const candidates = [];
+    const push = value => { const text = String(value || '').trim(); if (text) candidates.push(text); };
+    push(clipboard.readText());
+    try { push(clipboard.readBookmark()?.url); } catch {}
+    for (const format of ['public.url','text/uri-list']) {
+      try {
+        const raw = clipboard.read(format);
+        if (raw) {
+          const line = String(raw).split(/\r?\n/).map(s => s.trim()).find(s => s && !s.startsWith('#'));
+          if (line) push(line);
+        }
+      } catch {}
+    }
+    try {
+      const html = clipboard.readHTML();
+      const href = /href\s*=\s*["'](https?:\/\/[^"']+)["']/i.exec(html || '')?.[1];
+      if (href) push(href.replace(/&amp;/g,'&'));
+    } catch {}
+    if (process.platform === 'linux') {
+      try { push(clipboard.readText('selection')); } catch {}
+    }
+    const withUrl = candidates.find(item => /https?:\/\/|youtu\.be|youtube\.com/i.test(item));
+    return String(withUrl || candidates[0] || '').slice(0,4096);
+  });
 
   handle('browser', () => shell.openExternal(loopback.browserUrl()));
   handle('share', (ids, subtitleIds) => {

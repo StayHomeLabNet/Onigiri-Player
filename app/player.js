@@ -2938,7 +2938,7 @@ function pollTimers() {
 const youtubeHosts = new Set(['www.youtube.com','youtube.com','m.youtube.com','music.youtube.com','gaming.youtube.com','youtu.be','www.youtu.be','y2u.be','www.youtube-nocookie.com','youtube-nocookie.com']);
 const shortenerHosts = new Set(['bit.ly','j.mp','t.co','tinyurl.com','x.gd','is.gd','v.gd','goo.gl','maps.app.goo.gl','ow.ly','buff.ly','rebrand.ly','cutt.ly','rb.gy','shorturl.at','s.id','tiny.cc','bl.ink','lnkd.in','aka.ms','amzn.to','ift.tt','dlvr.it','trib.al','clck.ru','u.to','qr.ae','t.ly','kutt.it','rotf.lol','vt.tiktok.com','vm.tiktok.com','fb.watch','nico.ms','dai.ly','spoti.fi','apple.co']);
 function normalizeInputUrl(raw) {
-  let text = String(raw || '').trim().replace(/^<|>$/g,'').replace(/[.,;:!)\]}」』）】、。]+$/g,'');
+  let text = String(raw || '').replace(/[\u200B-\u200D\uFEFF\u00AD\u2060]/g,'').trim().replace(/^<|>$/g,'').replace(/[.,;:!)\]}」』）】、。]+$/g,'');
   if (!text) return '';
   if (/^\/\//.test(text)) text = 'https:' + text;
   else if (!/^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(text)) text = 'https://' + text;
@@ -3028,21 +3028,31 @@ async function playUrlSmart(value) {
   return playUrl(parsed.href);
 }
 function extractClipboardUrl(text) {
-  const raw = String(text || '').trim();
+  const raw = String(text || '').replace(/[\u200B-\u200D\uFEFF\u00AD\u2060]/g,'').trim();
   if (!raw) return '';
   const shortPattern = [...shortenerHosts].map(h => h.replace(/\./g,'\\.')).join('|');
-  const re = new RegExp(`https?:\\/\\/[^\\s<>"'」』）)】\\]]+|(?:[\\w-]+\\.)?(?:youtube\\.com|youtu\\.be|y2u\\.be|youtube-nocookie\\.com|${shortPattern})\\/[^\\s<>"'」』）)】\\]]+`,'i');
+  const re = new RegExp(`https?:\\/\\/[^\\s<>"'」』）)】\\]]+|(?:[\\w-]+\\.)?(?:youtube\\.com|youtu\\.be|y2u\\.be|youtube-nocookie\\.com|${shortPattern})\\/[^\\s<>"'」』）)】\\]]+|[a-z0-9-]+(?:\\.[a-z0-9-]+)+\\/[^\\s<>"'」』）)】\\]]+`,'i');
   const match = raw.match(re);
   const candidate = match ? match[0] : raw.split(/\s+/)[0];
   return candidate.replace(/[.,;:!)\]}」』）】、。]+$/g,'');
 }
 async function playClipboardUrl() {
   let text = '';
-  try { text = api.readClipboard ? await api.readClipboard() : (await navigator.clipboard?.readText?.() || ''); } catch {}
-  const candidate = extractClipboardUrl(text);
+  try { text = api.readClipboard ? String(await api.readClipboard() || '') : ''; } catch {}
+  let candidate = extractClipboardUrl(text);
   if (candidate && await playUrlSmart(candidate)) {
     status(tr('クリップボードのURLを再生しました。','Playing URL from clipboard.'),2200);
     return true;
+  }
+  if (navigator.clipboard?.readText) {
+    try {
+      const webText = String(await navigator.clipboard.readText() || '');
+      const webCandidate = extractClipboardUrl(webText);
+      if (webCandidate && webCandidate !== candidate && await playUrlSmart(webCandidate)) {
+        status(tr('クリップボードのURLを再生しました。','Playing URL from clipboard.'),2200);
+        return true;
+      }
+    } catch {}
   }
   status(tr('クリップボードに有効なYouTubeまたはHTTPSのURLが見つかりませんでした。','No valid YouTube or HTTPS URL found in clipboard.'),3200);
   return false;

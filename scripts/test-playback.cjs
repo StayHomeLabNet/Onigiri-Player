@@ -93,10 +93,18 @@ test('URL, clipboard, and shortened YouTube URL parsing handles all formats',asy
   assert.equal(context.state.purpose,'video','switches to video mode for YouTube playback');
   assert.ok(rendered > 0);
 
-  // Clipboard extraction from surrounding Japanese/English text
+  // Clipboard extraction from surrounding Japanese/English text & zero-width chars
   assert.equal(context.extractClipboardUrl('おすすめ動画「https://youtu.be/FmBVUdu5y8M?」を見て'), 'https://youtu.be/FmBVUdu5y8M?');
+  assert.equal(context.extractClipboardUrl('https://youtu.be/FmBVUdu5y8M\u200B'), 'https://youtu.be/FmBVUdu5y8M');
   assert.equal(context.extractClipboardUrl('リンク: bit.ly/ytshort です'), 'bit.ly/ytshort');
+  assert.equal(context.extractClipboardUrl('タイトル cdn.example.com/audio.mp3'), 'cdn.example.com/audio.mp3');
   assert.equal(context.extractClipboardUrl('http://t.co/abc'), 'http://t.co/abc');
+
+  // Fallback to navigator.clipboard when api.readClipboard returns empty
+  context.navigator.clipboard = { readText: async () => 'https://youtu.be/FmBVUdu5y8M?' };
+  const beforeFallback = enqueued.length;
+  assert.equal(await context.playClipboardUrl(), true);
+  assert.equal(enqueued[beforeFallback].youtube, 'FmBVUdu5y8M');
 
   // Non-YouTube plain HTTP remains rejected
   assert.equal(context.playUrl('http://example.com/video.mp4'),false);
