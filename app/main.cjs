@@ -643,27 +643,30 @@ app.whenReady().then(async () => {
     });
   });
   handle('copyNotes', text => clipboard.writeText(String(text).slice(0,500000)));
-  handle('readClipboard', () => {
+  handle('readClipboard', async () => {
     const candidates = [];
     const push = value => { const text = String(value || '').trim(); if (text) candidates.push(text); };
-    push(clipboard.readText());
-    try { push(clipboard.readBookmark()?.url); } catch {}
-    for (const format of ['public.url','text/uri-list']) {
+    try { push(await clipboard.readText()); } catch {}
+    if (typeof clipboard.readBookmark === 'function') {
+      try { push((await clipboard.readBookmark())?.url); } catch {}
+    }
+    for (const format of ['public.url','text/uri-list','text/plain']) {
       try {
-        const raw = clipboard.read(format);
-        if (raw) {
-          const line = String(raw).split(/\r?\n/).map(s => s.trim()).find(s => s && !s.startsWith('#'));
-          if (line) push(line);
-        }
+        const raw = await clipboard.read(format);
+        const decoded = Buffer.isBuffer(raw) ? raw.toString('utf8') : String(raw || '');
+        const line = decoded.split(/\r?\n/).map(s => s.trim()).find(s => s && !s.startsWith('#'));
+        if (line) push(line);
       } catch {}
     }
-    try {
-      const html = clipboard.readHTML();
-      const href = /href\s*=\s*["'](https?:\/\/[^"']+)["']/i.exec(html || '')?.[1];
-      if (href) push(href.replace(/&amp;/g,'&'));
-    } catch {}
+    if (typeof clipboard.readHTML === 'function') {
+      try {
+        const html = await clipboard.readHTML();
+        const href = /href\s*=\s*["'](https?:\/\/[^"']+)["']/i.exec(html || '')?.[1];
+        if (href) push(href.replace(/&amp;/g,'&'));
+      } catch {}
+    }
     if (process.platform === 'linux') {
-      try { push(clipboard.readText('selection')); } catch {}
+      try { push(await clipboard.readText('selection')); } catch {}
     }
     const withUrl = candidates.find(item => /https?:\/\/|youtu\.be|youtube\.com/i.test(item));
     return String(withUrl || candidates[0] || '').slice(0,4096);

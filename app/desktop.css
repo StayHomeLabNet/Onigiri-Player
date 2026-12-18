@@ -57,6 +57,7 @@
 .open-menu :is(#open,summary):focus-visible {outline:none}
 .open-menu #open {border-right:0; border-radius:7px 0 0 7px}
 .open-menu summary {border-left:0!important; border-radius:0 7px 7px 0!important; list-style:none}
+.desktop-player .open-menu .chrome-button:hover,.desktop-player .open-menu .chrome-button[aria-expanded=true] {border-color:var(--line)}
 .open-menu summary::-webkit-details-marker {display:none}
 .desktop-player .segmented {
   display:flex; align-items:stretch; flex-flow:row nowrap; border:1px solid var(--line); gap:2px; border-radius:9px;
