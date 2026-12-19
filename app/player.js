@@ -17,7 +17,7 @@ const outputProfiles = {
   headphones:{crossfeed:35,width:100,compressor:0,reverb:8,lowCut:0},
   night:{crossfeed:40,width:95,compressor:45,reverb:0,lowCut:60}
 };
-const defaults = {purpose:'video',complexity:'standard',drawerOpen:true,drawerWidth:0,musicBrowseTab:'queue',tab:'queue',queueView:'queue',librarySort:'name',libraryFilterType:'all',language:OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language),theme:'dark',queue:[],index:-1,history:[],positions:{},trackSettings:{},favorites:[],playCounts:{},visualizer:true,visualizerStyle:'spectrum',meditationStats:{sessions:0,minutes:0},meditationPresets:[],meditationHistory:[],workoutHistory:[],modeVisibility:{relax:true,meditation:true,workout:true},lanModes:{relax:true,meditation:true,workout:true},rampingPresets:[],panicKey:'',panicDisplay:'black',panicText:'',panicImage:'',skippedVersion:'',lists:[],notes:[],metadata:{},presets:{},relaxScenes:[],mixerMutes:{},aiPromptHistory:[],audioDeviceId:'',deviceProfiles:{},crossfadeSeconds:0,shadowingMode:false,watchFolders:[],folderIncludeSubfolders:false,folderMaxFiles:2000,trayOnClose:false,miniAlwaysOnTop:false,miniOpacity:1};
+const defaults = {purpose:'video',complexity:'standard',drawerOpen:true,drawerWidth:0,musicBrowseTab:'queue',tab:'queue',queueView:'queue',librarySort:'name',libraryFilterType:'all',language:OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language),theme:'dark',queue:[],index:-1,history:[],positions:{},trackSettings:{},favorites:[],playCounts:{},visualizer:true,visualizerStyle:'spectrum',meditationStats:{sessions:0,minutes:0},meditationPresets:[],meditationHistory:[],workoutHistory:[],modeVisibility:{relax:true,meditation:true,workout:true},lanModes:{relax:true,meditation:true,workout:true},rampingPresets:[],panicKey:'',panicKeys:[],panicDisplay:'black',panicText:'',panicImage:'',skippedVersion:'',lists:[],notes:[],metadata:{},presets:{},relaxScenes:[],mixerMutes:{},aiPromptHistory:[],audioDeviceId:'',deviceProfiles:{},crossfadeSeconds:0,shadowingMode:false,watchFolders:[],folderIncludeSubfolders:false,folderMaxFiles:2000,trayOnClose:false,miniAlwaysOnTop:false,miniOpacity:1};
 const workoutPlans = {
   core:{name:'体幹を作る',entries:[['デッドバグ',30,'仰向けで腰を床に近づけ、呼吸を止めずに手足をゆっくり動かします。'],['プランク',30,'頭からかかとまで一直線。お腹を引き締め、腰を反らさないでください。'],['サイドプランク（右）',20,'右ひじを肩の下に置き、体を一直線に保ちます。'],['サイドプランク（左）',20,'左ひじを肩の下に置き、体を一直線に保ちます。'],['バードドッグ',30,'四つ這いで対角の手足を伸ばし、骨盤を安定させます.']]},
   posture:{name:'姿勢・肩まわり',entries:[['キャット・カウ',40,'背中を丸め、次に胸を開きます。呼吸に合わせてゆっくり動きます。'],['肩回し',40,'肩をすくめず、大きな円を描くように回します。'],['バードドッグ',30,'背中を長く保ち、腰をひねらないようにします。'],['ヒップリフト',40,'かかとで床を押し、お尻を締めて骨盤を持ち上げます。']]},
@@ -2375,6 +2375,25 @@ function captureShortcutBinding(event) {
     metaKey: Boolean(event.metaKey)
   };
 }
+function shortcutSignature(binding) {
+  if (!binding?.code) return '';
+  return `${binding.code}|${Boolean(binding.ctrlKey)}|${Boolean(binding.altKey)}|${Boolean(binding.shiftKey)}|${Boolean(binding.metaKey)}`;
+}
+function panicKeyList(source = state) {
+  const raw = [];
+  if (Array.isArray(source?.panicKeys)) raw.push(...source.panicKeys);
+  if (source?.panicKey && typeof source.panicKey === 'object' && source.panicKey.code) raw.push(source.panicKey);
+  const seen = new Set();
+  const list = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || !item.code) continue;
+    const sig = shortcutSignature(item);
+    if (!sig || seen.has(sig)) continue;
+    seen.add(sig);
+    list.push({...item});
+  }
+  return list;
+}
 function matchShortcut(event, binding) {
   if (!binding?.code || event.repeat) return false;
   return event.code === binding.code
@@ -2382,6 +2401,9 @@ function matchShortcut(event, binding) {
     && Boolean(event.metaKey) === Boolean(binding.metaKey)
     && Boolean(event.altKey) === Boolean(binding.altKey)
     && Boolean(event.shiftKey) === Boolean(binding.shiftKey);
+}
+function matchPanicShortcut(event) {
+  return panicKeyList().some(binding => matchShortcut(event,binding));
 }
 function renderPanicOverlay() {
   clearInterval(panicClockTimer);
@@ -2561,7 +2583,7 @@ function showShortcuts() {
     ['P',tr('ピクチャー・イン・ピクチャー','Picture-in-Picture')],
     ['S',tr('スクリーンショット保存','Save screenshot')],
     [', / .',tr('コマ戻し / コマ送り','Step frame back / forward')],
-    ...(state.panicKey?.code ? [[state.panicKey.label || state.panicKey.code, tr('強制退避（黒画面＋停止 / 復帰）','Panic hide (blackout & pause/resume)')]] : []),
+    ...(panicKeyList().length ? [[panicKeyList().map(item => item.label || item.code).join(' / '), tr('強制退避（黒画面＋停止 / 復帰）','Panic hide (blackout & pause/resume)')]] : []),
     ['?',tr('このショートカット一覧','Show shortcuts')]
   ];
   const grid = element('div',null,'shortcut-grid');
@@ -4399,11 +4421,11 @@ function wire() {
     if (panicActive) {
       event.preventDefault();
       event.stopPropagation();
-      if (matchShortcut(event, state.panicKey)) togglePanicMode();
+      if (matchPanicShortcut(event)) togglePanicMode();
       return;
     }
     if ($('modal').open) return;
-    if (matchShortcut(event, state.panicKey) && (!/INPUT|TEXTAREA|SELECT/.test(event.target.tagName) || event.ctrlKey || event.metaKey || event.altKey)) {
+    if (matchPanicShortcut(event) && (!/INPUT|TEXTAREA|SELECT/.test(event.target.tagName) || event.ctrlKey || event.metaKey || event.altKey)) {
       event.preventDefault();
       togglePanicMode();
       return;

@@ -186,3 +186,19 @@ test('openFiles menu item and registerFolder subfolder/maxFiles options',async (
     await fsp.rm(tmpRoot,{recursive:true,force:true});
   }
 });
+
+test('multiple panic keys: backwards compatibility, deduplication, and matching',() => {
+  const start = player.indexOf('let panicActive = false');
+  const end = player.indexOf('function renderPanicOverlay(');
+  const esc = {code:'Escape',label:'Esc',ctrlKey:false,altKey:false,shiftKey:false,metaKey:false};
+  const combo = {code:'KeyH',label:'Ctrl + Shift + H',ctrlKey:true,altKey:false,shiftKey:true,metaKey:false};
+  const context = {
+    state:{panicKey:esc,panicKeys:[combo,esc]}
+  };
+  vm.runInNewContext(player.slice(start,end),context);
+  const list = context.panicKeyList();
+  assert.equal(list.length,2,'deduplicates legacy panicKey and panicKeys');
+  assert.equal(context.matchPanicShortcut({code:'Escape',ctrlKey:false,altKey:false,shiftKey:false,metaKey:false,repeat:false}),true);
+  assert.equal(context.matchPanicShortcut({code:'KeyH',ctrlKey:true,altKey:false,shiftKey:true,metaKey:false,repeat:false}),true);
+  assert.equal(context.matchPanicShortcut({code:'KeyH',ctrlKey:false,altKey:false,shiftKey:false,metaKey:false,repeat:false}),false);
+});
