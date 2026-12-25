@@ -219,8 +219,18 @@ class SignalsmithWasmShifter {
     this.outL = new Float32Array(this.blockSize);
     this.outR = new Float32Array(this.blockSize);
     this.samples = new Float64Array(2);
+    this.memBuf = null;
+    this.memF32 = null;
     this.lastRatio = 0;
     this.reset();
+  }
+  _mem() {
+    const buf = this.exports.memory.buffer;
+    if (this.memBuf !== buf) {
+      this.memBuf = buf;
+      this.memF32 = new Float32Array(buf);
+    }
+    return this.memF32;
   }
   reset() {
     this.frames = 0;
@@ -242,11 +252,11 @@ class SignalsmithWasmShifter {
         this.exports.stretch_set_factor(this.ptr, ratio);
         this.lastRatio = ratio;
       }
-      const f32Before = new Float32Array(this.exports.memory.buffer);
+      const f32Before = this._mem();
       f32Before.set(this.inL, this.inPtrL);
       f32Before.set(this.inR, this.inPtrR);
       this.exports.stretch_process(this.ptr, this.blockSize);
-      const f32After = new Float32Array(this.exports.memory.buffer);
+      const f32After = this._mem();
       this.outL.set(f32After.subarray(this.outPtrL, this.outPtrL + this.blockSize));
       this.outR.set(f32After.subarray(this.outPtrR, this.outPtrR + this.blockSize));
       this.cursor = 0;
@@ -289,6 +299,12 @@ class OnigiriDSPCore {
   }
   process(input, output, ratio, normalize, exciter = 0, crossfeed = 0) {
     if (!input?.length || !output?.length) return true;
+    const in0 = input[0];
+    const in1 = input[1] || in0;
+    if (!in0?.length) {
+      for (let ch = 0; ch < output.length; ch++) output[ch].fill(0);
+      return true;
+    }
     const tuned = Math.abs(ratio - 1) > .00001;
     const shifting=tuned || this.blend>1e-5;
     if(!shifting && this.shifter.frames){this.shifter.reset();this.blend=0;}
@@ -296,7 +312,9 @@ class OnigiriDSPCore {
     const useCrossfeed = crossfeed > .001 && output.length > 1;
     const cfDry = 1 - .22 * crossfeed, cfWet = .28 * crossfeed;
     for (let i = 0; i < output[0].length; i++) {
-      const first = input[0][i], second = (input[1] || input[0])[i];
+      const raw0 = in0[i], raw1 = in1[i];
+      const first = Number.isFinite(raw0) ? raw0 : 0;
+      const second = Number.isFinite(raw1) ? raw1 : 0;
       const shifted=shifting ? this.shifter.process(first,second,ratio) : this.shifter.samples;
       const ready=tuned && this.shifter.frames>=8;
       this.blend += (Number(ready) - this.blend) * .001;

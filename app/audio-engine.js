@@ -119,11 +119,15 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
       processor = new AudioWorkletNode(context,'onigiri-dsp',{outputChannelCount:[2],processorOptions:{wasmBytes}});
     } else if (allowLegacy && context.createScriptProcessor) {
       const wasmBytes = await fetch('vendor/signalsmith-stretch.wasm').then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
-      processor = context.createScriptProcessor(1024,2,2);
+      processor = context.createScriptProcessor(4096,2,2);
       const dsp = new OnigiriDSPCore(context.sampleRate,wasmBytes);
+      const inChans = [null,null], outChans = [null,null];
       processor.onaudioprocess = event => {
-        dsp.process([event.inputBuffer.getChannelData(0),event.inputBuffer.getChannelData(1)],
-          [event.outputBuffer.getChannelData(0),event.outputBuffer.getChannelData(1)],ratio,normalize,exciter,crossfeed);
+        inChans[0] = event.inputBuffer.getChannelData(0);
+        inChans[1] = event.inputBuffer.getChannelData(1);
+        outChans[0] = event.outputBuffer.getChannelData(0);
+        outChans[1] = event.outputBuffer.getChannelData(1);
+        dsp.process(inChans,outChans,ratio,normalize,exciter,crossfeed);
       };
     } else throw Error('Audio worklet unavailable');
     const source = context.createMediaElementSource(media), input = context.createGain();

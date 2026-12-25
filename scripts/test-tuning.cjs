@@ -105,3 +105,18 @@ test('Signalsmith Stretch WASM engine processes stereo audio cleanly without dro
   const [small]=render(input,rate,-31.77,128,opposite);
   assert.deepEqual(small,large);
 });
+test('LAN tuning DSP handles empty/NaN buffers without poisoning audio and uses 4096 legacy buffer',()=>{
+  const engineSrc=require('node:fs').readFileSync(require.resolve('../app/audio-engine.js'),'utf8');
+  assert.match(engineSrc,/createScriptProcessor\(4096,2,2\)/);
+  const core=new OnigiriDSPCore(48000);
+  const ratio=2**(15.641287/1200);
+  const outL=new Float32Array(128),outR=new Float32Array(128);
+  core.process([new Float32Array(0)],[outL,outR],ratio,true);
+  assert.ok(outL.every(Number.isFinite) && outR.every(Number.isFinite));
+  const nanBuf=new Float32Array(128).fill(NaN);
+  core.process([nanBuf,nanBuf],[outL,outR],ratio,true);
+  assert.ok(outL.every(Number.isFinite) && outR.every(Number.isFinite));
+  const sine=Float32Array.from({length:128},(_,i)=>.3*Math.sin(2*Math.PI*440*i/48000));
+  for(let k=0;k<20;k++) core.process([sine,sine],[outL,outR],ratio,true);
+  assert.ok(outL.every(Number.isFinite) && Math.max(...outL.map(Math.abs))>.05);
+});
