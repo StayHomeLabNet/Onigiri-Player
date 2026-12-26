@@ -260,7 +260,7 @@ async function startServer({address, files, shared, state, control:dispatchContr
           }
         }
         if (action === 'sound') {
-          const body = await readJsonBody(req, 2048);
+          const body = await readJsonBody(req, 4096);
           if (body?.sound && typeof body.sound === 'object' && !Array.isArray(body.sound)) {
             if (!control({action,value:OnigiriSound.settings(body.sound)})) return send(403,{});
             return send(200,{});

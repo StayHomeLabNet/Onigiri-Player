@@ -321,17 +321,21 @@ async function clearLibrary() {
 }
 let actions;
 function mediaViewMenuItems(view) {
-  if (view === 'library') return [
-    {label:tr('ファイルを追加','Open files'),action:() => $('open').click()},
-    {label:tr('フォルダを開く','Open folder'),action:() => $('openFolder').click()},
-    {label:tr('URLを開く','Open URL'),action:() => $('url').click()},
-    {separator:true},
-    {label:tr('ライブラリをクリア','Clear library'),danger:true,disabled:!items.size,action:async () => {
-      if (!confirm(tr('ライブラリの登録と再生キューを消去します。元の動画・音声ファイルは削除しません。続けますか？','Clear library registrations and the playback queue? Original media files are not deleted.'))) return;
-      await clearLibrary();
-      status(tr('ライブラリを消去しました。','Library cleared.'));
-    }}
-  ];
+  if (view === 'library') {
+    const allIds = [...items.values()].filter(item => !item.missing).map(item => item.id);
+    return [
+      {label:tr('ファイルを追加','Open files'),action:() => $('open').click()},
+      {label:tr('フォルダを開く','Open folder'),action:() => $('openFolder').click()},
+      {label:tr('URLを開く','Open URL'),action:() => $('url').click()},
+      {separator:true},
+      {label:tr('すべてキューに追加','Add all to queue'),disabled:!allIds.length,action:() => appendToQueue(allIds)},
+      {label:tr('ライブラリをクリア','Clear library'),danger:true,disabled:!items.size,action:async () => {
+        if (!confirm(tr('ライブラリの登録と再生キューを消去します。元の動画・音声ファイルは削除しません。続けますか？','Clear library registrations and the playback queue? Original media files are not deleted.'))) return;
+        await clearLibrary();
+        status(tr('ライブラリを消去しました。','Library cleared.'));
+      }}
+    ];
+  }
   if (view === 'queue') return [
     {label:tr('シャッフル','Shuffle'),disabled:state.queue.length < 2,action:() => actions.shuffleQueue()},
     {label:tr('キューを保存','Save queue as playlist'),disabled:!state.queue.length,action:() => actions.listSave()},
@@ -894,7 +898,9 @@ function updateLibraryBulkBar() {
 }
 function renderLists() {
   $('queueCount').value = tr('{count}項目','{count} items',{count:state.queue.length});
-  $('shuffleQueue').disabled = state.queue.length-(state.index >= 0 ? 1 : 0) < 2;
+  const shuffleDisabled = state.queue.length-(state.index >= 0 ? 1 : 0) < 2;
+  $('shuffleQueue').disabled = shuffleDisabled;
+  if ($('footerShuffle')) $('footerShuffle').disabled = shuffleDisabled;
   $('clearQueue').disabled = $('listSave').disabled = !state.queue.length;
   $('clearHistory').disabled = !state.history.length;
   for (const id of ['queueItems','listItems','historyItems','library','noteItems','smartLists']) $(id).replaceChildren();
@@ -4403,6 +4409,7 @@ function wire() {
   };
   $('quickBookmark').onclick = addBookmark;
   $('footerBookmark').onclick = addBookmark;
+  if ($('footerShuffle')) $('footerShuffle').onclick = shuffleQueue;
   $('footerRepeat').onclick = () => {
     const choices = ['off','one','all'];
     write('repeat',choices[(choices.indexOf(value('repeat'))+1)%choices.length]);

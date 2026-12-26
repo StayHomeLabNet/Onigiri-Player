@@ -461,7 +461,7 @@
 .desktop-player:not(.advanced-controls) .advanced-transport,.desktop-player.mini .advanced-transport {display:none}
 .transport-buttons .advanced-transport {font-size:.76rem}
 .transport-icon-action {position:relative; display:inline-flex; align-items:center; justify-content:center; gap:.3rem; min-width:38px; min-height:34px; padding:.35rem .5rem}
-.transport-action-icon {font-size:1.15rem; line-height:1; font-weight:700}
+.transport-action-icon {display:inline-flex; align-items:center; justify-content:center; font-size:1.15rem; line-height:1; font-weight:700}
 #footerRepeat[data-repeat="off"] .transport-action-icon {opacity:.58; color:var(--muted)}
 #footerRepeat[aria-pressed="true"] {border-color:var(--accent); background:var(--soft); color:var(--accent)}
 .repeat-one-badge {

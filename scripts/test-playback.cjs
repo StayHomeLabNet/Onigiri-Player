@@ -223,3 +223,14 @@ test('footerRepeat displays distinct off, one, and all states',() => {
   assert.match(player,/footerRepeatOne'\)\.hidden\s*=\s*repeatMode !== 'one'/);
   assert.match(player,/\$\('footerRepeat'\)\.onclick[\s\S]*?new Event\('input'/);
 });
+
+test('footerShuffle syncs disabled state and triggers shuffleQueue',() => {
+  const html = fs.readFileSync(require.resolve('../app/index.html'),'utf8');
+  assert.match(html,/id="footerShuffle"[^>]*transport-icon-action/);
+  assert.match(player,/\$\('footerShuffle'\)\)\s*\$\('footerShuffle'\)\.disabled\s*=\s*shuffleDisabled/);
+  assert.match(player,/\$\('footerShuffle'\)\)\s*\$\('footerShuffle'\)\.onclick\s*=\s*shuffleQueue/);
+});
+
+test('library tab context menu includes Add all to queue',() => {
+  assert.match(player,/mediaViewMenuItems\(view\)[\s\S]*?'すべてキューに追加','Add all to queue'[\s\S]*?appendToQueue\(allIds\)/);
+});

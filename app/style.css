@@ -373,6 +373,15 @@ html:has(.browser-app),.browser-app {width:100%;max-width:100%;overflow-x:clip}
 .sound-effects>label>span {grid-column:1/-1}
 .sound-rack .sound-effects input[type=range] {width:100%;min-width:0;max-width:none;margin:0}
 .sound-effects output {color:var(--muted);font-size:.82rem;min-width:3rem;text-align:right}
+.sound-tool-actions {display:flex;flex-wrap:wrap;align-items:center;gap:.45rem}
+.sound-action-btn {padding:.22rem .55rem;font-size:.78rem}
+.sound-action-btn[aria-pressed="true"] {border-color:var(--accent);background:color-mix(in srgb,var(--accent) 18%,var(--surface));color:var(--accent);font-weight:700}
+.sound-fx-preset-row {display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.sound-fx-preset-row label {display:flex;align-items:center;gap:.45rem;font-size:.86rem}
+.sound-extra-group {border:1px solid var(--line);border-radius:10px;padding:.55rem .7rem;background:var(--bg);display:grid;gap:.65rem}
+.sound-extra-group summary {cursor:pointer;font-weight:650;font-size:.88rem}
+.sound-toggles {display:flex;flex-wrap:wrap;gap:.45rem .85rem;padding-top:.25rem}
+.sound-toggle-item {display:inline-flex;align-items:center;gap:.35rem;font-size:.84rem;color:var(--ink)}
 .ai-provider-label {display:block;color:var(--muted);margin:.35rem 0}
 .ai-scope {max-width:55ch}
 .ai-connection {border:1px solid var(--line);border-radius:9px;background:var(--raised);padding:.48rem .7rem!important;color:var(--ink)!important;font-weight:650}

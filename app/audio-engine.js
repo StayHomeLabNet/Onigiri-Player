@@ -27,6 +27,36 @@ function createSoundProcessor(context) {
   low.frequency.value = 60;
   high.frequency.value = Math.min(12000,context.sampleRate*.48);
   const useLow = switchable(low), useHigh = switchable(high);
+  const radioHp = context.createBiquadFilter(), radioLp = context.createBiquadFilter();
+  radioHp.type = 'highpass'; radioHp.frequency.value = 300; radioHp.Q.value = .707;
+  radioLp.type = 'lowpass'; radioLp.frequency.value = Math.min(3400,context.sampleRate*.45); radioLp.Q.value = .707;
+  radioHp.connect(radioLp);
+  const useRadio = (() => {
+    const dry = context.createGain(), wet = context.createGain(), sum = context.createGain();
+    wet.gain.value = 0;
+    chain.connect(dry).connect(sum);
+    chain.connect(radioHp);
+    radioLp.connect(wet).connect(sum);
+    chain = sum;
+    return (enabled,time) => {
+      dry.gain.setTargetAtTime(enabled ? 0 : 1,time,.015);
+      wet.gain.setTargetAtTime(enabled ? 1 : 0,time,.015);
+    };
+  })();
+  const bassFilter = context.createBiquadFilter();
+  bassFilter.type = 'lowshelf'; bassFilter.frequency.value = 85;
+  const mudFilter = context.createBiquadFilter();
+  mudFilter.type = 'peaking'; mudFilter.frequency.value = 260; mudFilter.Q.value = .9;
+  const voiceFilter = context.createBiquadFilter();
+  voiceFilter.type = 'peaking'; voiceFilter.frequency.value = 2400; voiceFilter.Q.value = 1.1;
+  const deEsserFilter = context.createBiquadFilter();
+  deEsserFilter.type = 'peaking'; deEsserFilter.frequency.value = Math.min(6500,context.sampleRate*.45); deEsserFilter.Q.value = 1.8;
+  const smoothFilter = context.createBiquadFilter();
+  smoothFilter.type = 'highshelf'; smoothFilter.frequency.value = Math.min(5500,context.sampleRate*.45);
+  const loudLow = context.createBiquadFilter(), loudHigh = context.createBiquadFilter();
+  loudLow.type = 'lowshelf'; loudLow.frequency.value = 90;
+  loudHigh.type = 'highshelf'; loudHigh.frequency.value = Math.min(9000,context.sampleRate*.46);
+  chain = chain.connect(bassFilter).connect(mudFilter).connect(voiceFilter).connect(deEsserFilter).connect(smoothFilter).connect(loudLow).connect(loudHigh);
   const comp = context.createDynamicsCompressor();
   comp.attack.value = .012;
   comp.release.value = .16;
@@ -42,25 +72,40 @@ function createSoundProcessor(context) {
     gain.connect(merge,0,target);
     matrix.push(gain);
   }
+  const panner = typeof context.createStereoPanner === 'function' ? context.createStereoPanner() : null;
+  const postMatrix = panner ? merge.connect(panner) : merge;
+  const earlySplit = context.createChannelSplitter(2), earlyMerge = context.createChannelMerger(2);
+  const earlyDelayL = context.createDelay(.1), earlyDelayR = context.createDelay(.1);
+  earlyDelayL.delayTime.value = .014; earlyDelayR.delayTime.value = .023;
+  const wetEarly = context.createGain(); wetEarly.gain.value = 0;
+  postMatrix.connect(earlySplit);
+  earlySplit.connect(earlyDelayL,0).connect(earlyMerge,0,0);
+  earlySplit.connect(earlyDelayR,1).connect(earlyMerge,0,1);
+  earlyMerge.connect(wetEarly).connect(output);
   const dryRoom = context.createGain(), wetRoom = context.createGain();
   wetRoom.gain.value = 0;
-  merge.connect(dryRoom).connect(output);
+  postMatrix.connect(dryRoom).connect(output);
   wetRoom.connect(output);
-  let room, impulse, last;
-  function buildRoom() {
-    if (!impulse) {
-      const length = Math.floor(context.sampleRate*.72);
-      impulse = context.createBuffer(2,length,context.sampleRate);
+  let room, impulses = {}, currentReverbType = 'room', last;
+  function buildRoom(type = 'room') {
+    if (!impulses[type]) {
+      const secs = type === 'ambient' ? 2.8 : type === 'hall' ? 1.65 : .72;
+      const decay = type === 'ambient' ? 2.1 : type === 'hall' ? 2.5 : 3;
+      const length = Math.floor(context.sampleRate*secs);
+      const buf = context.createBuffer(2,length,context.sampleRate);
       for (let channel=0;channel<2;channel++) {
-        const samples = impulse.getChannelData(channel);
-        const initial = Math.floor(context.sampleRate*(.015+channel*.006));
-        for (let i=initial;i<length;i++) samples[i] = (Math.random()*2-1)*(1-i/length)**3;
-        samples[initial] = .8;
+        const samples = buf.getChannelData(channel);
+        const initial = Math.floor(context.sampleRate*((type === 'ambient' ? .025 : .015)+channel*.006));
+        for (let i=initial;i<length;i++) samples[i] = (Math.random()*2-1)*(1-i/length)**decay;
+        samples[initial] = type === 'ambient' ? .65 : .8;
       }
+      impulses[type] = buf;
     }
+    if (room) { try { postMatrix.disconnect(room); } catch {} room.disconnect(); }
     room = context.createConvolver();
-    room.buffer = impulse;
-    merge.connect(room).connect(wetRoom);
+    room.buffer = impulses[type];
+    currentReverbType = type;
+    postMatrix.connect(room).connect(wetRoom);
   }
   return {
     input,output,
@@ -71,28 +116,47 @@ function createSoundProcessor(context) {
       const gains = EQ.bandValues(current), time = context.currentTime;
       const damp = (param,value) => param.setTargetAtTime(value,time,.022);
       filters.forEach((filter,index) => damp(filter.gain,gains[index]));
-      damp(trim.gain,EQ.headroom(gains,current.width,context.sampleRate));
+      const extraBoostDb = (current.bassBoost / 100) * 9 + (current.clearVoice / 100) * 7 + (current.loudness / 100) * 5;
+      const extraTrim = 10**(-Math.max(0,extraBoostDb * .55)/20);
+      damp(trim.gain,EQ.headroom(gains,current.width,context.sampleRate) * extraTrim);
       if (current.lowCut) damp(low.frequency,current.lowCut);
       if (current.highCut) damp(high.frequency,Math.min(current.highCut,context.sampleRate*.48));
       useLow(Boolean(current.lowCut),time);
       useHigh(Boolean(current.highCut),time);
-      const density = current.compressor/100;
-      damp(comp.threshold,-14-16*density);
-      damp(comp.ratio,1+5*density);
+      useRadio(Boolean(current.radio),time);
+      damp(bassFilter.gain,(current.bassBoost / 100) * 9);
+      damp(mudFilter.gain,-(current.clearVoice / 100) * 2.5);
+      damp(voiceFilter.gain,(current.clearVoice / 100) * 7);
+      damp(deEsserFilter.gain,-(current.deEsser / 100) * 7);
+      damp(smoothFilter.gain,-(current.highSmooth / 100) * 10);
+      damp(loudLow.gain,(current.loudness / 100) * 5);
+      damp(loudHigh.gain,(current.loudness / 100) * 3.5);
+      const density = Math.max(current.compressor/100, current.nightMode ? .65 : 0, (current.peakGuard/100) * .85);
+      damp(comp.threshold,-14 - 16*density - (current.nightMode ? 6 : 0) - (current.peakGuard/100)*4);
+      damp(comp.ratio,1 + 5*density + (current.nightMode ? 4 : 0) + (current.peakGuard/100)*6);
+      damp(comp.attack,current.peakGuard > 20 || current.nightMode ? .003 : .012);
       useComp(density > 0,time);
-      const width = current.width/100;
-      matrix.forEach((gain,index) => damp(gain.gain,(1+(index === 0 || index === 3 ? width : -width))/2));
+      const centerNorm = (current.centerFocus || 0) / 100;
+      const midGain = 1 + (centerNorm >= 0 ? centerNorm * .45 : centerNorm * .85);
+      const sideGain = current.mono ? 0 : (current.width / 100) * (1 - (centerNorm > 0 ? centerNorm * .35 : 0));
+      const gLL = (midGain + sideGain) / 2, gRL = (midGain - sideGain) / 2;
+      const gainsMatrix = current.swapChannels ? [gRL, gLL, gLL, gRL] : [gLL, gRL, gRL, gLL];
+      matrix.forEach((gain,index) => damp(gain.gain,gainsMatrix[index]));
+      if (panner) damp(panner.pan,(current.balance || 0) / 100);
+      const early = (current.earlyReflections || 0) / 100;
+      damp(wetEarly.gain,early * .35);
       const reverb = current.reverb/100;
-      if (reverb && !room) buildRoom();
-      damp(dryRoom.gain,1-reverb*.6);
+      const rType = current.reverbType || 'room';
+      if (reverb && (!room || currentReverbType !== rType)) buildRoom(rType);
+      damp(dryRoom.gain,1 - reverb*.6 - early*.15);
       damp(wetRoom.gain,reverb);
     },
     clearReverb() {
       if (!room) return;
-      merge.disconnect(room);
+      try { postMatrix.disconnect(room); } catch {}
       room.disconnect();
       room = undefined;
-      if (last?.enabled && last.reverb) buildRoom();
+      if (last?.enabled && last.reverb) buildRoom(last.reverbType || 'room');
     }
   };
 }
@@ -110,6 +174,7 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
   context.resume().catch(() => {});
   let processor;
   let ratio = 1, normalize = false, exciter = 0, crossfeed = 0, pureDirect = false, delayActive = false, brainwaveActive = false, lastSettings = OnigiriSound.settings();
+  const dspExtra = {crossfeedMode:1,warmth:0,lofi:0,chorus:0,autoPan:0,phaseInvert:false};
   try {
     if (context.audioWorklet) {
       const [wasmBytes] = await Promise.all([
@@ -127,7 +192,7 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
         inChans[1] = event.inputBuffer.getChannelData(1);
         outChans[0] = event.outputBuffer.getChannelData(0);
         outChans[1] = event.outputBuffer.getChannelData(1);
-        dsp.process(inChans,outChans,ratio,normalize,exciter,crossfeed);
+        dsp.process(inChans,outChans,ratio,normalize,exciter,crossfeed,pureDirect ? null : dspExtra);
       };
     } else throw Error('Audio worklet unavailable');
     const source = context.createMediaElementSource(media), input = context.createGain();
@@ -243,14 +308,27 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
       const activeCrossfeed = pureDirect ? 0 : crossfeed;
       processor.parameters?.get('exciter')?.setValueAtTime(activeExciter,now);
       processor.parameters?.get('crossfeed')?.setValueAtTime(activeCrossfeed,now);
+      processor.parameters?.get('crossfeedMode')?.setValueAtTime(dspExtra.crossfeedMode,now);
+      processor.parameters?.get('warmth')?.setValueAtTime(pureDirect ? 0 : dspExtra.warmth,now);
+      processor.parameters?.get('lofi')?.setValueAtTime(pureDirect ? 0 : dspExtra.lofi,now);
+      processor.parameters?.get('chorus')?.setValueAtTime(pureDirect ? 0 : dspExtra.chorus,now);
+      processor.parameters?.get('autoPan')?.setValueAtTime(pureDirect ? 0 : dspExtra.autoPan,now);
+      processor.parameters?.get('phaseInvert')?.setValueAtTime(pureDirect ? 0 : Number(dspExtra.phaseInvert),now);
     }
     return {
       context,input,fade,volume,mix,brainwaveBus,offset,analyser,signalAnalyser,setAmbience,setAmbienceMix,clearReverb:tone.clearReverb,
       setSound(settings) {
         lastSettings = OnigiriSound.settings(settings);
         pureDirect = lastSettings.pureDirect;
-        exciter = lastSettings.enabled && !pureDirect ? lastSettings.exciter / 100 : 0;
-        crossfeed = lastSettings.enabled && !pureDirect ? lastSettings.crossfeed / 100 : 0;
+        const on = lastSettings.enabled && !pureDirect;
+        exciter = on ? lastSettings.exciter / 100 : 0;
+        crossfeed = on ? lastSettings.crossfeed / 100 : 0;
+        dspExtra.crossfeedMode = lastSettings.crossfeedMode === 'close' ? 0 : lastSettings.crossfeedMode === 'wide' ? 2 : 1;
+        dspExtra.warmth = on ? lastSettings.warmth / 100 : 0;
+        dspExtra.lofi = on ? lastSettings.lofi / 100 : 0;
+        dspExtra.chorus = on ? lastSettings.chorus / 100 : 0;
+        dspExtra.autoPan = on ? lastSettings.autoPan / 100 : 0;
+        dspExtra.phaseInvert = on && lastSettings.phaseInvert;
         tone.set(settings);
         syncRouting();
       },

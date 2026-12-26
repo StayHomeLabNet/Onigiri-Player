@@ -285,11 +285,19 @@ class OnigiriDSPCore {
     this.airAlpha = Math.exp(-2 * Math.PI * 11000 / rate);
     this.cfAlpha = 1 - Math.exp(-2 * Math.PI * 1200 / rate);
     this.cfDelay = Math.max(1, Math.min(256, Math.round(rate * .00026)));
+    this.lofiAlpha = 1 - Math.exp(-2 * Math.PI * 3400 / rate);
+    this.warmAlpha = 1 - Math.exp(-2 * Math.PI * 2200 / rate);
+    this.chorusLines = [new Float32Array(2048),new Float32Array(2048)];
+    this.chorusCursor = 0;
+    this.chorusPhase = 0;
+    this.panPhase = 0;
     this.prevIn = [0, 0];
     this.hpState = [0, 0];
     this.prevSat = [0, 0];
     this.airState = [0, 0];
     this.cfState = [0, 0];
+    this.warmState = [0, 0];
+    this.lofiState = [0, 0];
     let shifter = null;
     if (wasmBytes) {
       try { shifter = new SignalsmithWasmShifter(rate, wasmBytes); } catch {}
@@ -297,7 +305,7 @@ class OnigiriDSPCore {
     this.shifter = shifter || new OnigiriPitchShifter(rate);
     this.drySamples = new Float64Array(2);
   }
-  process(input, output, ratio, normalize, exciter = 0, crossfeed = 0) {
+  process(input, output, ratio, normalize, exciter = 0, crossfeed = 0, extra = null) {
     if (!input?.length || !output?.length) return true;
     const in0 = input[0];
     const in1 = input[1] || in0;
@@ -308,9 +316,27 @@ class OnigiriDSPCore {
     const tuned = Math.abs(ratio - 1) > .00001;
     const shifting=tuned || this.blend>1e-5;
     if(!shifting && this.shifter.frames){this.shifter.reset();this.blend=0;}
+    const clamp01 = (v) => Math.max(0, Math.min(1, Number(v) || 0));
+    const warmth = clamp01(extra?.warmth);
+    const lofi = clamp01(extra?.lofi);
+    const chorus = clamp01(extra?.chorus);
+    const autoPan = clamp01(extra?.autoPan);
+    const phaseSign = extra?.phaseInvert ? -1 : 1;
+    const cfMode = extra?.crossfeedMode ?? 1;
+    const cfDelay = cfMode === 0 || cfMode === 'close' ? Math.max(1, Math.round(this.rate * .00018))
+      : cfMode === 2 || cfMode === 'wide' ? Math.min(256, Math.round(this.rate * .00042))
+      : this.cfDelay;
+    const cfCutoff = cfMode === 0 || cfMode === 'close' ? 1600 : cfMode === 2 || cfMode === 'wide' ? 950 : 1200;
+    const cfAlpha = 1 - Math.exp(-2 * Math.PI * cfCutoff / this.rate);
     const useExciter = exciter > .001;
+    const useWarmth = warmth > .001;
+    const useLofi = lofi > .001;
+    const useChorus = chorus > .001;
+    const useAutoPan = autoPan > .001 && output.length > 1;
     const useCrossfeed = crossfeed > .001 && output.length > 1;
     const cfDry = 1 - .22 * crossfeed, cfWet = .28 * crossfeed;
+    const chorusStep = 2 * Math.PI * .35 / this.rate;
+    const panStep = 2 * Math.PI * .14 / this.rate;
     for (let i = 0; i < output[0].length; i++) {
       const raw0 = in0[i], raw1 = in1[i];
       const first = Number.isFinite(raw0) ? raw0 : 0;
@@ -322,8 +348,20 @@ class OnigiriDSPCore {
       const target = normalize && this.energy > .00004 ? Math.max(.25, Math.min(2, .14 / Math.sqrt(this.energy))) : 1;
       this.gain += (target - this.gain) / (this.rate * .2);
       const drySamples = this.drySamples;
+      if (useChorus) this.chorusPhase = (this.chorusPhase + chorusStep) % (2 * Math.PI);
+      if (useAutoPan) this.panPhase = (this.panPhase + panStep) % (2 * Math.PI);
       for (let channel = 0; channel < output.length; channel++) {
         let value = ((channel === 0 ? first : second) * (1 - this.blend) + shifted[channel] * this.blend) * this.gain;
+        if (useWarmth) {
+          const sat = Math.tanh(value * (1 + warmth * 1.4)) + warmth * .08 * value * value;
+          this.warmState[channel] += this.warmAlpha * (sat - this.warmState[channel]);
+          value = value * (1 - warmth * .45) + this.warmState[channel] * (warmth * .45);
+        }
+        if (useLofi) {
+          const tape = Math.tanh(value * (1 + lofi * 1.1));
+          this.lofiState[channel] += (this.lofiAlpha * (1 - lofi * .45)) * (tape - this.lofiState[channel]);
+          value = value * (1 - lofi * .75) + this.lofiState[channel] * (lofi * .75);
+        }
         if (useExciter) {
           const hp = this.hpAlpha * (this.hpState[channel] + value - this.prevIn[channel]);
           this.prevIn[channel] = value;
@@ -334,19 +372,35 @@ class OnigiriDSPCore {
           this.airState[channel] = air;
           value += air * exciter * .42;
         }
+        if (useChorus) {
+          this.chorusLines[channel][this.chorusCursor] = value;
+          const mod = Math.sin(this.chorusPhase + channel * 1.8);
+          const delaySamples = this.rate * (.009 + .004 * mod);
+          const idx = (this.chorusCursor - delaySamples + 2048) % 2048;
+          const i0 = Math.floor(idx), frac = idx - i0;
+          const delayed = this.chorusLines[channel][i0] * (1 - frac) + this.chorusLines[channel][(i0 + 1) & 2047] * frac;
+          value = value * (1 - chorus * .28) + delayed * (chorus * .36);
+        }
+        value *= phaseSign;
         drySamples[channel] = value;
         this.lines[channel][this.cursor] = value;
       }
       if (useCrossfeed) {
         for (let channel = 0; channel < 2; channel++) {
-          const opposite = this.lines[1 - channel][(this.cursor - this.cfDelay) & 511];
-          this.cfState[channel] += this.cfAlpha * (opposite - this.cfState[channel]);
-          output[channel][i] = drySamples[channel] * cfDry + this.cfState[channel] * cfWet;
+          const opposite = this.lines[1 - channel][(this.cursor - cfDelay) & 511];
+          this.cfState[channel] += cfAlpha * (opposite - this.cfState[channel]);
+          drySamples[channel] = drySamples[channel] * cfDry + this.cfState[channel] * cfWet;
         }
+      }
+      if (useAutoPan) {
+        const pan = Math.sin(this.panPhase) * autoPan * .55;
+        output[0][i] = drySamples[0] * (1 - Math.max(0, pan));
+        output[1][i] = drySamples[1] * (1 + Math.min(0, pan));
       } else {
         for (let channel = 0; channel < output.length; channel++) output[channel][i] = drySamples[channel];
       }
       this.cursor = (this.cursor + 1) & 511;
+      if (useChorus) this.chorusCursor = (this.chorusCursor + 1) & 2047;
     }
     return true;
   }

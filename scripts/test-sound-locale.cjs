@@ -82,3 +82,223 @@ test('OnigiriDSPCore supports exact bypass, exciter, and crossfeed', () => {
   const diff = exL.reduce((sum, v, i) => sum + Math.abs(v - dryL[i]), 0) / n;
   assert.ok(diff > .001, 'exciter adds high-frequency harmonic content');
 });
+
+test('OnigiriSound exposes new EQ presets, effectDefaults, effectPresets, clamping, and active()', () => {
+  const S = require('../app/sound-settings.js');
+  assert.ok(S && S.presets && S.effectDefaults && S.effectPresets);
+
+  for (const name of ['bassBoost', 'night', 'podcast', 'live', 'lofi']) {
+    assert.ok(Array.isArray(S.presets[name]?.bands), `EQ preset ${name} exists`);
+    assert.equal(S.presets[name].bands.length, 10);
+  }
+  for (const name of ['cinema', 'lateNight', 'headphone', 'lofiStudy', 'bassClub', 'speech']) {
+    assert.ok(S.effectPresets[name], `Effect preset ${name} exists`);
+  }
+
+  const clamped = S.settings({
+    reverbType: 'invalid',
+    earlyReflections: 999,
+    crossfeedMode: 'bad',
+    bassBoost: -50,
+    clearVoice: 150,
+    warmth: 120,
+    deEsser: -1,
+    highSmooth: 200,
+    loudness: 300,
+    nightMode: 1,
+    peakGuard: 500,
+    balance: -999,
+    mono: 1,
+    swapChannels: 1,
+    centerFocus: 999,
+    lofi: 101,
+    radio: 1,
+    chorus: -10,
+    autoPan: 150,
+    phaseInvert: 1
+  });
+  assert.equal(clamped.reverbType, 'room');
+  assert.equal(clamped.earlyReflections, 100);
+  assert.equal(clamped.crossfeedMode, 'studio');
+  assert.equal(clamped.bassBoost, 0);
+  assert.equal(clamped.clearVoice, 100);
+  assert.equal(clamped.warmth, 100);
+  assert.equal(clamped.deEsser, 0);
+  assert.equal(clamped.highSmooth, 100);
+  assert.equal(clamped.loudness, 100);
+  assert.equal(clamped.nightMode, true);
+  assert.equal(clamped.peakGuard, 100);
+  assert.equal(clamped.balance, -100);
+  assert.equal(clamped.mono, true);
+  assert.equal(clamped.swapChannels, true);
+  assert.equal(clamped.centerFocus, 100);
+  assert.equal(clamped.lofi, 100);
+  assert.equal(clamped.radio, true);
+  assert.equal(clamped.chorus, 0);
+  assert.equal(clamped.autoPan, 100);
+  assert.equal(clamped.phaseInvert, true);
+
+  assert.equal(S.active(S.settings()), false);
+  for (const patch of [
+    { earlyReflections: 20 },
+    { bassBoost: 15 },
+    { clearVoice: 25 },
+    { warmth: 20 },
+    { deEsser: 30 },
+    { highSmooth: 25 },
+    { loudness: 20 },
+    { nightMode: true },
+    { peakGuard: 40 },
+    { balance: -25 },
+    { mono: true },
+    { swapChannels: true },
+    { centerFocus: 30 },
+    { lofi: 25 },
+    { radio: true },
+    { chorus: 30 },
+    { autoPan: 40 },
+    { phaseInvert: true }
+  ]) {
+    assert.equal(S.active(S.settings(patch)), true, `active() is true for ${JSON.stringify(patch)}`);
+    assert.equal(S.active(S.settings({ ...patch, pureDirect: true })), false, `pureDirect overrides ${JSON.stringify(patch)}`);
+  }
+});
+
+test('OnigiriDSPCore extra effects process audio cleanly', () => {
+  require('../app/dsp-core.js');
+  const rate = 48000, n = 2048;
+  const inL = new Float32Array(n), inR = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    inL[i] = 0.35 * Math.sin(2 * Math.PI * 440 * i / rate);
+    inR[i] = 0.25 * Math.sin(2 * Math.PI * 660 * i / rate);
+  }
+  const dryL = new Float32Array(n), dryR = new Float32Array(n);
+  new globalThis.OnigiriDSPCore(rate).process([inL, inR], [dryL, dryR], 1, false, 0, 0, {});
+
+  const invL = new Float32Array(n), invR = new Float32Array(n);
+  new globalThis.OnigiriDSPCore(rate).process([inL, inR], [invL, invR], 1, false, 0, 0, { phaseInvert: true });
+  assert.ok(Math.abs(invL[200] + dryL[200]) < 1e-6, 'phaseInvert flips polarity');
+
+  for (const extra of [
+    { warmth: 0.8 },
+    { lofi: 0.8 },
+    { chorus: 0.8 },
+    { autoPan: 0.8 },
+    { crossfeedMode: 'wide' }
+  ]) {
+    const outL = new Float32Array(n), outR = new Float32Array(n);
+    const cf = extra.crossfeedMode ? 0.8 : 0;
+    new globalThis.OnigiriDSPCore(rate).process([inL, inR], [outL, outR], 1, false, 0, cf, extra);
+    let diff = 0;
+    for (let i = 0; i < n; i++) {
+      assert.ok(Number.isFinite(outL[i]) && Number.isFinite(outR[i]), `finite output for ${JSON.stringify(extra)}`);
+      diff += Math.abs(outL[i] - dryL[i]) + Math.abs(outR[i] - dryR[i]);
+    }
+    assert.ok(diff / n > 1e-4, `DSP extra ${JSON.stringify(extra)} modifies signal`);
+  }
+});
+
+test('mountSoundControls keeps EQ mode as first select and supports A/B compare, reset, and effect presets', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  globalThis.OnigiriSound = require('../app/sound-settings.js');
+  const createEl = (tag) => {
+    const el = {
+      tagName: String(tag).toUpperCase(),
+      children: [],
+      className: '',
+      value: '',
+      checked: false,
+      disabled: false,
+      hidden: false,
+      open: false,
+      textContent: '',
+      style: {},
+      dataset: {},
+      listeners: {},
+      classList: {
+        _set: new Set(),
+        toggle(k, force) {
+          if (force === undefined) this._set.has(k) ? this._set.delete(k) : this._set.add(k);
+          else if (force) this._set.add(k);
+          else this._set.delete(k);
+        },
+        add(...ks) { ks.forEach((k) => this._set.add(k)); },
+        remove(...ks) { ks.forEach((k) => this._set.delete(k)); },
+        contains(k) { return this._set.has(k); }
+      },
+      setAttribute(k, v) { el[k] = v; },
+      appendChild(child) { el.children.push(child); return child; },
+      append(...nodes) { nodes.forEach((n) => { if (n && typeof n === 'object') el.children.push(n); }); },
+      replaceChildren(...nodes) { el.children = []; el.append(...nodes); },
+      addEventListener(type, fn) { (el.listeners[type] ||= []).push(fn); },
+      querySelector(sel) {
+        const tagMatch = sel.toUpperCase();
+        for (const c of el.children) {
+          if (c.tagName === tagMatch) return c;
+          const nested = c.querySelector?.(sel);
+          if (nested) return nested;
+        }
+        return null;
+      },
+      querySelectorAll(sel) {
+        const res = [];
+        const walk = (node) => {
+          for (const c of node.children || []) {
+            if (c.tagName === sel.toUpperCase() || (sel.startsWith('.') && c.className.split(/\s+/).includes(sel.slice(1)))) res.push(c);
+            walk(c);
+          }
+        };
+        walk(el);
+        return res;
+      }
+    };
+    Object.defineProperty(el, 'innerHTML', {
+      get() { return ''; },
+      set(v) { if (v === '') el.children = []; }
+    });
+    return el;
+  };
+  globalThis.document = {
+    createElement: createEl,
+    createTextNode: (t) => ({ tagName: '#TEXT', textContent: String(t), children: [] })
+  };
+  const src = fs.readFileSync(path.join(__dirname, '../app/sound-controls.js'), 'utf8');
+  vm.runInThisContext(src, { filename: 'app/sound-controls.js' });
+
+  const root = createEl('div');
+  const emitted = [];
+  const ctl = globalThis.mountSoundControls(root, {}, {
+    translate: (ja) => ja,
+    onChange(next) { emitted.push(next); }
+  });
+  const selects = root.querySelectorAll('select');
+  assert.ok(selects.length >= 2, 'selects exist');
+  assert.ok(selects[0].children.some((opt) => opt.value === 'classic'), 'first select is EQ mode selector');
+
+  const abBtn = root.querySelectorAll('button').find((b) => b.textContent.includes('A/B'));
+  assert.ok(abBtn, 'A/B compare button exists');
+  abBtn.onclick();
+  assert.equal(emitted[emitted.length - 1].pureDirect, true, 'A/B compare temporarily emits pureDirect: true');
+
+  const resetBtn = root.querySelectorAll('button').find((b) => b.textContent.includes('リセット'));
+  assert.ok(resetBtn, 'Reset effects button exists');
+  ctl.replace({ bassBoost: 65, chorus: 40, mode: 'rock' });
+  resetBtn.onclick();
+  const afterReset = emitted[emitted.length - 1];
+  assert.equal(afterReset.bassBoost, 0);
+  assert.equal(afterReset.chorus, 0);
+  assert.equal(afterReset.mode, 'rock', 'Reset effects preserves EQ mode');
+
+  const fxSelect = selects.find((s) => s.children.some((opt) => opt.value === 'cinema'));
+  assert.ok(fxSelect, 'effect preset select exists');
+  fxSelect.value = 'cinema';
+  fxSelect.onchange();
+  assert.equal(emitted[emitted.length - 1].clearVoice, 55, 'Effect preset applies cinema clearVoice');
+  assert.equal(emitted[emitted.length - 1].nightMode, true, 'Effect preset applies cinema nightMode');
+  assert.equal(emitted[emitted.length - 1].reverbType, 'room', 'Effect preset applies cinema reverbType');
+
+  delete globalThis.document;
+  delete globalThis.OnigiriSound;
+});
