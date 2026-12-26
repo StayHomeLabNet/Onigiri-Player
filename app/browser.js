@@ -108,6 +108,7 @@ function renderLanguage() {
   updateBrowserRampingUI();
   if (brMedSession && $('brMedPause')) $('brMedPause').textContent = brMedSession.paused ? tr('再開','Resume') : tr('一時停止','Pause');
   if (brWorkoutSession && $('brWorkoutPause')) $('brWorkoutPause').textContent = brWorkoutSession.paused ? tr('再開','Resume') : tr('一時停止','Pause');
+  if ($('repeatLocalBtn')) syncRepeatLocalBtn();
   if (remoteMode && hostState) renderHostState();
   else status(...lastMessage);
 }
@@ -307,7 +308,7 @@ async function select(next, {manual = true,converted = false,position} = {}) {
   applyEffects();
   if (!effects && ($('browserAmbience').value !== 'off' || Number($('browserTuning').value) !== 0 ||
       OnigiriSound.active(preference.sound) || (activeTab === 'music' && brVisualizerEnabled))) enableEffects().then(applyEffects);
-  const src = '/media/'+item.id+(converted ? '?converted=1' : '');
+  const src = item.localUrl || ('/media/'+item.id+(converted ? '?converted=1' : ''));
   if (converted) {
     prepare = new AbortController();
     status('ホストで変換を準備しています…','The host is preparing a converted copy…');
@@ -421,7 +422,30 @@ $('shuffleLocal').onclick = () => {
   $('shuffleLocal').setAttribute('aria-pressed',String(localShuffle));
   savePreferences();
 };
-$('repeatLocal').onchange = () => savePreferences();
+function syncRepeatLocalBtn() {
+  const mode = ['off','one','all'].includes($('repeatLocal').value) ? $('repeatLocal').value : 'off';
+  const label = {off:tr('オフ','Off'),one:tr('1曲','Track'),all:tr('全曲','Queue')}[mode];
+  const text = tr('リピート','Repeat')+' · '+label;
+  const btn = $('repeatLocalBtn');
+  if (!btn) return;
+  btn.dataset.repeat = mode;
+  btn.setAttribute('aria-pressed',String(mode !== 'off'));
+  btn.setAttribute('aria-label',text);
+  btn.title = text;
+  if ($('repeatLocalOne')) $('repeatLocalOne').hidden = mode !== 'one';
+  if ($('repeatLocalBtnLabel')) $('repeatLocalBtnLabel').textContent = text;
+}
+$('repeatLocal').onchange = () => { syncRepeatLocalBtn(); savePreferences(); };
+if ($('repeatLocalBtn')) {
+  $('repeatLocalBtn').onclick = () => {
+    const choices = ['off','one','all'];
+    $('repeatLocal').value = choices[(choices.indexOf($('repeatLocal').value)+1)%choices.length];
+    syncRepeatLocalBtn();
+    savePreferences();
+  };
+  syncRepeatLocalBtn();
+}
+if ($('playAllLocal')) $('playAllLocal').onclick = () => { if (queue.length) select(0); };
 $('pairForm').onsubmit = async event => {
   event.preventDefault();
   const response = await request('/pair',null,'POST',undefined,{code:$('code').value});
@@ -524,7 +548,7 @@ let hostLibrarySnapshot = '';
 function renderHostLibrary() {
   const queueItems = hostState?.queue || [];
   const lists = hostState?.lists || [];
-  const show = Boolean(hostState?.control && (queueItems.length || lists.length));
+  const show = Boolean(hostState?.control);
   $('hostLibrary').hidden = !show;
   if (!show) { hostLibrarySnapshot = ''; return; }
   const snapshot = JSON.stringify({index:hostState.index,queue:queueItems,lists});
@@ -583,6 +607,22 @@ function renderHostState() {
   $('seek').disabled = !canControl || external || duration <= 0;
   $('hostSubtitle').setAttribute('aria-pressed',String(Boolean(hostState.subtitle?.enabled)));
   $('hostSubtitle').disabled = !canControl || external || !hostState.subtitle?.available;
+  const hostQueueLen = (hostState.queue || []).length;
+  const canShuffleHost = canControl && (hostQueueLen - (hostState.index >= 0 ? 1 : 0) >= 2);
+  if ($('hostShuffle')) $('hostShuffle').disabled = !canShuffleHost;
+  if ($('hostAddAllQueue')) $('hostAddAllQueue').disabled = !canControl;
+  if ($('hostRepeat')) {
+    const repeatMode = ['off','one','all'].includes(hostState.repeat) ? hostState.repeat : 'off';
+    const repeatLabel = {off:tr('オフ','Off'),one:tr('1曲','Track'),all:tr('全曲','Queue')}[repeatMode];
+    const repeatText = tr('リピート','Repeat')+' · '+repeatLabel;
+    $('hostRepeat').disabled = !canControl;
+    $('hostRepeat').dataset.repeat = repeatMode;
+    $('hostRepeat').setAttribute('aria-pressed',String(repeatMode !== 'off'));
+    $('hostRepeat').setAttribute('aria-label',repeatText);
+    $('hostRepeat').title = repeatText;
+    if ($('hostRepeatOne')) $('hostRepeatOne').hidden = repeatMode !== 'one';
+    if ($('hostRepeatLabel')) $('hostRepeatLabel').textContent = repeatText;
+  }
   if (canControl && hostState.sleep) {
     if (now > hostSleepLock) $('hostFinishTrack').checked = Boolean(hostState.sleep.finishTrack);
     $('hostSleepCancel').disabled = !hostState.sleep.active;
@@ -728,7 +768,7 @@ document.querySelectorAll('[data-browser-tab]').forEach(btn => {
   btn.onclick = () => changeMode(btn.dataset.browserTab);
 });
 async function control(action,value = 0,body) {
-  const allowExternal = ['selectTrack','selectList','sleep','purpose','meditation','workout'].includes(action);
+  const allowExternal = ['selectTrack','selectList','sleep','purpose','meditation','workout','repeat','shuffleQueue','addAllToQueue'].includes(action);
   if (!hostState?.control || (!allowExternal && hostState.external)) return;
   const response = await request('/control',body ? {action} : {action,value},'POST',undefined,body);
   if (response?.status === 401) return disconnect(true);
@@ -744,6 +784,64 @@ document.querySelectorAll('[data-meditation]').forEach(el => {
 });
 document.querySelectorAll('[data-host-workout]').forEach(el => {
   el.onclick = () => control('workout',0,{command:el.dataset.hostWorkout});
+});
+if ($('hostShuffle')) $('hostShuffle').onclick = () => control('shuffleQueue');
+if ($('hostAddAllQueue')) $('hostAddAllQueue').onclick = () => control('addAllToQueue');
+if ($('hostRepeat')) $('hostRepeat').onclick = () => {
+  const choices = ['off','one','all'];
+  const current = ['off','one','all'].includes(hostState?.repeat) ? hostState.repeat : 'off';
+  const next = choices[(choices.indexOf(current)+1)%choices.length];
+  control('repeat',0,{repeat:next});
+};
+const dropPlayableExt = /\.(mp4|m4v|mov|mkv|webm|avi|mpg|mpeg|mp3|m4a|aac|flac|wav|ogg|opus|wma)$/i;
+const dropVideoExt = /\.(mp4|m4v|mov|mkv|webm|avi|mpg|mpeg)$/i;
+async function collectDroppedFiles(dataTransfer) {
+  const collected = [];
+  async function walkEntry(entry) {
+    if (!entry) return;
+    if (entry.isFile) {
+      const file = await new Promise(res => entry.file(res, () => res(null)));
+      if (file && dropPlayableExt.test(file.name)) collected.push(file);
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader();
+      let batch;
+      do {
+        batch = await new Promise(res => reader.readEntries(res, () => res([])));
+        for (const child of batch) await walkEntry(child);
+      } while (batch.length);
+    }
+  }
+  const itemsList = [...(dataTransfer?.items || [])];
+  const entries = itemsList.map(it => it.webkitGetAsEntry?.()).filter(Boolean);
+  if (entries.length) {
+    for (const entry of entries) await walkEntry(entry);
+  } else {
+    for (const file of [...(dataTransfer?.files || [])]) {
+      if (dropPlayableExt.test(file.name)) collected.push(file);
+    }
+  }
+  return collected;
+}
+document.addEventListener('dragover',event => {
+  if (!remoteMode && event.dataTransfer?.types?.includes('Files')) event.preventDefault();
+});
+document.addEventListener('drop',async event => {
+  if (remoteMode || !event.dataTransfer?.files?.length) return;
+  event.preventDefault();
+  const dropped = await collectDroppedFiles(event.dataTransfer);
+  if (!dropped.length) return;
+  const startIdx = queue.length;
+  for (const file of dropped) {
+    queue.push({
+      id:'drop-'+Math.random().toString(36).slice(2,10),
+      name:file.name,
+      localUrl:URL.createObjectURL(file),
+      video:dropVideoExt.test(file.name)
+    });
+  }
+  renderLocalLibrary();
+  renderBrowserMusicList();
+  select(startIdx);
 });
 function updateLocalABStatus() {
   if (!$('localABStatus')) return;

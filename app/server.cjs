@@ -185,6 +185,10 @@ async function startServer({address, files, shared, state, control:dispatchContr
           } else if (action === 'selectList') {
             const list = host.lists?.find(list => list.index === value);
             if (!list?.ids?.length || !list.ids.every(id => allowed(session,id))) return send(403,{});
+          } else if (action === 'shuffleQueue') {
+            if (!host.queue?.length || !host.queue.every(item => allowed(session,item.id))) return send(403,{});
+          } else if (action === 'addAllToQueue') {
+            if (!sessions.get(session)?.sharedIds?.length) return send(403,{});
           } else if (action === 'next' || action === 'previous') {
             const queue = host.queue?.filter(item => allowed(session,item.id)) || [];
             const target = action === 'next' ? queue.find(item => item.index > host.index) : queue.findLast(item => item.index < host.index);
@@ -259,6 +263,23 @@ async function startServer({address, files, shared, state, control:dispatchContr
             return send(200,{});
           }
         }
+        if (action === 'repeat') {
+          const body = await readJsonBody(req, 512);
+          if (['off','one','all'].includes(body?.repeat)) {
+            if (!control({action,value:body.repeat})) return send(403,{});
+            return send(200,{});
+          }
+        }
+        if (action === 'shuffleQueue') {
+          if (!control({action,value:0})) return send(403,{});
+          return send(200,{});
+        }
+        if (action === 'addAllToQueue') {
+          const sharedIds = sessions.get(session)?.sharedIds;
+          const ids = sharedIds ? [...sharedIds] : null;
+          if (!control({action,value:ids})) return send(403,{});
+          return send(200,{});
+        }
         if (action === 'sound') {
           const body = await readJsonBody(req, 4096);
           if (body?.sound && typeof body.sound === 'object' && !Array.isArray(body.sound)) {
@@ -308,7 +329,7 @@ async function startServer({address, files, shared, state, control:dispatchContr
       const visible = allowed(session,host.currentId);
       const queue = (host.queue || []).filter(item => allowed(session,item.id));
       const lists = (host.lists || []).filter(list => list.ids?.length && list.ids.every(id => allowed(session,id)));
-      return send(200,{...(visible ? host : {title:'',time:0,duration:0,playing:false,external:true,index:host.index}),queue,lists,control});
+      return send(200,{...(visible ? host : {title:'',time:0,duration:0,playing:false,external:true,index:host.index,repeat:host.repeat}),queue,lists,control});
     }
     if (url.pathname.startsWith('/media/')) {
       const id = url.pathname.slice(7);

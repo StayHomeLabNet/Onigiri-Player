@@ -295,7 +295,15 @@ html:has(.browser-app),.browser-app {width:100%;max-width:100%;overflow-x:clip}
 .host-sleep-controls {gap:.45rem;margin-top:.6rem}
 #hostSleepStatus {color:var(--muted);font-variant-numeric:tabular-nums}
 .host-library {margin-top:1rem;padding-top:.65rem;border-top:1px solid var(--line);text-align:left;display:grid;gap:.85rem}
+.host-section-head {display:flex;align-items:center;justify-content:space-between;gap:.5rem;margin-bottom:.45rem}
 .host-library h3 {font-size:.95rem;margin:0 0 .45rem;color:var(--muted)}
+.host-section-head h3 {margin:0}
+.transport-icon-action {position:relative;display:inline-flex;align-items:center;justify-content:center;gap:.3rem;min-width:38px;min-height:34px;padding:.35rem .5rem}
+.transport-action-icon {display:inline-flex;align-items:center;justify-content:center;font-size:1.15rem;line-height:1;font-weight:700}
+.transport-icon-action[data-repeat="off"] .transport-action-icon {opacity:.58;color:var(--muted)}
+.transport-icon-action[aria-pressed="true"] {border-color:var(--accent);background:var(--soft);color:var(--accent)}
+.repeat-one-badge {position:absolute;right:3px;bottom:2px;min-width:13px;height:13px;padding:0 3px;border-radius:999px;background:var(--accent);color:#0b1020;font-size:.62rem;line-height:13px;font-weight:800;text-align:center;pointer-events:none}
+.transport-action-label {position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .host-library .items {max-height:220px;overflow:auto}
 .host-library .items li {display:flex;align-items:center}
 .host-library .items button {width:100%;text-align:left;overflow-wrap:anywhere;word-break:break-word;display:flex;justify-content:space-between;align-items:center;gap:.5rem}

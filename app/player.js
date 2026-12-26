@@ -2797,6 +2797,7 @@ function publishHostState(force = false, now = Date.now()) {
   const currentDur = Number.isFinite(playbackLength()) ? playbackLength() : 0;
   api.state({title:current ? itemName(current.id) : '',time:currentPos,duration:currentDur,
     currentId:current?.id,playing:available && !playbackPaused(),volume:Number(value('volume')),speed:Number(value('fineSpeed')),external:Boolean(current?.youtube),
+    repeat:['off','one','all'].includes(value('repeat')) ? value('repeat') : 'off',
     purpose:state.purpose,
     subtitle:{available:$('subtitleTrack').options.length > 1,enabled:Boolean(value('subtitleTrack')),label:$('subtitleTrack').selectedOptions[0]?.textContent || ''},
     tuning:Number(value('tuning')),ambience,ambienceVolume:topVolume,sound:state.sound,sleep,
@@ -4559,6 +4560,19 @@ function wire() {
       else if (command === 'pause') $('workoutPause').click();
       else if (command === 'skip') $('workoutSkip').click();
       else if (command === 'end') $('workoutEnd').click();
+    } else if (action === 'repeat') {
+      if (['off','one','all'].includes(argument)) {
+        write('repeat',argument);
+        $('repeat').dispatchEvent(new Event('input',{bubbles:true}));
+        $('repeat').dispatchEvent(new Event('change',{bubbles:true}));
+        updateTime(); save();
+      }
+    } else if (action === 'shuffleQueue') {
+      shuffleQueue();
+    } else if (action === 'addAllToQueue') {
+      const allowedSet = Array.isArray(argument) ? new Set(argument) : null;
+      const ids = [...items.values()].filter(item => !item.missing && (!allowedSet || allowedSet.has(item.id))).map(item => item.id);
+      if (ids.length) appendToQueue(ids);
     } else if (action === 'purpose') {
       if (purposes.includes(argument)) {
         state.purpose = argument;

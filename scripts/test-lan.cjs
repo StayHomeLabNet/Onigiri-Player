@@ -270,3 +270,66 @@ test(`LAN ${protocol}: pairing, sharing, host permissions, and revocation`, {ski
   await assert.rejects(() => get('/library',headers));
 });
 }
+
+test('LAN host controls support repeat, shuffleQueue, addAllToQueue and browser UI parity',async (t) => {
+  const {readFileSync} = require('node:fs');
+  const html = readFileSync(require.resolve('../app/browser.html'),'utf8');
+  const browserJs = readFileSync(require.resolve('../app/browser.js'),'utf8');
+  assert.match(html,/id="hostShuffle"[^>]*transport-icon-action/);
+  assert.match(html,/id="hostRepeat"[^>]*data-repeat="off"/);
+  assert.match(html,/id="hostAddAllQueue"/);
+  assert.match(html,/id="repeatLocalBtn"[^>]*data-repeat="off"/);
+  assert.match(html,/id="playAllLocal"/);
+  assert.match(browserJs,/webkitGetAsEntry/);
+
+  const ip = Object.values(networkInterfaces()).flat().find(i => i.family === 'IPv4' && !i.internal)?.address;
+  if (!ip) return;
+  const received = [];
+  const server = await startServer({
+    address:ip,
+    files:new Map([['a',{name:'A',path:__filename}],['b',{name:'B',path:__filename}]]),
+    shared:() => new Set(['a','b']),
+    state:() => ({
+      currentId:'a',
+      index:0,
+      repeat:'one',
+      queue:[{id:'a',index:0,name:'A'},{id:'b',index:1,name:'B'}],
+      lists:[]
+    }),
+    control:cmd => { received.push(cmd); return true; }
+  });
+  t.after(() => server.close());
+  const req = async (method,p,headers = {},body) => {
+    const res = await fetch(server.url+p,{
+      method,
+      headers:{Origin:server.url,...(body ? {'Content-Type':'application/json'} : {}),...headers},
+      body:body ? JSON.stringify(body) : undefined
+    });
+    return {status:res.status,json:await res.json().catch(() => ({}))};
+  };
+  const pairRes = await fetch(server.url+'/pair',{
+    method:'POST',
+    headers:{Origin:server.url,'Content-Type':'application/json'},
+    body:JSON.stringify({code:server.code})
+  });
+  assert.equal(pairRes.status,200);
+  const cookie = {Cookie:pairRes.headers.get('set-cookie').split(';')[0]};
+  const devId = server.devices()[0]?.id;
+  assert.ok(devId);
+  server.permission(devId,true);
+  server.configureDevice(devId,{sharedIds:['a']});
+  assert.equal((await req('GET','/state',cookie)).json.repeat,'one');
+  assert.equal((await req('POST','/control?action=repeat',cookie,{repeat:'all'})).status,200);
+  assert.equal((await req('POST','/control?action=repeat',cookie,{repeat:'invalid'})).status,403);
+  assert.equal((await req('POST','/control?action=shuffleQueue',cookie)).status,403,'restricted session cannot shuffle unshared queue');
+  assert.equal((await req('POST','/control?action=addAllToQueue',cookie)).status,200);
+  server.configureDevice(devId,{sharedIds:null});
+  assert.equal((await req('POST','/control?action=shuffleQueue',cookie)).status,200);
+  assert.equal((await req('POST','/control?action=addAllToQueue',cookie)).status,200);
+  assert.deepEqual(received,[
+    {action:'repeat',value:'all'},
+    {action:'addAllToQueue',value:['a']},
+    {action:'shuffleQueue',value:0},
+    {action:'addAllToQueue',value:null}
+  ]);
+});

@@ -86,6 +86,8 @@ const OnigiriLocale = (() => {
     "Stillness (min)": ["静坐（分钟）", "靜坐（分鐘）", "고요함(분)", "Quietud (min)", "Calme (min)", "Stille (Min.)"],
     "Apply phase times": ["应用阶段时间", "套用階段時間", "단계 시간 적용", "Aplicar tiempos de fase", "Appliquer les durées", "Phasenzeiten anwenden"],
     "Pause": ["暂停", "暫停", "일시 정지", "Pausar", "Pause", "Pause"],
+    "Play all": ["全部播放", "全部播放", "모두 재생", "Reproducir todo", "Tout lire", "Alle abspielen"],
+    "Add all to queue": ["全部添加到队列", "全部加入佇列", "모두 대기열에 추가", "Añadir todo a la cola", "Tout ajouter à la file", "Alle zur Warteschlange hinzufügen"],
     "Start session": ["开始会话", "開始工作階段", "세션 시작", "Iniciar sesión", "Démarrer la séance", "Sitzung starten"],
     "End session": ["结束会话", "結束工作階段", "세션 종료", "Terminar sesión", "Terminer la séance", "Sitzung beenden"],
     "Sound cue for breathing": ["呼吸提示音", "呼吸提示音", "호흡 안내음", "Señal sonora de respiración", "Signal sonore de respiration", "Atemsignal"],
