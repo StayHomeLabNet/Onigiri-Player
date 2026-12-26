@@ -182,6 +182,18 @@ test('openFiles menu item and registerFolder subfolder/maxFiles options',async (
 
     const unlimited = await ctx.registerFolder(tmpRoot,{includeSubfolders:true,maxFiles:0});
     assert.equal(unlimited.paths.length,3);
+
+    ctx.options = {folderIncludeSubfolders:false,folderMaxFiles:2000};
+    ctx.register = paths => paths.map(p => ({id:p,path:p}));
+    const droppedDir = await ctx.registerDropped([tmpRoot]);
+    assert.equal(droppedDir.fileEntries.length,0);
+    assert.deepEqual(Array.from(droppedDir.folderEntries.map(x => x.path)),[
+      path.join(tmpRoot,'a.mp3'),
+      path.join(tmpRoot,'b.mp4')
+    ]);
+    const droppedMixed = await ctx.registerDropped([path.join(tmpRoot,'sub','c.flac'),tmpRoot],{includeSubfolders:true});
+    assert.equal(droppedMixed.fileEntries.length,1);
+    assert.equal(droppedMixed.folderEntries.length,3);
   } finally {
     await fsp.rm(tmpRoot,{recursive:true,force:true});
   }

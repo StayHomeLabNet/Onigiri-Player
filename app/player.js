@@ -4416,9 +4416,15 @@ function wire() {
     if (!event.dataTransfer.files.length) return;
     event.preventDefault();
     try {
-      const entries = await api.drop();
-      if (entries.length) enqueue(entries,entries.length === 1);
-      else status(tr('対応するメディアファイルがありません。','No supported media files.'));
+      const result = await api.drop({
+        includeSubfolders:Boolean(state.folderIncludeSubfolders),
+        maxFiles:Number.isFinite(Number(state.folderMaxFiles)) ? Number(state.folderMaxFiles) : 2000
+      });
+      const fileEntries = Array.isArray(result) ? result : (result?.fileEntries || []);
+      const folderEntries = Array.isArray(result) ? [] : (result?.folderEntries || []);
+      if (folderEntries.length) addFilesToLibrary(folderEntries);
+      if (fileEntries.length) enqueue(fileEntries,fileEntries.length === 1);
+      if (!fileEntries.length && !folderEntries.length) status(tr('対応するメディアファイルがありません。','No supported media files.'));
     } catch (error) { status(error.message); }
   });
   document.addEventListener('keydown',event => {

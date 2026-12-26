@@ -81,6 +81,27 @@ async function registerFolder(root, folderOptions = {}) {
   }
   return register(paths,root);
 }
+async function registerDropped(paths, folderOptions = {}) {
+  const filePaths = [], dirPaths = [];
+  for (const target of Array.isArray(paths) ? paths : []) {
+    const stat = await fs.stat(target).catch(() => null);
+    if (stat?.isDirectory()) dirPaths.push(target);
+    else if (stat?.isFile()) filePaths.push(target);
+  }
+  const fileEntries = filePaths.length ? await register(filePaths) : [];
+  const folderEntries = [];
+  const seen = new Set();
+  const folderOpts = {
+    includeSubfolders:Boolean(folderOptions?.includeSubfolders ?? options.folderIncludeSubfolders ?? false),
+    maxFiles:folderOptions?.maxFiles ?? options.folderMaxFiles ?? 2000
+  };
+  for (const dir of dirPaths) {
+    for (const item of await registerFolder(dir,folderOpts)) {
+      if (!seen.has(item.id)) { seen.add(item.id); folderEntries.push(item); }
+    }
+  }
+  return {fileEntries,folderEntries};
+}
 const interfaces = () => Object.values(os.networkInterfaces()).flat().filter(item => item.family === 'IPv4' && !item.internal).map(item => item.address);
 const settings = () => ({version:app.getVersion(),aiProviders:aiSupport.providers,ttsProviders:tts.providers,files:[...files.values()].map(publicItem),options,shared:[...shared], conversion: Boolean(config().convert),subtitleShares:[...files.values()].filter(item => item.subtitles?.length).map(item => item.id),url:loopback.url,key:loopback.desktopKey});
 function persist() {
@@ -633,7 +654,7 @@ app.whenReady().then(async () => {
     const selected = await dialog.showOpenDialog(window,{properties:['openFile','multiSelections'],filters:[{name:translated('メディア','Media'),extensions:mediaExtensions}]});
     return register(selected.filePaths);
   });
-  handle('drop', paths => register(paths));
+  handle('drop', (paths, folderOptions) => registerDropped(paths,folderOptions));
   handle('openFolder',async folderOptions => {
     const selected = await dialog.showOpenDialog(window,{properties:['openDirectory']});
     if (selected.canceled) return [];

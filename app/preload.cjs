@@ -26,10 +26,10 @@ let droppedPaths = [];
 window.addEventListener('drop',event => {
   droppedPaths = Array.from(event.dataTransfer?.files || [],file => webUtils.getPathForFile(file)).filter(Boolean);
 },true);
-api.drop = () => {
+api.drop = folderOptions => {
   const paths = droppedPaths;
   droppedPaths = [];
-  return ipcRenderer.invoke('drop',paths);
+  return ipcRenderer.invoke('drop',paths,folderOptions);
 };
 api.onMenu = callback => ipcRenderer.on('menu',(_event,value) => callback(value));
 api.onControl = callback => ipcRenderer.on('control',(_event,value) => callback(value));
