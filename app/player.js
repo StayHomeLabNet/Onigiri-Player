@@ -2720,10 +2720,13 @@ function syncAttr(el, name, value) {
   if (el.getAttribute(name) !== value) el.setAttribute(name,value);
 }
 function updateTime() {
-  const repeatLabel = {off:tr('オフ','Off'),one:tr('1曲','Track'),all:tr('全曲','Queue')}[value('repeat')];
+  const repeatMode = ['off','one','all'].includes(value('repeat')) ? value('repeat') : 'off';
+  const repeatLabel = {off:tr('オフ','Off'),one:tr('1曲','Track'),all:tr('全曲','Queue')}[repeatMode];
   const repeatText = tr('リピート','Repeat')+' · '+repeatLabel;
   if ($('footerRepeatLabel').textContent !== repeatText) $('footerRepeatLabel').textContent = repeatText;
-  syncAttr($('footerRepeat'),'aria-pressed',String(value('repeat') !== 'off'));
+  if ($('footerRepeat').dataset.repeat !== repeatMode) $('footerRepeat').dataset.repeat = repeatMode;
+  if ($('footerRepeatOne') && $('footerRepeatOne').hidden !== (repeatMode !== 'one')) $('footerRepeatOne').hidden = repeatMode !== 'one';
+  syncAttr($('footerRepeat'),'aria-pressed',String(repeatMode !== 'off'));
   syncAttr($('footerRepeat'),'aria-label',repeatText);
   if ($('footerRepeat').dataset.tooltip !== repeatText) $('footerRepeat').dataset.tooltip = repeatText;
   const bookmarkAvailable = Boolean(current && !current.youtube);
@@ -4403,6 +4406,7 @@ function wire() {
   $('footerRepeat').onclick = () => {
     const choices = ['off','one','all'];
     write('repeat',choices[(choices.indexOf(value('repeat'))+1)%choices.length]);
+    $('repeat').dispatchEvent(new Event('input',{bubbles:true}));
     $('repeat').dispatchEvent(new Event('change',{bubbles:true}));
     updateTime(); save();
   };

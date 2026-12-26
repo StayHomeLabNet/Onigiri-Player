@@ -460,8 +460,15 @@
 .transport-buttons {flex-wrap:wrap}
 .desktop-player:not(.advanced-controls) .advanced-transport,.desktop-player.mini .advanced-transport {display:none}
 .transport-buttons .advanced-transport {font-size:.76rem}
-.transport-icon-action {display:inline-flex; align-items:center; justify-content:center; gap:.3rem; min-width:38px; min-height:34px; padding:.35rem .5rem}
+.transport-icon-action {position:relative; display:inline-flex; align-items:center; justify-content:center; gap:.3rem; min-width:38px; min-height:34px; padding:.35rem .5rem}
 .transport-action-icon {font-size:1.15rem; line-height:1; font-weight:700}
+#footerRepeat[data-repeat="off"] .transport-action-icon {opacity:.58; color:var(--muted)}
+#footerRepeat[aria-pressed="true"] {border-color:var(--accent); background:var(--soft); color:var(--accent)}
+.repeat-one-badge {
+  position:absolute; right:3px; bottom:2px; min-width:13px; height:13px; padding:0 3px;
+  border-radius:999px; background:var(--accent); color:var(--action-ink);
+  font-size:.62rem; line-height:13px; font-weight:800; text-align:center; pointer-events:none
+}
 .transport-action-label {position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0}
 #footerSleepStatus {color:var(--accent); font-variant-numeric:tabular-nums}
 #sleepPopover:popover-open {padding:.85rem; max-width:calc(100vw - 1rem)}

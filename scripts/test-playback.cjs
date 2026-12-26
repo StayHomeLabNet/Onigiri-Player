@@ -202,3 +202,12 @@ test('multiple panic keys: backwards compatibility, deduplication, and matching'
   assert.equal(context.matchPanicShortcut({code:'KeyH',ctrlKey:true,altKey:false,shiftKey:true,metaKey:false,repeat:false}),true);
   assert.equal(context.matchPanicShortcut({code:'KeyH',ctrlKey:false,altKey:false,shiftKey:false,metaKey:false,repeat:false}),false);
 });
+
+test('footerRepeat displays distinct off, one, and all states',() => {
+  const html = fs.readFileSync(require.resolve('../app/index.html'),'utf8');
+  assert.match(html,/id="footerRepeat"[^>]*data-repeat="off"/);
+  assert.match(html,/id="footerRepeatOne"[^>]*hidden/);
+  assert.match(player,/footerRepeat'\)\.dataset\.repeat\s*=\s*repeatMode/);
+  assert.match(player,/footerRepeatOne'\)\.hidden\s*=\s*repeatMode !== 'one'/);
+  assert.match(player,/\$\('footerRepeat'\)\.onclick[\s\S]*?new Event\('input'/);
+});
