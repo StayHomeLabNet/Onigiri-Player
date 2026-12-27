@@ -293,6 +293,7 @@ test('LAN host controls support repeat, shuffleQueue, addAllToQueue and browser 
       currentId:'a',
       index:0,
       repeat:'one',
+      shuffle:true,
       queue:[{id:'a',index:0,name:'A'},{id:'b',index:1,name:'B'}],
       lists:[]
     }),
@@ -319,6 +320,7 @@ test('LAN host controls support repeat, shuffleQueue, addAllToQueue and browser 
   server.permission(devId,true);
   server.configureDevice(devId,{sharedIds:['a']});
   assert.equal((await req('GET','/state',cookie)).json.repeat,'one');
+  assert.equal((await req('GET','/state',cookie)).json.shuffle,true);
   assert.equal((await req('POST','/control?action=repeat',cookie,{repeat:'all'})).status,200);
   assert.equal((await req('POST','/control?action=repeat',cookie,{repeat:'invalid'})).status,403);
   assert.equal((await req('POST','/control?action=shuffleQueue',cookie)).status,403,'restricted session cannot shuffle unshared queue');

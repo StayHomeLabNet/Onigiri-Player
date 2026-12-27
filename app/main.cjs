@@ -248,7 +248,7 @@ async function createWindow() {
   const session = window.webContents.session;
   const permit = (contents,permission,{isMainFrame,requestingUrl} = {}) => {
     if (contents !== window?.webContents || contents.getURL() !== mainPageUrl) return false;
-    if (isMainFrame) return ['fullscreen','loopback-network','local-network-access'].includes(permission);
+    if (isMainFrame) return ['fullscreen','loopback-network','local-network-access','speaker-selection','media'].includes(permission);
     const url = URL.parse(requestingUrl || '');
     if (url?.origin === 'https://www.youtube-nocookie.com') return ['fullscreen','mediaKeySystem'].includes(permission);
     return permission === 'fullscreen' && url?.origin === loopback.url && /^\/youtube\/[\w-]{11}$/.test(url.pathname);

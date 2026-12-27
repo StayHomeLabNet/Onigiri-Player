@@ -39,7 +39,15 @@ for (const field of soundFields) if (preference[field] !== undefined) $(field).v
 speedOption($('speed'),preference.speed ?? 1);
 applyPlaybackSpeed();
 let localShuffle = Boolean(preference.shuffleLocal);
-$('shuffleLocal').setAttribute('aria-pressed',String(localShuffle));
+function syncShuffleLocalBtn() {
+  const btn = $('shuffleLocal');
+  if (!btn) return;
+  const text = tr('シャッフル','Shuffle')+' · '+(localShuffle ? tr('オン','On') : tr('オフ','Off'));
+  btn.setAttribute('aria-pressed',String(localShuffle));
+  btn.setAttribute('aria-label',text);
+  btn.title = text;
+}
+syncShuffleLocalBtn();
 if (Number.isFinite(preference.volume)) media.volume = Math.min(1,Math.max(0,preference.volume));
 brAmbienceLevels.music = media.volume;
 if ($('localVolume')) $('localVolume').value = String(media.volume);
@@ -109,6 +117,7 @@ function renderLanguage() {
   if (brMedSession && $('brMedPause')) $('brMedPause').textContent = brMedSession.paused ? tr('再開','Resume') : tr('一時停止','Pause');
   if (brWorkoutSession && $('brWorkoutPause')) $('brWorkoutPause').textContent = brWorkoutSession.paused ? tr('再開','Resume') : tr('一時停止','Pause');
   if ($('repeatLocalBtn')) syncRepeatLocalBtn();
+  syncShuffleLocalBtn();
   if (remoteMode && hostState) renderHostState();
   else status(...lastMessage);
 }
@@ -419,7 +428,7 @@ function advance(step, manual = true) {
 $('browserFilter').oninput = renderLocalLibrary;
 $('shuffleLocal').onclick = () => {
   localShuffle = !localShuffle;
-  $('shuffleLocal').setAttribute('aria-pressed',String(localShuffle));
+  syncShuffleLocalBtn();
   savePreferences();
 };
 function syncRepeatLocalBtn() {
@@ -609,7 +618,14 @@ function renderHostState() {
   $('hostSubtitle').disabled = !canControl || external || !hostState.subtitle?.available;
   const hostQueueLen = (hostState.queue || []).length;
   const canShuffleHost = canControl && (hostQueueLen - (hostState.index >= 0 ? 1 : 0) >= 2);
-  if ($('hostShuffle')) $('hostShuffle').disabled = !canShuffleHost;
+  if ($('hostShuffle')) {
+    const hostShuffleOn = Boolean(hostState.shuffle);
+    const hostShuffleText = tr('シャッフル','Shuffle')+' · '+(hostShuffleOn ? tr('オン','On') : tr('オフ','Off'));
+    $('hostShuffle').disabled = !canShuffleHost;
+    $('hostShuffle').setAttribute('aria-pressed',String(hostShuffleOn));
+    $('hostShuffle').setAttribute('aria-label',hostShuffleText);
+    $('hostShuffle').title = hostShuffleText;
+  }
   if ($('hostAddAllQueue')) $('hostAddAllQueue').disabled = !canControl;
   if ($('hostRepeat')) {
     const repeatMode = ['off','one','all'].includes(hostState.repeat) ? hostState.repeat : 'off';

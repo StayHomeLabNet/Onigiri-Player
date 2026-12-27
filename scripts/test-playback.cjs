@@ -224,13 +224,20 @@ test('footerRepeat displays distinct off, one, and all states',() => {
   assert.match(player,/\$\('footerRepeat'\)\.onclick[\s\S]*?new Event\('input'/);
 });
 
-test('footerShuffle syncs disabled state and triggers shuffleQueue',() => {
+test('footerShuffle syncs disabled state, aria-pressed, and triggers shuffleQueue',() => {
   const html = fs.readFileSync(require.resolve('../app/index.html'),'utf8');
-  assert.match(html,/id="footerShuffle"[^>]*transport-icon-action/);
+  assert.match(html,/id="footerShuffle"[^>]*aria-pressed="false"/);
   assert.match(player,/\$\('footerShuffle'\)\)\s*\$\('footerShuffle'\)\.disabled\s*=\s*shuffleDisabled/);
+  assert.match(player,/syncAttr\(\$\('footerShuffle'\),'aria-pressed',String\(shuffleOn\)\)/);
   assert.match(player,/\$\('footerShuffle'\)\)\s*\$\('footerShuffle'\)\.onclick\s*=\s*shuffleQueue/);
 });
 
 test('library tab context menu includes Add all to queue',() => {
   assert.match(player,/mediaViewMenuItems\(view\)[\s\S]*?'すべてキューに追加','Add all to queue'[\s\S]*?appendToQueue\(allIds\)/);
+});
+
+test('main.cjs permits speaker-selection and media on main frame for audio output devices',() => {
+  const mainCjs = fs.readFileSync(require.resolve('../app/main.cjs'),'utf8');
+  assert.match(mainCjs,/if \(isMainFrame\) return \[[^\]]*'speaker-selection'[^\]]*'media'[^\]]*\]\.includes\(permission\)/);
+  assert.match(player,/addEventListener\?\.\('devicechange',\s*refreshAudioDevices\)/);
 });

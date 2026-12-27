@@ -88,6 +88,8 @@ const OnigiriLocale = (() => {
     "Pause": ["暂停", "暫停", "일시 정지", "Pausar", "Pause", "Pause"],
     "Play all": ["全部播放", "全部播放", "모두 재생", "Reproducir todo", "Tout lire", "Alle abspielen"],
     "Add all to queue": ["全部添加到队列", "全部加入佇列", "모두 대기열에 추가", "Añadir todo a la cola", "Tout ajouter à la file", "Alle zur Warteschlange hinzufügen"],
+    "Shuffle · Off": ["随机播放 · 关", "隨機播放 · 關", "셔플 · 끔", "Aleatorio · Desactivado", "Aléatoire · Désactivé", "Zufallswiedergabe · Aus"],
+    "Shuffle · On": ["随机播放 · 开", "隨機播放 · 開", "셔플 · 켬", "Aleatorio · Activado", "Aléatoire · Activé", "Zufallswiedergabe · Ein"],
     "Start session": ["开始会话", "開始工作階段", "세션 시작", "Iniciar sesión", "Démarrer la séance", "Sitzung starten"],
     "End session": ["结束会话", "結束工作階段", "세션 종료", "Terminar sesión", "Terminer la séance", "Sitzung beenden"],
     "Sound cue for breathing": ["呼吸提示音", "呼吸提示音", "호흡 안내음", "Señal sonora de respiración", "Signal sonore de respiration", "Atemsignal"],

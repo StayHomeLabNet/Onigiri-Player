@@ -17,7 +17,7 @@ const outputProfiles = {
   headphones:{crossfeed:35,width:100,compressor:0,reverb:8,lowCut:0},
   night:{crossfeed:40,width:95,compressor:45,reverb:0,lowCut:60}
 };
-const defaults = {purpose:'video',complexity:'standard',drawerOpen:true,drawerWidth:0,musicBrowseTab:'queue',tab:'queue',queueView:'queue',librarySort:'name',libraryFilterType:'all',language:OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language),theme:'dark',queue:[],index:-1,history:[],positions:{},trackSettings:{},favorites:[],playCounts:{},visualizer:true,visualizerStyle:'spectrum',meditationStats:{sessions:0,minutes:0},meditationPresets:[],meditationHistory:[],workoutHistory:[],modeVisibility:{relax:true,meditation:true,workout:true},lanModes:{relax:true,meditation:true,workout:true},rampingPresets:[],panicKey:'',panicKeys:[],panicDisplay:'black',panicText:'',panicImage:'',skippedVersion:'',lists:[],notes:[],metadata:{},presets:{},relaxScenes:[],mixerMutes:{},aiPromptHistory:[],audioDeviceId:'',deviceProfiles:{},crossfadeSeconds:0,shadowingMode:false,watchFolders:[],folderIncludeSubfolders:false,folderMaxFiles:2000,trayOnClose:false,miniAlwaysOnTop:false,miniOpacity:1};
+const defaults = {purpose:'video',complexity:'standard',drawerOpen:true,drawerWidth:0,musicBrowseTab:'queue',tab:'queue',queueView:'queue',librarySort:'name',libraryFilterType:'all',language:OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language),theme:'dark',queue:[],index:-1,shuffle:false,history:[],positions:{},trackSettings:{},favorites:[],playCounts:{},visualizer:true,visualizerStyle:'spectrum',meditationStats:{sessions:0,minutes:0},meditationPresets:[],meditationHistory:[],workoutHistory:[],modeVisibility:{relax:true,meditation:true,workout:true},lanModes:{relax:true,meditation:true,workout:true},rampingPresets:[],panicKey:'',panicKeys:[],panicDisplay:'black',panicText:'',panicImage:'',skippedVersion:'',lists:[],notes:[],metadata:{},presets:{},relaxScenes:[],mixerMutes:{},aiPromptHistory:[],audioDeviceId:'',deviceProfiles:{},crossfadeSeconds:0,shadowingMode:false,watchFolders:[],folderIncludeSubfolders:false,folderMaxFiles:2000,trayOnClose:false,miniAlwaysOnTop:false,miniOpacity:1};
 const workoutPlans = {
   core:{name:'体幹を作る',entries:[['デッドバグ',30,'仰向けで腰を床に近づけ、呼吸を止めずに手足をゆっくり動かします。'],['プランク',30,'頭からかかとまで一直線。お腹を引き締め、腰を反らさないでください。'],['サイドプランク（右）',20,'右ひじを肩の下に置き、体を一直線に保ちます。'],['サイドプランク（左）',20,'左ひじを肩の下に置き、体を一直線に保ちます。'],['バードドッグ',30,'四つ這いで対角の手足を伸ばし、骨盤を安定させます.']]},
   posture:{name:'姿勢・肩まわり',entries:[['キャット・カウ',40,'背中を丸め、次に胸を開きます。呼吸に合わせてゆっくり動きます。'],['肩回し',40,'肩をすくめず、大きな円を描くように回します。'],['バードドッグ',30,'背中を長く保ち、腰をひねらないようにします。'],['ヒップリフト',40,'かかとで床を押し、お尻を締めて骨盤を持ち上げます。']]},
@@ -719,14 +719,29 @@ function move(from,to) {
   gapless?.schedule();
   save(); renderLists();
 }
+let preShuffleQueue = null;
 function shuffleQueue() {
-  const slots = state.queue.map((_,index) => index).filter(index => index !== state.index);
-  for (let i=slots.length-1;i>0;i--) {
-    const a = slots[i], b = slots[Math.floor(Math.random()*(i+1))];
-    [state.queue[a],state.queue[b]] = [state.queue[b],state.queue[a]];
+  const next = !state.shuffle;
+  state.shuffle = next;
+  if (next) {
+    preShuffleQueue = [...state.queue];
+    const slots = state.queue.map((_,index) => index).filter(index => index !== state.index);
+    for (let i=slots.length-1;i>0;i--) {
+      const a = slots[i], b = slots[Math.floor(Math.random()*(i+1))];
+      [state.queue[a],state.queue[b]] = [state.queue[b],state.queue[a]];
+    }
+  } else if (Array.isArray(preShuffleQueue)) {
+    const currentId = state.index >= 0 ? state.queue[state.index] : null;
+    const remaining = new Set(state.queue);
+    const restored = preShuffleQueue.filter(id => remaining.delete(id));
+    restored.push(...remaining);
+    state.queue = restored;
+    if (currentId !== null) state.index = state.queue.indexOf(currentId);
+    preShuffleQueue = null;
   }
   gapless?.schedule();
   renderLists();
+  updateTime();
   save();
 }
 function remove(index) {
@@ -1279,8 +1294,12 @@ async function refreshAudioDevices() {
   try {
     const devices = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audiooutput');
     const selected = state?.audioDeviceId || '';
-    selectEl.replaceChildren(option(tr('システム既定','System default'),''));
-    const seen = new Set(['']);
+    const defaultDev = devices.find(d => d.deviceId === 'default');
+    const defaultLabel = defaultDev?.label
+      ? `${tr('システム既定','System default')} (${defaultDev.label.replace(/^Default\s*-\s*/i,'')})`
+      : tr('システム既定','System default');
+    selectEl.replaceChildren(option(defaultLabel,''));
+    const seen = new Set(['','default']);
     for (const dev of devices) {
       if (!dev.deviceId || seen.has(dev.deviceId)) continue;
       seen.add(dev.deviceId);
@@ -2735,6 +2754,15 @@ function updateTime() {
   syncAttr($('footerRepeat'),'aria-pressed',String(repeatMode !== 'off'));
   syncAttr($('footerRepeat'),'aria-label',repeatText);
   if ($('footerRepeat').dataset.tooltip !== repeatText) $('footerRepeat').dataset.tooltip = repeatText;
+  const shuffleOn = Boolean(state.shuffle);
+  const shuffleText = tr('シャッフル','Shuffle')+' · '+(shuffleOn ? tr('オン','On') : tr('オフ','Off'));
+  if ($('footerShuffle')) {
+    if ($('footerShuffleLabel') && $('footerShuffleLabel').textContent !== shuffleText) $('footerShuffleLabel').textContent = shuffleText;
+    syncAttr($('footerShuffle'),'aria-pressed',String(shuffleOn));
+    syncAttr($('footerShuffle'),'aria-label',shuffleText);
+    if ($('footerShuffle').dataset.tooltip !== shuffleText) $('footerShuffle').dataset.tooltip = shuffleText;
+  }
+  if ($('shuffleQueue')) syncAttr($('shuffleQueue'),'aria-pressed',String(shuffleOn));
   const bookmarkAvailable = Boolean(current && !current.youtube);
   if ($('footerBookmark').disabled !== !bookmarkAvailable) $('footerBookmark').disabled = !bookmarkAvailable;
   if ($('quickBookmark').disabled !== !bookmarkAvailable) $('quickBookmark').disabled = !bookmarkAvailable;
@@ -2798,6 +2826,7 @@ function publishHostState(force = false, now = Date.now()) {
   api.state({title:current ? itemName(current.id) : '',time:currentPos,duration:currentDur,
     currentId:current?.id,playing:available && !playbackPaused(),volume:Number(value('volume')),speed:Number(value('fineSpeed')),external:Boolean(current?.youtube),
     repeat:['off','one','all'].includes(value('repeat')) ? value('repeat') : 'off',
+    shuffle:Boolean(state.shuffle),
     purpose:state.purpose,
     subtitle:{available:$('subtitleTrack').options.length > 1,enabled:Boolean(value('subtitleTrack')),label:$('subtitleTrack').selectedOptions[0]?.textContent || ''},
     tuning:Number(value('tuning')),ambience,ambienceVolume:topVolume,sound:state.sound,sleep,
@@ -3680,7 +3709,7 @@ function wire() {
     },
     darken:() => { $('dimOverlay').hidden = false; $('dimOverlay').focus(); },
     dimOverlay:() => { $('dimOverlay').hidden = true; },
-    clearQueue:() => { state.queue = []; clearCurrent(); },
+    clearQueue:() => { state.queue = []; state.shuffle = false; preShuffleQueue = null; clearCurrent(); },
     clearHistory:() => { state.history = []; state.positions = {}; renderLists(); save(); },
     shuffleQueue,
     pointA:() => { if (current && !current.youtube) { segment = [playbackTime()]; status('A · '+clock(segment[0])); } },
@@ -4253,6 +4282,7 @@ function wire() {
   }
   if ($('audioOutputDevice')) {
     $('audioOutputDevice').onchange = () => applyAudioOutputDevice($('audioOutputDevice').value,{autoProfile:true});
+    navigator.mediaDevices?.addEventListener?.('devicechange',refreshAudioDevices);
   }
   if ($('autoDeviceProfile')) {
     $('autoDeviceProfile').onchange = () => {
