@@ -463,7 +463,11 @@ app.whenReady().then(async () => {
       external:options.external || null
     });
     const language = options.language;
+    const prevGlobalPanic = JSON.stringify(options.globalPanicKeys || []);
     options = value;
+    if (JSON.stringify(options.globalPanicKeys || []) !== prevGlobalPanic) {
+      syncGlobalPanicShortcuts(options.globalPanicKeys);
+    }
     lan?.setPolicy({sessionMinutes:options.lanSessionMinutes,codeMinutes:options.lanCodeMinutes});
     if (!locale.supported(options.language)) options.language = language;
     if (options.language !== language) { setMenu(); updateTrayMenu(); }

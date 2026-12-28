@@ -246,6 +246,8 @@ test('global panic keys: modifier/function-key guard and Electron accelerator co
   const res = mainCtx.syncGlobalPanicShortcuts([plain,combo,fnKey]);
   assert.deepEqual(Array.from(res.registered),['Shift+Super+H','F12']);
   assert.deepEqual(Array.from(res.failed),[]);
+  const panicListeners = player.match(/api\.onPanicToggle\?\./g) || [];
+  assert.equal(panicListeners.length,1,'api.onPanicToggle must be registered exactly once');
 });
 
 test('custom shortcuts: repeat, shuffle, and speedToggle (1x <-> last non-1x speed)',() => {

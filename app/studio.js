@@ -1629,12 +1629,15 @@ async function openSettings(section = '') {
   const createKeyChipsControl = ({initial = [],validate,onChange,addLabel} = {}) => {
     let itemsList = initial.map(item => ({...item}));
     let listening = false;
+    let suppressClickUntil = 0;
     const listEl = element('div',null,'panic-key-list');
     const noteEl = element('p','','shortcut-note');
     noteEl.hidden = true;
     const addBtn = button(addLabel || tr('+ キーを追加','+ Add key'),() => {
+      if (Date.now() < suppressClickUntil) return;
       listening = !listening;
       render();
+      if (listening) addBtn.focus();
     },'shortcut-add-btn');
     const clearBtn = button(tr('解除','Clear'),() => {
       itemsList = [];
@@ -1686,10 +1689,17 @@ async function openSettings(section = '') {
       setNote('');
       const sig = shortcutSignature(captured);
       if (!itemsList.some(item => shortcutSignature(item) === sig)) itemsList.push(captured);
+      suppressClickUntil = Date.now() + 250;
       listening = false;
       render();
       onChange?.(itemsList);
       addBtn.blur();
+    });
+    addBtn.addEventListener('keyup',event => {
+      if (Date.now() < suppressClickUntil) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
     });
     render();
     const controlsEl = element('div',null,'shortcut-assign-controls');

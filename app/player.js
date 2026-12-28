@@ -3814,7 +3814,6 @@ function wire() {
     const menu = $('contextMenu');
     if (menu?.matches(':popover-open')) menu.hidePopover();
   });
-  api.onPanicToggle?.(() => togglePanicMode());
   document.addEventListener('keydown',event => {
     const menu = $('contextMenu');
     if (menu?.matches(':popover-open')) {
@@ -4082,7 +4081,6 @@ function wire() {
   $('workoutPreset').onchange = () => { if (!workoutSession) renderWorkout(); save(); };
   $('workoutVoiceLevel').onchange = save;
   $('workoutVoiceEnabled').onchange = save;
-  api.onPanicToggle?.(() => togglePanicMode());
   document.addEventListener('keydown',event => {
     if (!session || event.target.matches('input,select,textarea,button')) return;
     if (event.code === 'Space') { event.preventDefault(); $('sessionPause').click(); }
@@ -4462,7 +4460,6 @@ function wire() {
   }
   $('shortcutHelp').onclick = showShortcuts;
   if ($('commandPaletteBtn')) $('commandPaletteBtn').onclick = openCommandPalette;
-  api.onPanicToggle?.(() => togglePanicMode());
   document.addEventListener('keydown',event => {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
