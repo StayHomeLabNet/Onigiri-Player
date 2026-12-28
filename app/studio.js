@@ -1623,50 +1623,101 @@ async function openSettings(section = '') {
     ...modeVisibilityFields
   );
   generalPane.firstElementChild.append(modeVisibilityCard);
-  let panicKeysValue = panicKeyList();
-  const panicKeysListEl = element('div',null,'panic-key-list');
-  const panicKeyInput = textInput('text','');
-  panicKeyInput.readOnly = true;
-  panicKeyInput.placeholder = tr('キーを押して追加','Press a key to add');
-  const clearPanicKeyBtn = button(tr('すべて解除','Clear all'),() => { panicKeysValue = []; renderPanicKey(); });
-  const renderPanicKey = () => {
-    panicKeyInput.value = panicKeysValue.length
-      ? tr('キーを押してさらに追加…（{count}個登録済み）','Press a key to add more… ({count} set)',{count:panicKeysValue.length})
-      : tr('未割り当て（キーを押して追加）','Not assigned (press a key to add)');
-    clearPanicKeyBtn.hidden = !panicKeysValue.length;
-    panicKeysListEl.hidden = !panicKeysValue.length;
-    panicKeysListEl.replaceChildren(...panicKeysValue.map((binding,index) => {
-      const chip = element('span',null,'panic-key-chip');
-      const kbd = document.createElement('kbd');
-      kbd.textContent = binding.label || binding.code;
-      const removeBtn = button('×',() => {
-        panicKeysValue.splice(index,1);
-        renderPanicKey();
-      },'panic-key-remove');
-      removeBtn.setAttribute('aria-label',tr('{key}を削除','Remove {key}',{key:binding.label || binding.code}));
-      chip.append(kbd,removeBtn);
-      return chip;
-    }));
+  const shortcutsPane = element('div',null,'settings-pane');
+  const shortcutsContainer = element('div',null,'settings-card');
+  shortcutsPane.append(shortcutsContainer);
+  const createKeyChipsControl = ({initial = [],validate,onChange,addLabel} = {}) => {
+    let itemsList = initial.map(item => ({...item}));
+    let listening = false;
+    const listEl = element('div',null,'panic-key-list');
+    const noteEl = element('p','','shortcut-note');
+    noteEl.hidden = true;
+    const addBtn = button(addLabel || tr('+ キーを追加','+ Add key'),() => {
+      listening = !listening;
+      render();
+    },'shortcut-add-btn');
+    const clearBtn = button(tr('解除','Clear'),() => {
+      itemsList = [];
+      listening = false;
+      render();
+      onChange?.(itemsList);
+    },'shortcut-add-btn');
+    const setNote = text => {
+      noteEl.textContent = text || '';
+      noteEl.hidden = !text;
+    };
+    const render = () => {
+      addBtn.dataset.listening = String(listening);
+      addBtn.textContent = listening
+        ? tr('キーを押してください…','Press a key…')
+        : (addLabel || tr('+ キーを追加','+ Add key'));
+      clearBtn.hidden = !itemsList.length;
+      listEl.hidden = !itemsList.length;
+      listEl.replaceChildren(...itemsList.map((binding,index) => {
+        const chip = element('span',null,'panic-key-chip');
+        const kbd = document.createElement('kbd');
+        kbd.textContent = binding.label || binding.code;
+        const removeBtn = button('×',() => {
+          itemsList.splice(index,1);
+          render();
+          onChange?.(itemsList);
+        },'panic-key-remove');
+        removeBtn.setAttribute('aria-label',tr('{key}を削除','Remove {key}',{key:binding.label || binding.code}));
+        chip.append(kbd,removeBtn);
+        return chip;
+      }));
+    };
+    addBtn.addEventListener('blur',() => {
+      if (!listening) return;
+      listening = false;
+      render();
+    });
+    addBtn.addEventListener('keydown',event => {
+      if (!listening) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.code === 'Escape' && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) {
+        // Allow Escape to be bound when no note blocks it, or cancel only if needed; here Escape can be bound for panic/custom keys.
+      }
+      const captured = captureShortcutBinding(event);
+      if (!captured) return;
+      const err = validate?.(captured);
+      if (err) { setNote(err); return; }
+      setNote('');
+      const sig = shortcutSignature(captured);
+      if (!itemsList.some(item => shortcutSignature(item) === sig)) itemsList.push(captured);
+      listening = false;
+      render();
+      onChange?.(itemsList);
+      addBtn.blur();
+    });
+    render();
+    const controlsEl = element('div',null,'shortcut-assign-controls');
+    controlsEl.append(listEl,addBtn,clearBtn);
+    return {
+      controlsEl,
+      noteEl,
+      get:() => itemsList.map(item => ({...item})),
+      set:next => { itemsList = next.map(item => ({...item})); listening = false; setNote(''); render(); },
+      setNote
+    };
   };
-  renderPanicKey();
-  panicKeyInput.addEventListener('focus',() => { panicKeyInput.value = tr('追加するキーを押してください…','Press a key to add…'); });
-  panicKeyInput.addEventListener('blur',renderPanicKey);
-  panicKeyInput.addEventListener('keydown',event => {
-    event.preventDefault();
-    event.stopPropagation();
-    const captured = captureShortcutBinding(event);
-    if (!captured) return;
-    const sig = shortcutSignature(captured);
-    if (!panicKeysValue.some(item => shortcutSignature(item) === sig)) {
-      panicKeysValue.push(captured);
-    }
-    renderPanicKey();
-    panicKeyInput.blur();
+  let panicKeysValue = panicKeyList();
+  const panicControl = createKeyChipsControl({
+    initial:panicKeysValue,
+    onChange:next => { panicKeysValue = next; }
   });
-  const panicKeyRow = element('div',null,'row');
-  panicKeyRow.append(panicKeyInput,clearPanicKeyBtn);
   const panicKeyWrap = element('div',null,'panic-key-wrap');
-  panicKeyWrap.append(panicKeysListEl,panicKeyRow);
+  panicKeyWrap.append(panicControl.controlsEl);
+  let globalPanicKeysValue = globalPanicKeyList();
+  const globalPanicControl = createKeyChipsControl({
+    initial:globalPanicKeysValue,
+    validate:captured => isGlobalPanicBindingAllowed(captured) ? '' :
+      tr('他アプリの入力を妨げないよう、修飾キー（Cmd/Ctrl/Alt/Shift）と組み合わせるか F1〜F24 を指定してください。','Combine with a modifier key (Cmd/Ctrl/Alt/Shift) or use F1–F24 so normal typing is not blocked.'),
+    onChange:next => { globalPanicKeysValue = next; }
+  });
+  const globalPanicWrap = element('div',null,'panic-key-wrap');
+  globalPanicWrap.append(globalPanicControl.controlsEl,globalPanicControl.noteEl);
   const panicDisplaySelect = element('select');
   panicDisplaySelect.replaceChildren(
     option(tr('黒画面（初期設定）','Black screen (default)'),'black'),
@@ -1727,11 +1778,92 @@ async function openSettings(section = '') {
     element('h3',tr('強制退避','Panic hide')),
     element('p',tr('指定したキーを押すと再生を停止して退避画面に切り替えます。もう一度同じキーを押すと元に戻り再生を開始します。初期状態では未割り当てです。','Press the assigned key to pause playback and switch to the hide screen. Press it again to restore the screen and resume playback. Unassigned by default.'),'setup-intro'),
     labelled(tr('退避キー（複数登録可）','Panic keys (multiple allowed)'),panicKeyWrap),
+    labelled(tr('グローバル退避キー（非アクティブ時も有効）','Global panic keys (works when inactive)'),globalPanicWrap),
     labelled(tr('退避時の表示内容','Display content'),panicDisplaySelect),
     panicTextField,
     panicImageField
   );
-  generalPane.firstElementChild.append(panicKeyCard);
+  shortcutsContainer.append(panicKeyCard);
+  const customShortcutState = {};
+  const customConflictNote = element('p','','shortcut-note');
+  customConflictNote.hidden = true;
+  const checkCustomConflicts = () => {
+    const owner = new Map();
+    const dupes = [];
+    for (const action of customShortcutActions) {
+      for (const b of customShortcutState[action.id]?.() || []) {
+        const sig = shortcutSignature(b);
+        if (!sig) continue;
+        if (owner.has(sig)) dupes.push(`${b.label || b.code} (${tr(owner.get(sig).ja,owner.get(sig).en)} / ${tr(action.ja,action.en)})`);
+        else owner.set(sig,action);
+      }
+    }
+    customConflictNote.textContent = dupes.length
+      ? tr('同じキーが複数に割り当てられています: ','Duplicate key bindings: ') + dupes.join(', ')
+      : '';
+    customConflictNote.hidden = !dupes.length;
+  };
+  const customShortcutControls = [];
+  const buildShortcutGroupClean = groupId => {
+    const listEl = element('div',null,'shortcut-assign-list');
+    for (const action of customShortcutActions.filter(a => a.group === groupId)) {
+      const ctl = createKeyChipsControl({
+        initial:customShortcutList(action.id),
+        onChange:() => checkCustomConflicts()
+      });
+      customShortcutState[action.id] = ctl.get;
+      customShortcutControls.push(ctl);
+      const rowEl = element('div',null,'shortcut-assign-row');
+      rowEl.append(element('span',tr(action.ja,action.en),'shortcut-assign-name'),ctl.controlsEl);
+      listEl.append(rowEl);
+    }
+    return listEl;
+  };
+  const clearAllCustomBtn = button(tr('すべて解除','Clear all'),() => {
+    for (const ctl of customShortcutControls) ctl.set([]);
+    checkCustomConflicts();
+  },'shortcut-add-btn');
+  const customHead = element('div',null,'shortcut-card-head');
+  customHead.append(element('h3',tr('カスタムショートカット（ワンキー割り当て）','Custom shortcuts (one-key bindings)')),clearAllCustomBtn);
+  const builtinDetails = document.createElement('details');
+  builtinDetails.className = 'builtin-shortcut-details';
+  const builtinSummary = document.createElement('summary');
+  builtinSummary.textContent = tr('組み込みショートカット一覧（固定）','Built-in shortcuts (reference)');
+  const builtinGrid = element('div',null,'shortcut-grid');
+  for (const [key,label] of [
+    ['Space',tr('再生 / 一時停止','Play / Pause')],
+    ['Cmd/Ctrl + K',tr('コマンドパレットを開く','Open command palette')],
+    ['← / →',tr('5秒戻す / 送る','Seek -5s / +5s')],
+    ['↑ / ↓',tr('音量を上げる / 下げる','Volume up / down')],
+    ['M',tr('ミュート切替','Toggle mute')],
+    ['F',tr('全画面切替','Toggle fullscreen')],
+    ['[ / ]',tr('再生速度 -0.1× / +0.1×','Speed -0.1× / +0.1×')],
+    ['R',tr('直前の字幕をスロー再生','Replay previous line slowly')],
+    ['B',tr('クイックしおりを追加','Add quick bookmark')],
+    ['P',tr('ピクチャー・イン・ピクチャー','Picture-in-Picture')],
+    ['S',tr('スクリーンショット保存','Save screenshot')],
+    [', / .',tr('コマ戻し / コマ送り','Step frame back / forward')]
+  ]) {
+    const kbd = document.createElement('kbd');
+    kbd.textContent = key;
+    builtinGrid.append(kbd,element('span',label));
+  }
+  builtinDetails.append(builtinSummary,builtinGrid);
+  const customShortcutsCard = element('section',null,'settings-card');
+  customShortcutsCard.append(
+    customHead,
+    element('p',tr('よく使う操作に好きなキーを割り当てられます。初期ショートカットと重複した場合はこちらの設定が優先されます。','Assign custom keys to frequently used actions. Custom bindings take priority over built-in shortcuts.'),'setup-intro'),
+    element('div',tr('再生・選曲','Playback & queue'),'shortcut-group-title'),
+    buildShortcutGroupClean('playback'),
+    element('div',tr('調律・音響','Sound & tuning'),'shortcut-group-title'),
+    buildShortcutGroupClean('sound'),
+    element('div',tr('字幕・表示・その他','Subtitles, view & other'),'shortcut-group-title'),
+    buildShortcutGroupClean('view'),
+    customConflictNote,
+    builtinDetails
+  );
+  checkCustomConflicts();
+  shortcutsContainer.append(customShortcutsCard);
   const trayOnCloseInput = document.createElement('input');
   trayOnCloseInput.type = 'checkbox';
   trayOnCloseInput.checked = Boolean(state.trayOnClose);
@@ -1921,6 +2053,7 @@ async function openSettings(section = '') {
   for (const details of [utilities,ai.box,tts.box,google,dataReset]) details.open = true;
   const tabs = [
     {id:'general',icon:'⚙',label:tr('全般・表示','General & display'),node:generalPane},
+    {id:'shortcuts',icon:'⌨',label:tr('ショートカット・退避','Shortcuts & panic'),node:shortcutsPane},
     {id:'media',icon:'♫',label:tr('メディアツール','Media tools'),node:utilities},
     {id:'ai',icon:'✦',label:tr('AI接続','AI connection'),node:ai.box},
     {id:'youtube',icon:'▶',label:'YouTube',node:google},
@@ -1974,6 +2107,13 @@ async function openSettings(section = '') {
     state.lanModes = Object.fromEntries(Object.entries(lanModes).map(([id,enabled]) => [id,Boolean(enabled)]));
     state.panicKeys = panicKeysValue.map(item => ({...item}));
     state.panicKey = state.panicKeys[0] ? {...state.panicKeys[0]} : '';
+    state.globalPanicKeys = globalPanicKeysValue.map(item => ({...item}));
+    state.customShortcuts = Object.fromEntries(
+      customShortcutActions.map(action => [action.id, customShortcutState[action.id]?.() || []]).filter(([,list]) => list.length)
+    );
+    api.globalPanicKeys?.(state.globalPanicKeys).then(res => {
+      if (res?.failed?.length) status(tr('一部のグローバル退避キーは他のアプリと競合して登録できませんでした: ','Could not register some global panic keys (in use by another app): ') + res.failed.join(', '),4500);
+    }).catch(() => {});
     state.panicDisplay = panicDisplaySelect.value;
     state.panicText = panicTextInput.value;
     state.panicImage = panicImageValue;

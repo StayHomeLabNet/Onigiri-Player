@@ -17,7 +17,7 @@ const outputProfiles = {
   headphones:{crossfeed:35,width:100,compressor:0,reverb:8,lowCut:0},
   night:{crossfeed:40,width:95,compressor:45,reverb:0,lowCut:60}
 };
-const defaults = {purpose:'video',complexity:'standard',drawerOpen:true,drawerWidth:0,musicBrowseTab:'queue',tab:'queue',queueView:'queue',librarySort:'name',libraryFilterType:'all',language:OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language),theme:'dark',queue:[],index:-1,shuffle:false,history:[],positions:{},trackSettings:{},favorites:[],playCounts:{},visualizer:true,visualizerStyle:'spectrum',meditationStats:{sessions:0,minutes:0},meditationPresets:[],meditationHistory:[],workoutHistory:[],modeVisibility:{relax:true,meditation:true,workout:true},lanModes:{relax:true,meditation:true,workout:true},rampingPresets:[],panicKey:'',panicKeys:[],panicDisplay:'black',panicText:'',panicImage:'',skippedVersion:'',lists:[],notes:[],metadata:{},presets:{},relaxScenes:[],mixerMutes:{},aiPromptHistory:[],audioDeviceId:'',deviceProfiles:{},crossfadeSeconds:0,shadowingMode:false,watchFolders:[],folderIncludeSubfolders:false,folderMaxFiles:2000,trayOnClose:false,miniAlwaysOnTop:false,miniOpacity:1};
+const defaults = {purpose:'video',complexity:'standard',drawerOpen:true,drawerWidth:0,musicBrowseTab:'queue',tab:'queue',queueView:'queue',librarySort:'name',libraryFilterType:'all',language:OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language),theme:'dark',queue:[],index:-1,shuffle:false,history:[],positions:{},trackSettings:{},favorites:[],playCounts:{},visualizer:true,visualizerStyle:'spectrum',meditationStats:{sessions:0,minutes:0},meditationPresets:[],meditationHistory:[],workoutHistory:[],modeVisibility:{relax:true,meditation:true,workout:true},lanModes:{relax:true,meditation:true,workout:true},rampingPresets:[],panicKey:'',panicKeys:[],globalPanicKeys:[],customShortcuts:{},lastNonOneSpeed:1.5,panicDisplay:'black',panicText:'',panicImage:'',skippedVersion:'',lists:[],notes:[],metadata:{},presets:{},relaxScenes:[],mixerMutes:{},aiPromptHistory:[],audioDeviceId:'',deviceProfiles:{},crossfadeSeconds:0,shadowingMode:false,watchFolders:[],folderIncludeSubfolders:false,folderMaxFiles:2000,trayOnClose:false,miniAlwaysOnTop:false,miniOpacity:1};
 const workoutPlans = {
   core:{name:'体幹を作る',entries:[['デッドバグ',30,'仰向けで腰を床に近づけ、呼吸を止めずに手足をゆっくり動かします。'],['プランク',30,'頭からかかとまで一直線。お腹を引き締め、腰を反らさないでください。'],['サイドプランク（右）',20,'右ひじを肩の下に置き、体を一直線に保ちます。'],['サイドプランク（左）',20,'左ひじを肩の下に置き、体を一直線に保ちます。'],['バードドッグ',30,'四つ這いで対角の手足を伸ばし、骨盤を安定させます.']]},
   posture:{name:'姿勢・肩まわり',entries:[['キャット・カウ',40,'背中を丸め、次に胸を開きます。呼吸に合わせてゆっくり動きます。'],['肩回し',40,'肩をすくめず、大きな円を描くように回します。'],['バードドッグ',30,'背中を長く保ち、腰をひねらないようにします。'],['ヒップリフト',40,'かかとで床を押し、お尻を締めて骨盤を持ち上げます。']]},
@@ -1937,6 +1937,7 @@ function setSourceRate() {
 }
 function setSpeed(speed) {
   speed = limit(speed,.25,3);
+  if (state && Math.abs(speed - 1) >= .005) state.lastNonOneSpeed = speed;
   write('fineSpeed',speed);
   $('speed').value = String(speed).replace(/^0\./,'.');
   const wasGapless = Boolean(gapless?.active);
@@ -2419,6 +2420,25 @@ function panicKeyList(source = state) {
   }
   return list;
 }
+function globalPanicKeyList(source = state) {
+  const raw = Array.isArray(source?.globalPanicKeys) ? source.globalPanicKeys : [];
+  const seen = new Set();
+  const list = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || !item.code) continue;
+    const sig = shortcutSignature(item);
+    if (!sig || seen.has(sig)) continue;
+    seen.add(sig);
+    list.push({...item});
+  }
+  return list;
+}
+function isGlobalPanicBindingAllowed(binding) {
+  if (!binding?.code) return false;
+  const hasModifier = Boolean(binding.ctrlKey || binding.altKey || binding.shiftKey || binding.metaKey);
+  const isFunctionKey = /^F([1-9]|1\d|2[0-4])$/.test(binding.code) || ['PrintScreen','ScrollLock','Pause'].includes(binding.code);
+  return hasModifier || isFunctionKey;
+}
 function matchShortcut(event, binding) {
   if (!binding?.code || event.repeat) return false;
   return event.code === binding.code
@@ -2429,6 +2449,198 @@ function matchShortcut(event, binding) {
 }
 function matchPanicShortcut(event) {
   return panicKeyList().some(binding => matchShortcut(event,binding));
+}
+const customShortcutActions = [
+  {id:'repeat',group:'playback',ja:'リピート切替（オフ / 1曲 / 全曲）',en:'Cycle repeat (Off / Track / Queue)'},
+  {id:'shuffle',group:'playback',ja:'シャッフル切替（オン / オフ）',en:'Toggle shuffle'},
+  {id:'speedToggle',group:'playback',ja:'再生速度切替（1× ⇄ 前回の速度）',en:'Toggle speed (1× ⇄ last speed)'},
+  {id:'speedDown',group:'playback',ja:'再生速度 -0.1×',en:'Speed -0.1×'},
+  {id:'speedUp',group:'playback',ja:'再生速度 +0.1×',en:'Speed +0.1×'},
+  {id:'previous',group:'playback',ja:'前の曲 / 動画へ',en:'Previous track'},
+  {id:'next',group:'playback',ja:'次の曲 / 動画へ',en:'Next track'},
+  {id:'stop',group:'playback',ja:'停止',en:'Stop playback'},
+  {id:'seekBack10',group:'playback',ja:'10秒戻す',en:'Seek back 10s'},
+  {id:'seekForward10',group:'playback',ja:'10秒送る',en:'Seek forward 10s'},
+  {id:'volumeDown',group:'playback',ja:'音量 -5%',en:'Volume -5%'},
+  {id:'volumeUp',group:'playback',ja:'音量 +5%',en:'Volume +5%'},
+  {id:'muteToggle',group:'playback',ja:'ミュート切替',en:'Toggle mute'},
+  {id:'abShortcut',group:'playback',ja:'A–Bリピート（A設定 → B設定 → 解除）',en:'A–B repeat (Set A → Set B → Clear)'},
+  {id:'favoriteToggle',group:'playback',ja:'お気に入り登録 / 解除',en:'Toggle favorite'},
+  {id:'tuningCycle',group:'sound',ja:'調律切替（オリジナル → 432Hz → 528Hz）',en:'Cycle tuning (Original → 432Hz → 528Hz)'},
+  {id:'tuning432',group:'sound',ja:'調律 A4 = 432 Hz（再押下でオリジナル）',en:'Tuning A4 = 432 Hz (toggle)'},
+  {id:'tuning528',group:'sound',ja:'調律 C5 = 528 Hz（再押下でオリジナル）',en:'Tuning C5 = 528 Hz (toggle)'},
+  {id:'tuningOriginal',group:'sound',ja:'調律をオリジナルに戻す',en:'Reset tuning to Original'},
+  {id:'outputProfileCycle',group:'sound',ja:'出力プロファイル切替（スピーカー / ヘッドホン / 夜間）',en:'Cycle output profile (Speaker / Headphones / Night)'},
+  {id:'soundEnabled',group:'sound',ja:'音響エフェクト オン / オフ',en:'Toggle sound effects'},
+  {id:'pureDirect',group:'sound',ja:'Pure Direct（エフェクトバイパス）切替',en:'Toggle Pure Direct'},
+  {id:'effectReset',group:'sound',ja:'音響エフェクトをリセット（EQ維持）',en:'Reset audio effects (keep EQ)'},
+  {id:'ambienceToggle',group:'sound',ja:'環境音マスター オン / オフ',en:'Toggle ambience master'},
+  {id:'brainwaveToggle',group:'sound',ja:'脳波トーン オン / オフ',en:'Toggle brainwave tone'},
+  {id:'smartSpeedToggle',group:'sound',ja:'無音を早送り（スマートスピード）切替',en:'Toggle Smart Speed'},
+  {id:'normalizeToggle',group:'sound',ja:'音量正規化（ラウドネス）切替',en:'Toggle loudness normalization'},
+  {id:'visualizerToggle',group:'sound',ja:'ビジュアライザー表示オン / オフ',en:'Toggle audio visualizer'},
+  {id:'subtitleToggle',group:'view',ja:'字幕の表示オン / オフ',en:'Toggle subtitles'},
+  {id:'shadowingToggle',group:'view',ja:'シャドーイングモード切替',en:'Toggle shadowing mode'},
+  {id:'miniToggle',group:'view',ja:'ミニプレイヤー切替',en:'Toggle mini player'},
+  {id:'panelToggle',group:'view',ja:'右パネル表示 / 非表示',en:'Toggle side panel'},
+  {id:'fullscreenToggle',group:'view',ja:'全画面切替',en:'Toggle fullscreen'},
+  {id:'pipToggle',group:'view',ja:'ピクチャー・イン・ピクチャー切替',en:'Toggle Picture-in-Picture'},
+  {id:'screenshot',group:'view',ja:'スクリーンショット保存',en:'Save screenshot'},
+  {id:'commandPalette',group:'view',ja:'コマンドパレットを開く',en:'Open command palette'},
+  {id:'sleepQuick',group:'view',ja:'スリープタイマー開始 / 解除',en:'Start / cancel sleep timer'},
+  {id:'modeVideo',group:'view',ja:'モード切替: 動画',en:'Switch mode: Video'},
+  {id:'modeMusic',group:'view',ja:'モード切替: 音楽',en:'Switch mode: Music'},
+  {id:'modeRelax',group:'view',ja:'モード切替: リラクゼーション',en:'Switch mode: Relaxation'},
+  {id:'modeMeditation',group:'view',ja:'モード切替: 瞑想',en:'Switch mode: Meditation'},
+  {id:'modeWorkout',group:'view',ja:'モード切替: 筋トレ',en:'Switch mode: Workout'}
+];
+function customShortcutList(actionId, source = state) {
+  const raw = Array.isArray(source?.customShortcuts?.[actionId]) ? source.customShortcuts[actionId] : [];
+  const seen = new Set();
+  const list = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || !item.code) continue;
+    const sig = shortcutSignature(item);
+    if (!sig || seen.has(sig)) continue;
+    seen.add(sig);
+    list.push({...item});
+  }
+  return list;
+}
+function matchCustomShortcut(event, source = state) {
+  for (const action of customShortcutActions) {
+    if (customShortcutList(action.id,source).some(binding => matchShortcut(event,binding))) return action.id;
+  }
+  return '';
+}
+function toggleSpeedOneAndLast() {
+  const currentRate = Number(value('fineSpeed')) || 1;
+  let nextRate;
+  if (Math.abs(currentRate - 1) >= .005) {
+    state.lastNonOneSpeed = currentRate;
+    nextRate = 1;
+  } else {
+    const saved = Number(state.lastNonOneSpeed);
+    nextRate = Number.isFinite(saved) && Math.abs(saved - 1) >= .005 ? limit(saved,.25,3) : 1.5;
+  }
+  setSpeed(nextRate); rememberTrackSettings(); save();
+  status(tr('再生速度: ','Speed: ') + nextRate + '×',1800);
+}
+async function applyTuningPreset(nextVal, {toggleOriginal = false} = {}) {
+  const cur = String(value('tuning') || '0');
+  const target = toggleOriginal && cur === String(nextVal) ? '0' : String(nextVal);
+  write('tuning',target);
+  if (await awakeAudio()) updateAudio();
+  save();
+  const label = target === '-31.77' ? 'A4 = 432 Hz' : target === '15.641287' ? 'C5 = 528 Hz' : tr('オリジナル','Original');
+  status(tr('調律: ','Tuning: ') + label,1800);
+}
+function runCustomShortcut(actionId) {
+  if (actionId === 'repeat') $('footerRepeat')?.click();
+  else if (actionId === 'shuffle') { if (!$('footerShuffle')?.disabled) shuffleQueue(); }
+  else if (actionId === 'speedToggle') toggleSpeedOneAndLast();
+  else if (actionId === 'speedDown' || actionId === 'speedUp') {
+    const nextRate = Number((limit(Number(value('fineSpeed'))+(actionId === 'speedUp' ? .1 : -.1),.25,3)).toFixed(2));
+    setSpeed(nextRate); rememberTrackSettings(); save();
+    status(tr('再生速度: ','Speed: ') + nextRate + '×',1600);
+  } else if (actionId === 'previous') jump(-1);
+  else if (actionId === 'next') jump(1);
+  else if (actionId === 'stop') stop();
+  else if (actionId === 'seekBack10' || actionId === 'seekForward10') {
+    if (current && !current.youtube) seek(playbackTime() + (actionId === 'seekForward10' ? 10 : -10));
+  } else if (actionId === 'volumeDown' || actionId === 'volumeUp') {
+    write('volume',limit(Number(value('volume'))+(actionId === 'volumeUp' ? .05 : -.05),0,1));
+    syncMixer(); updateAudio(); save();
+  } else if (actionId === 'muteToggle') {
+    const currentVol = Number(value('volume'));
+    if (currentVol > 0) { state.mutedVolume = currentVol; write('volume',0); }
+    else write('volume',state.mutedVolume || .75);
+    syncMixer(); updateAudio(); save();
+  } else if (actionId === 'abShortcut') actions.abShortcut?.();
+  else if (actionId === 'tuningCycle') {
+    const order = ['0','-31.77','15.641287'];
+    const cur = String(value('tuning') || '0');
+    applyTuningPreset(order[(order.indexOf(cur)+1)%order.length]);
+  } else if (actionId === 'tuning432') applyTuningPreset('-31.77',{toggleOriginal:true});
+  else if (actionId === 'tuning528') applyTuningPreset('15.641287',{toggleOriginal:true});
+  else if (actionId === 'tuningOriginal') applyTuningPreset('0');
+  else if (actionId === 'outputProfileCycle') {
+    const profiles = ['speaker','headphones','night'];
+    const activeBtn = document.querySelector('[data-profile][aria-pressed="true"]');
+    const cur = activeBtn?.dataset.profile || 'speaker';
+    applyOutputProfile(profiles[(profiles.indexOf(cur)+1)%profiles.length]);
+  } else if (actionId === 'soundEnabled') {
+    state.sound = OnigiriSound.settings({...state.sound,enabled:state.sound?.enabled === false});
+    soundPanel.replace(state.sound);
+    syncOutputProfile(); syncFavoriteButton(); syncVisualizerVisibility();
+    updateAudio(); save();
+    status(state.sound.enabled ? tr('音響エフェクト: オン','Sound effects: On') : tr('音響エフェクト: オフ','Sound effects: Off'),1800);
+  } else if (actionId === 'pureDirect') {
+    state.sound = OnigiriSound.settings({...state.sound,pureDirect:!state.sound?.pureDirect});
+    soundPanel.replace(state.sound);
+    syncOutputProfile(); syncFavoriteButton(); syncVisualizerVisibility();
+    updateAudio(); save();
+    status(state.sound.pureDirect ? tr('Pure Direct: オン','Pure Direct: On') : tr('Pure Direct: オフ','Pure Direct: Off'),1800);
+  } else if (actionId === 'effectReset') {
+    state.sound = OnigiriSound.settings({...state.sound,...OnigiriSound.effectDefaults});
+    soundPanel.replace(state.sound);
+    syncOutputProfile(); syncFavoriteButton(); syncVisualizerVisibility();
+    updateAudio(); save();
+    status(tr('音響エフェクトをリセットしました。','Audio effects reset.'),1800);
+  } else if (actionId === 'ambienceToggle') {
+    const cur = Number(value('mixerMaster'));
+    if (cur > 0) { state.mutedMixerMaster = cur; write('mixerMaster',0); }
+    else write('mixerMaster',state.mutedMixerMaster || .7);
+    syncMixer(); updateAmbience(); save();
+    status(Number(value('mixerMaster')) > 0 ? tr('環境音: オン','Ambience: On') : tr('環境音: オフ','Ambience: Off'),1600);
+  } else if (actionId === 'brainwaveToggle') {
+    $('musicBrainwaveToggle')?.click();
+  } else if (actionId === 'smartSpeedToggle') {
+    const next = !Boolean(value('smartSpeed'));
+    write('smartSpeed',next);
+    smartBoosted = false; smartSilenceCount = 0; setSourceRate(); save();
+    status(next ? tr('無音を早送り: オン','Smart Speed: On') : tr('無音を早送り: オフ','Smart Speed: Off'),1800);
+  } else if (actionId === 'normalizeToggle') {
+    const next = !Boolean(value('normalize'));
+    write('normalize',next);
+    updateAudio(); save();
+    status(next ? tr('音量正規化: オン','Loudness normalization: On') : tr('音量正規化: オフ','Loudness normalization: Off'),1800);
+  } else if (actionId === 'visualizerToggle') {
+    $('toggleVisualizer')?.click();
+  } else if (actionId === 'subtitleToggle') toggleSubtitles(!Boolean(value('subtitleTrack')));
+  else if (actionId === 'shadowingToggle') {
+    state.shadowingMode = !state.shadowingMode;
+    if ($('shadowingMode')) $('shadowingMode').checked = state.shadowingMode;
+    save();
+    status(state.shadowingMode ? tr('シャドーイングを有効にしました。','Shadowing enabled.') : tr('シャドーイングを無効にしました。','Shadowing disabled.'),2200);
+  } else if (actionId === 'miniToggle') $('mini')?.click();
+  else if (actionId === 'panelToggle') actions.drawerToggle?.();
+  else if (actionId === 'fullscreenToggle') api.fullscreen(!fullScreen).catch(error => status(error.message));
+  else if (actionId === 'pipToggle') togglePip();
+  else if (actionId === 'screenshot') takeScreenshot();
+  else if (actionId === 'commandPalette') openCommandPalette();
+  else if (['modeVideo','modeMusic','modeRelax','modeMeditation','modeWorkout'].includes(actionId)) {
+    const map = {modeVideo:'video',modeMusic:'music',modeRelax:'relax',modeMeditation:'meditation',modeWorkout:'workout'};
+    state.purpose = map[actionId];
+    renderMode(); save();
+  }
+  else if (actionId === 'sleepQuick') {
+    if (timer) {
+      timer = null; $('sleepStatus').value = ''; sleepFactor = 1;
+      updateAudio(); updateAmbience(); updateTone(); gapless?.schedule();
+      if (!session) api.awake(false);
+      status(tr('スリープタイマーを解除しました。','Sleep timer canceled.'),1800);
+    } else {
+      const mins = limit(Number(value('sleepMinutes')) || 15,.1,720);
+      write('sleepMinutes',mins);
+      timer = {end:Date.now()+mins*60000};
+      api.awake(true); pollTimers();
+      status(tr('スリープタイマーを開始しました（{mins}分）','Sleep timer started ({mins} min)',{mins}),1800);
+    }
+    save();
+  } else if (actionId === 'favoriteToggle') {
+    if (current) toggleFavorite(current.id);
+  }
 }
 function renderPanicOverlay() {
   clearInterval(panicClockTimer);
@@ -2609,6 +2821,11 @@ function showShortcuts() {
     ['S',tr('スクリーンショット保存','Save screenshot')],
     [', / .',tr('コマ戻し / コマ送り','Step frame back / forward')],
     ...(panicKeyList().length ? [[panicKeyList().map(item => item.label || item.code).join(' / '), tr('強制退避（黒画面＋停止 / 復帰）','Panic hide (blackout & pause/resume)')]] : []),
+    ...(globalPanicKeyList().length ? [[globalPanicKeyList().map(item => item.label || item.code).join(' / '), tr('グローバル退避（非アクティブ時も有効）','Global panic hide (works when inactive)')]] : []),
+    ...customShortcutActions.flatMap(action => {
+      const bound = customShortcutList(action.id);
+      return bound.length ? [[bound.map(item => item.label || item.code).join(' / '), tr(action.ja,action.en)]] : [];
+    }),
     ['?',tr('このショートカット一覧','Show shortcuts')]
   ];
   const grid = element('div',null,'shortcut-grid');
@@ -3597,6 +3814,7 @@ function wire() {
     const menu = $('contextMenu');
     if (menu?.matches(':popover-open')) menu.hidePopover();
   });
+  api.onPanicToggle?.(() => togglePanicMode());
   document.addEventListener('keydown',event => {
     const menu = $('contextMenu');
     if (menu?.matches(':popover-open')) {
@@ -3864,6 +4082,7 @@ function wire() {
   $('workoutPreset').onchange = () => { if (!workoutSession) renderWorkout(); save(); };
   $('workoutVoiceLevel').onchange = save;
   $('workoutVoiceEnabled').onchange = save;
+  api.onPanicToggle?.(() => togglePanicMode());
   document.addEventListener('keydown',event => {
     if (!session || event.target.matches('input,select,textarea,button')) return;
     if (event.code === 'Space') { event.preventDefault(); $('sessionPause').click(); }
@@ -4243,6 +4462,7 @@ function wire() {
   }
   $('shortcutHelp').onclick = showShortcuts;
   if ($('commandPaletteBtn')) $('commandPaletteBtn').onclick = openCommandPalette;
+  api.onPanicToggle?.(() => togglePanicMode());
   document.addEventListener('keydown',event => {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
@@ -4465,6 +4685,7 @@ function wire() {
       if (!fileEntries.length && !folderEntries.length) status(tr('対応するメディアファイルがありません。','No supported media files.'));
     } catch (error) { status(error.message); }
   });
+  api.onPanicToggle?.(() => togglePanicMode());
   document.addEventListener('keydown',event => {
     if (panicActive) {
       event.preventDefault();
@@ -4481,6 +4702,13 @@ function wire() {
     if (event.code === 'Escape' && fullScreen && !document.fullscreenElement && !document.querySelector(':popover-open') && $('dimOverlay').hidden) {
       event.preventDefault();
       api.fullscreen(false).catch(error => status(error.message));
+      return;
+    }
+    if (/INPUT|BUTTON|SELECT|TEXTAREA/.test(event.target.tagName) && !(event.ctrlKey || event.metaKey || event.altKey)) return;
+    const customAction = matchCustomShortcut(event);
+    if (customAction) {
+      event.preventDefault();
+      runCustomShortcut(customAction);
       return;
     }
     if (/INPUT|BUTTON|SELECT|TEXTAREA/.test(event.target.tagName)) return;

@@ -24,7 +24,7 @@ Switch playback modes from the top bar, and adjust Control level, Theme, and Lan
 - **Library & Desktop**: Sort by name/added/plays/duration/favorites, filter by type/unlisted/missing, multi-select bulk actions, **Add all to queue** from the Library tab right-click menu, in-place playlist editing, built-in `ffprobe`-free tag/cover parsing, **watch folders & missing-file relinking**, **tray residency**, and mini-player **always-on-top & opacity** controls.
 - **Relaxation**: Mix music with 10 synthesized ambient sounds and 12 tone frequencies. Includes FX-bypassed Brainwave & Binaural Beats (Pure, Binaural, Monaural, Pulse, `-1 Oct`, Sine/Warm tone, Soft/Sharp pulse), Session Ramping (built-in & custom presets, seekable timeline), audio visualizer, and a fade-out sleep timer.
 - **Meditation**: Choose 3 breathing patterns (`4-4`, `4-4-4-4` Box, `4-7-8` Relax), optional ramping sync, interval bells, audio visualizer, and track completed sessions and total minutes.
-- **Panic Hide & System Info**: Assign any key in Settings → General & display to pause playback and show a hide screen (black, white, clock, live system telemetry dashboard, custom text, or image). View CPU, GPU, memory, and storage status in Settings → System info.
+- **Panic Hide, Shortcuts & System Info**: In **Settings → Shortcuts & panic**, assign in-app panic keys and **Global panic keys** (modifier+key or F1–F24, active even when the app is not focused), as well as custom one-key shortcuts for 42 actions. View CPU, GPU, memory, and storage status in Settings → System info.
 - **Voice Guidance (TTS)**: In Settings → Voice guidance, choose built-in OS speech, local HTTP APIs (**VOICEVOX** `127.0.0.1:50021`, **AivisSpeech** `127.0.0.1:10101`, **COEIROINK v2** `127.0.0.1:50032`), local neural engines (**Kokoro**, **Piper**, **Qwen3-TTS**), or cloud engines (Google Cloud / OpenAI).
 
 ## 2. Keyboard Shortcuts (`?` to view)
@@ -43,6 +43,8 @@ Switch playback modes from the top bar, and adjust Control level, Theme, and Lan
 | `P` | Toggle Picture-in-Picture |
 | `S` | Save video screenshot (PNG) |
 | `?` | Show shortcuts dialog |
+
+You can also assign custom one-key shortcuts to 42 actions (including Repeat, Shuffle, `1× ⇄ last speed` toggle, 432 Hz / 528 Hz tuning, output profiles, audio effects, ambience, brainwaves, and mode switching) in **Settings → Shortcuts & panic**. Custom bindings take priority over built-in shortcuts.
 
 ## 3. Sound, Tuning & Output Profiles
 - **Output Profiles**: One-click switching between `Speaker`, `Headphones`, and `Night`.

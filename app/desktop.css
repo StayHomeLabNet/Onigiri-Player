@@ -767,3 +767,16 @@ dialog.command-palette::backdrop {backdrop-filter:blur(5px); background:#05070ea
 .panic-key-chip kbd {font-size:.82rem; font-weight:650}
 .panic-key-remove {min-height:auto!important; padding:0 .28rem!important; border:0!important; background:transparent!important; color:var(--muted); font-size:.9rem; line-height:1}
 .panic-key-remove:hover {color:var(--ink)}
+.shortcut-card-head {display:flex; align-items:center; justify-content:space-between; gap:.6rem; flex-wrap:wrap}
+.shortcut-card-head h3 {margin:0}
+.shortcut-group-title {margin:.65rem 0 .25rem; font-size:.78rem; font-weight:700; color:var(--muted); letter-spacing:.03em; text-transform:uppercase}
+.shortcut-assign-list {display:grid; gap:.35rem}
+.shortcut-assign-row {display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:.55rem; padding:.4rem .55rem; border:1px solid var(--line); border-radius:9px; background:var(--surface)}
+.shortcut-assign-name {font-size:.84rem; font-weight:560; min-width:0}
+.shortcut-assign-controls {display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:.35rem}
+.shortcut-add-btn {min-height:28px!important; padding:.2rem .55rem!important; font-size:.78rem!important}
+.shortcut-add-btn[data-listening="true"] {border-color:var(--accent)!important; background:var(--soft)!important; color:var(--accent)!important}
+.shortcut-note {margin:.2rem 0 0; font-size:.76rem; color:var(--accent)}
+.builtin-shortcut-details {margin-top:.35rem}
+.builtin-shortcut-details summary {cursor:pointer; font-size:.84rem; font-weight:620; color:var(--muted)}
+.builtin-shortcut-details .shortcut-grid {margin-top:.5rem}

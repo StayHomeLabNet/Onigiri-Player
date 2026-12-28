@@ -207,12 +207,92 @@ test('multiple panic keys: backwards compatibility, deduplication, and matching'
   const context = {
     state:{panicKey:esc,panicKeys:[combo,esc]}
   };
-  vm.runInNewContext(player.slice(start,end),context);
+  vm.runInNewContext(player.slice(start,end)+';this.customShortcutActions=customShortcutActions;',context);
   const list = context.panicKeyList();
   assert.equal(list.length,2,'deduplicates legacy panicKey and panicKeys');
   assert.equal(context.matchPanicShortcut({code:'Escape',ctrlKey:false,altKey:false,shiftKey:false,metaKey:false,repeat:false}),true);
   assert.equal(context.matchPanicShortcut({code:'KeyH',ctrlKey:true,altKey:false,shiftKey:true,metaKey:false,repeat:false}),true);
   assert.equal(context.matchPanicShortcut({code:'KeyH',ctrlKey:false,altKey:false,shiftKey:false,metaKey:false,repeat:false}),false);
+});
+
+test('global panic keys: modifier/function-key guard and Electron accelerator conversion',() => {
+  const start = player.indexOf('let panicActive = false');
+  const end = player.indexOf('function renderPanicOverlay(');
+  const plain = {code:'KeyH',label:'H',ctrlKey:false,altKey:false,shiftKey:false,metaKey:false};
+  const combo = {code:'KeyH',label:'Cmd + Shift + H',ctrlKey:false,altKey:false,shiftKey:true,metaKey:true};
+  const fnKey = {code:'F12',label:'F12',ctrlKey:false,altKey:false,shiftKey:false,metaKey:false};
+  const context = {state:{globalPanicKeys:[combo,fnKey,combo]}};
+  vm.runInNewContext(player.slice(start,end)+';this.customShortcutActions=customShortcutActions;',context);
+  assert.equal(context.globalPanicKeyList().length,2,'deduplicates globalPanicKeys');
+  assert.equal(context.isGlobalPanicBindingAllowed(plain),false,'blocks unmodified character keys');
+  assert.equal(context.isGlobalPanicBindingAllowed(combo),true,'allows modifier + key');
+  assert.equal(context.isGlobalPanicBindingAllowed(fnKey),true,'allows function keys');
+
+  const mainCjs = fs.readFileSync(require.resolve('../app/main.cjs'),'utf8');
+  const mainStart = mainCjs.indexOf('const registeredGlobalPanic = new Set();');
+  const mainEnd = mainCjs.indexOf('let options = {};');
+  const registered = [];
+  const mainCtx = {
+    globalShortcut:{
+      register:(acc,cb) => { registered.push({acc,cb}); return true; },
+      unregister:() => {}
+    },
+    window:{isDestroyed:() => false,webContents:{send:() => {}}}
+  };
+  vm.runInNewContext(mainCjs.slice(mainStart,mainEnd),mainCtx);
+  assert.equal(mainCtx.bindingToAccelerator(plain),'');
+  assert.equal(mainCtx.bindingToAccelerator(combo),'Shift+Super+H');
+  assert.equal(mainCtx.bindingToAccelerator(fnKey),'F12');
+  const res = mainCtx.syncGlobalPanicShortcuts([plain,combo,fnKey]);
+  assert.deepEqual(Array.from(res.registered),['Shift+Super+H','F12']);
+  assert.deepEqual(Array.from(res.failed),[]);
+});
+
+test('custom shortcuts: repeat, shuffle, and speedToggle (1x <-> last non-1x speed)',() => {
+  const start = player.indexOf('let panicActive = false');
+  const end = player.indexOf('function renderPanicOverlay(');
+  const keyL = {code:'KeyL',label:'L',ctrlKey:false,altKey:false,shiftKey:false,metaKey:false};
+  const keyV = {code:'KeyV',label:'V',ctrlKey:false,altKey:false,shiftKey:false,metaKey:false};
+  let currentSpeed = 1.75;
+  const statuses = [];
+  const context = {
+    state:{
+      lastNonOneSpeed:1.5,
+      customShortcuts:{
+        repeat:[keyL,keyL],
+        speedToggle:[keyV]
+      }
+    },
+    limit:(v,min,max) => Math.min(max,Math.max(min,v)),
+    value:id => id === 'fineSpeed' ? String(currentSpeed) : '',
+    setSpeed:s => { currentSpeed = s; if (Math.abs(s - 1) >= .005) context.state.lastNonOneSpeed = s; },
+    rememberTrackSettings:() => {},
+    save:() => {},
+    status:msg => statuses.push(msg),
+    tr:(ja) => ja
+  };
+  vm.runInNewContext(player.slice(start,end)+';this.customShortcutActions=customShortcutActions;',context);
+  assert.equal(context.customShortcutList('repeat').length,1,'deduplicates custom shortcut bindings');
+  assert.equal(context.matchCustomShortcut({code:'KeyL',ctrlKey:false,altKey:false,shiftKey:false,metaKey:false,repeat:false}),'repeat');
+  assert.equal(context.matchCustomShortcut({code:'KeyV',ctrlKey:false,altKey:false,shiftKey:false,metaKey:false,repeat:false}),'speedToggle');
+  assert.equal(context.matchCustomShortcut({code:'KeyX',ctrlKey:false,altKey:false,shiftKey:false,metaKey:false,repeat:false}),'');
+
+  context.toggleSpeedOneAndLast();
+  assert.equal(currentSpeed,1,'switches from 1.75x to 1x');
+  assert.equal(context.state.lastNonOneSpeed,1.75,'remembers 1.75x');
+  context.toggleSpeedOneAndLast();
+  assert.equal(currentSpeed,1.75,'restores 1.75x from 1x');
+  assert.ok(statuses.length === 2);
+
+  for (const id of ['tuningCycle','tuning432','tuning528','tuningOriginal','outputProfileCycle','soundEnabled','effectReset','ambienceToggle','brainwaveToggle','smartSpeedToggle','normalizeToggle','visualizerToggle']) {
+    assert.ok(context.customShortcutActions.some(a => a.id === id && a.group === 'sound'),`sound shortcut action ${id} exists`);
+  }
+  for (const id of ['speedDown','speedUp','stop','seekBack10','seekForward10','volumeDown','volumeUp','muteToggle']) {
+    assert.ok(context.customShortcutActions.some(a => a.id === id && a.group === 'playback'),`playback shortcut action ${id} exists`);
+  }
+  for (const id of ['panelToggle','fullscreenToggle','pipToggle','screenshot','commandPalette','modeVideo','modeMusic','modeRelax','modeMeditation','modeWorkout']) {
+    assert.ok(context.customShortcutActions.some(a => a.id === id && a.group === 'view'),`view shortcut action ${id} exists`);
+  }
 });
 
 test('footerRepeat displays distinct off, one, and all states',() => {

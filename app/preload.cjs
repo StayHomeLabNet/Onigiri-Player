@@ -19,7 +19,7 @@ api.onTtsCacheProgress = callback => {
   return () => ipcRenderer.removeListener('ttsCacheProgress',listener);
 };
 api.clearPersonalCredentials = scope => ipcRenderer.invoke('clearPersonalCredentials',scope);
-for (const name of ['initial','persist','files','pruneMissing','relocateFile','watchFolderAdd','watchFolderRemove','watchFolderScan','exportClip','removeFile','clearLibrary','open','openFolder','copyNotes','readClipboard','browser','share','interfaces','lan','devices','permission','state','fullscreen','mini','windowOptions','awake','youtube','youtubePlaylist','resolveUrl','inspect','extract','transcribe','cancelTranscript','sidecarSubtitles','updateCheck','updateInfo','updateInstall','updateSave','updateOpenRelease','openManual','integrationStatus','youtubeKey','youtubeSetup','mediaToolDetect','mediaToolStatus','mediaToolSetup','mediaToolPick','ttsDiagnose','ttsPythonDetect','ttsPythonSetup','ttsDetect','ttsTest','ttsSpeak','ttsCacheList','ttsCacheRead','ttsCacheDelete','ttsCacheClear','ttsCachePrepare','ttsCacheProgress','ttsCacheRegenerate','ttsKey','ttsSetup','ttsPick','googleClient','googleConnect','googleDisconnect','youtubeSearch','youtubeExport','aiDiscover','aiModels','aiGenerate','aiCancel','aiKey','aiDocs','systemInfo']) {
+for (const name of ['initial','persist','files','pruneMissing','relocateFile','watchFolderAdd','watchFolderRemove','watchFolderScan','exportClip','removeFile','clearLibrary','open','openFolder','copyNotes','readClipboard','browser','share','interfaces','lan','devices','permission','globalPanicKeys','state','fullscreen','mini','windowOptions','awake','youtube','youtubePlaylist','resolveUrl','inspect','extract','transcribe','cancelTranscript','sidecarSubtitles','updateCheck','updateInfo','updateInstall','updateSave','updateOpenRelease','openManual','integrationStatus','youtubeKey','youtubeSetup','mediaToolDetect','mediaToolStatus','mediaToolSetup','mediaToolPick','ttsDiagnose','ttsPythonDetect','ttsPythonSetup','ttsDetect','ttsTest','ttsSpeak','ttsCacheList','ttsCacheRead','ttsCacheDelete','ttsCacheClear','ttsCachePrepare','ttsCacheProgress','ttsCacheRegenerate','ttsKey','ttsSetup','ttsPick','googleClient','googleConnect','googleDisconnect','youtubeSearch','youtubeExport','aiDiscover','aiModels','aiGenerate','aiCancel','aiKey','aiDocs','systemInfo']) {
   api[name] = (...args) => ipcRenderer.invoke(name,...args);
 }
 let droppedPaths = [];
@@ -34,6 +34,11 @@ api.drop = folderOptions => {
 api.onMenu = callback => ipcRenderer.on('menu',(_event,value) => callback(value));
 api.onControl = callback => ipcRenderer.on('control',(_event,value) => callback(value));
 api.onFullscreen = callback => ipcRenderer.on('fullscreen',(_event,value) => callback(value));
+api.onPanicToggle = callback => {
+  const listener = () => callback();
+  ipcRenderer.on('panicToggle',listener);
+  return () => ipcRenderer.removeListener('panicToggle',listener);
+};
 api.onLibraryUpdated = callback => {
   const listener = (_event,value) => callback(value);
   ipcRenderer.on('libraryUpdated',listener);

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, shell, Menu, Tray, nativeImage, powerSaveBlocker, safeStorage, clipboard, screen } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell, Menu, Tray, nativeImage, powerSaveBlocker, safeStorage, clipboard, screen, globalShortcut } = require('electron');
 const fs = require('node:fs/promises');
 const fsSync = require('node:fs');
 const path = require('node:path');
@@ -22,6 +22,56 @@ const mainPageUrl = pathToFileURL(mainPage).href;
 let window, loopback, lan, saveFile, blocker, lanAddress, tray, isQuitting = false;
 const folderWatchers = new Map();
 let watchDebounce;
+const registeredGlobalPanic = new Set();
+const acceleratorKeyMap = {
+  Space:'Space',Escape:'Escape',Tab:'Tab',Enter:'Return',NumpadEnter:'Return',Backspace:'Backspace',Delete:'Delete',
+  Insert:'Insert',Home:'Home',End:'End',PageUp:'PageUp',PageDown:'PageDown',
+  ArrowUp:'Up',ArrowDown:'Down',ArrowLeft:'Left',ArrowRight:'Right',
+  Minus:'-',Equal:'=',BracketLeft:'[',BracketRight:']',Backslash:'\\',Semicolon:';',Quote:"'",Backquote:'`',Comma:',',Period:'.',Slash:'/',
+  PrintScreen:'PrintScreen',ScrollLock:'ScrollLock',Pause:'Pause'
+};
+function bindingToAccelerator(binding) {
+  if (!binding || typeof binding !== 'object' || !binding.code) return '';
+  const code = String(binding.code);
+  let key = '';
+  if (/^Key[A-Z]$/.test(code)) key = code.slice(3);
+  else if (/^Digit[0-9]$/.test(code)) key = code.slice(5);
+  else if (/^F([1-9]|1\d|2[0-4])$/.test(code)) key = code;
+  else if (/^Numpad[0-9]$/.test(code)) key = 'num' + code.slice(6);
+  else if (Object.hasOwn(acceleratorKeyMap,code)) key = acceleratorKeyMap[code];
+  if (!key) return '';
+  const hasModifier = Boolean(binding.ctrlKey || binding.altKey || binding.shiftKey || binding.metaKey);
+  const isFunctionKey = /^F([1-9]|1\d|2[0-4])$/.test(code) || ['PrintScreen','ScrollLock','Pause'].includes(code);
+  if (!hasModifier && !isFunctionKey) return '';
+  const mods = [];
+  if (binding.ctrlKey) mods.push('Control');
+  if (binding.altKey) mods.push('Alt');
+  if (binding.shiftKey) mods.push('Shift');
+  if (binding.metaKey) mods.push('Super');
+  return [...mods,key].join('+');
+}
+function syncGlobalPanicShortcuts(list = []) {
+  for (const acc of registeredGlobalPanic) {
+    try { globalShortcut.unregister(acc); } catch {}
+  }
+  registeredGlobalPanic.clear();
+  const registered = [], failed = [];
+  const seen = new Set();
+  for (const item of Array.isArray(list) ? list : []) {
+    const acc = bindingToAccelerator(item);
+    if (!acc || seen.has(acc)) continue;
+    seen.add(acc);
+    let ok = false;
+    try {
+      ok = globalShortcut.register(acc,() => {
+        if (window && !window.isDestroyed()) window.webContents.send('panicToggle');
+      });
+    } catch { ok = false; }
+    if (ok) { registeredGlobalPanic.add(acc); registered.push(acc); }
+    else failed.push(item.label || acc);
+  }
+  return {registered,failed};
+}
 let options = {};
 let conversionDir, converter, transcript, youtube, ai;
 let ttsCacheState = {state:'idle',completed:0,total:0,created:0,skipped:0};
@@ -731,6 +781,7 @@ app.whenReady().then(async () => {
     return selected.filePath;
   });
   handle('permission',(id,allowed) => lan?.permission(id,allowed));
+  handle('globalPanicKeys', list => syncGlobalPanicShortcuts(list));
   handle('state', value => { playback = value; updateTrayMenu(); });
   handle('fullscreen', enabled => { if (typeof enabled === 'boolean') window.setFullScreen(enabled); });
   handle('mini', (flag,opts = {}) => {
@@ -814,6 +865,7 @@ app.whenReady().then(async () => {
     }
   }
   await createWindow();
+  if (!smokeDirectory) syncGlobalPanicShortcuts(options.globalPanicKeys);
   if (smokeDirectory) {
     if (process.env.ONIGIRI_SETTINGS_SMOKE === '1') {
       await require('../scripts/smoke-settings.cjs')({window});
@@ -842,6 +894,7 @@ app.whenReady().then(async () => {
 app.on('window-all-closed', () => { if (!options.trayOnClose || isQuitting) app.quit(); });
 app.on('before-quit', () => {
   isQuitting = true;
+  try { globalShortcut?.unregisterAll?.(); } catch {}
   for (const watcher of folderWatchers.values()) { try { watcher.close(); } catch {} }
   folderWatchers.clear();
   if (tray) { tray.destroy(); tray = undefined; }
