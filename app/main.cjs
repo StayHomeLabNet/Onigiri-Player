@@ -488,13 +488,13 @@ app.whenReady().then(async () => {
     });
     const language = options.language;
     const prevGlobalPanic = JSON.stringify(options.globalPanicKeys || []);
-    const prevGlobalMedia = options.globalMediaKeys !== false;
+    const prevGlobalMedia = Boolean(options.globalMediaKeys);
     options = value;
     if (JSON.stringify(options.globalPanicKeys || []) !== prevGlobalPanic) {
       syncGlobalPanicShortcuts(options.globalPanicKeys);
     }
-    if ((options.globalMediaKeys !== false) !== prevGlobalMedia) {
-      syncGlobalMediaKeys(options.globalMediaKeys !== false);
+    if (Boolean(options.globalMediaKeys) !== prevGlobalMedia) {
+      syncGlobalMediaKeys(Boolean(options.globalMediaKeys));
     }
     lan?.setPolicy({sessionMinutes:options.lanSessionMinutes,codeMinutes:options.lanCodeMinutes});
     if (!locale.supported(options.language)) options.language = language;
@@ -899,7 +899,7 @@ app.whenReady().then(async () => {
   await createWindow();
   if (!smokeDirectory) {
     syncGlobalPanicShortcuts(options.globalPanicKeys);
-    syncGlobalMediaKeys(options.globalMediaKeys !== false);
+    if (options.globalMediaKeys) syncGlobalMediaKeys(true);
   }
   if (smokeDirectory) {
     if (process.env.ONIGIRI_SETTINGS_SMOKE === '1') {

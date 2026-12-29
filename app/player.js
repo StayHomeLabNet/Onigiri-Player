@@ -2398,29 +2398,31 @@ function takeScreenshot() {
     status(tr('スクリーンショットを保存しました: ','Screenshot saved: ')+link.download);
   },'image/png');
 }
-let mediaSessionPrimerEl = null;
+let mediaSessionPrimerEl = null, mediaSessionPrimerUrl = '';
 async function primeMediaSession() {
   if (!('mediaSession' in navigator) || !playbackPaused()) return;
   try {
-    // Generate a 10-second silent 8kHz 8-bit mono WAV Blob (>5s so Chromium AudioFocus
-    // registers Onigiri Player with macOS MPRemoteCommandCenter for Bluetooth earphones).
+    // Generate a 10-second 16-bit mono WAV at -84 dB (inaudible, non-zero power)
+    // so Chromium AudioFocus registers Onigiri Player with macOS MPRemoteCommandCenter.
     const sampleRate = 8000, samples = sampleRate * 10;
-    const buf = new ArrayBuffer(44 + samples);
+    const buf = new ArrayBuffer(44 + samples * 2);
     const view = new DataView(buf);
     const str = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
-    str(0, 'RIFF'); view.setUint32(4, 36 + samples, true); str(8, 'WAVE');
+    str(0, 'RIFF'); view.setUint32(4, 36 + samples * 2, true); str(8, 'WAVE');
     str(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true);
-    view.setUint16(22, 1, true); view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate, true);
-    view.setUint16(32, 1, true); view.setUint16(34, 8, true);
-    str(36, 'data'); view.setUint32(40, samples, true);
-    new Uint8Array(buf, 44).fill(128); // 8-bit PCM silence is 128
-    const url = URL.createObjectURL(new Blob([buf], {type:'audio/wav'}));
+    view.setUint16(22, 1, true); view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+    str(36, 'data'); view.setUint32(40, samples * 2, true);
+    const pcm = new Int16Array(buf, 44);
+    for (let i = 0; i < samples; i++) pcm[i] = (i & 1) ? 2 : -2; // -84 dB dither
+    if (mediaSessionPrimerUrl) URL.revokeObjectURL(mediaSessionPrimerUrl);
+    mediaSessionPrimerUrl = URL.createObjectURL(new Blob([buf], {type:'audio/wav'}));
     const primer = mediaSessionPrimerEl || document.createElement('audio');
     mediaSessionPrimerEl = primer;
-    primer.src = url;
+    primer.src = mediaSessionPrimerUrl;
     primer.volume = 1;
     await primer.play();
-    await delay(150);
+    await delay(250);
     if (playbackPaused()) {
       primer.pause();
       updateDesktopMediaSession();
@@ -2428,7 +2430,6 @@ async function primeMediaSession() {
       primer.pause();
       primer.removeAttribute('src');
     }
-    URL.revokeObjectURL(url);
   } catch {}
 }
 let mediaSessionKey = '', lastGlobalMediaKeyAt = 0;
@@ -4315,11 +4316,18 @@ function wire() {
       resizer.addEventListener('pointerup',onUp);
       resizer.addEventListener('pointercancel',onUp);
     });
-    resizer.addEventListener('dblclick',() => {
+    const resetDrawerWidth = () => {
       state.drawerWidth = 0;
       document.body.style.removeProperty('--drawer-width');
+      const scroller = $('sidebar')?.querySelector('.drawer-scroll');
+      if (scroller && scroller.scrollWidth > scroller.clientWidth) {
+        const currentW = $('sidebar').getBoundingClientRect().width;
+        const needed = Math.ceil(currentW + (scroller.scrollWidth - scroller.clientWidth) + 8);
+        applyWidth(Math.min(Math.max(260, needed), Math.max(360, Math.floor(window.innerWidth * 0.48))));
+      }
       save();
-    });
+    };
+    resizer.addEventListener('dblclick', resetDrawerWidth);
     resizer.addEventListener('keydown',event => {
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
         event.preventDefault();
@@ -4328,9 +4336,7 @@ function wire() {
         save();
       } else if (event.key === 'Home') {
         event.preventDefault();
-        state.drawerWidth = 0;
-        document.body.style.removeProperty('--drawer-width');
-        save();
+        resetDrawerWidth();
       }
     });
   }
@@ -4724,8 +4730,13 @@ function wire() {
     const sessionActions = {
       play:() => {
         if (recentGlobal()) return;
-        if (!current && state.queue.length) { select(Math.max(0, state.index), {autoplay:true}); return; }
-        if (current && !current.youtube && playbackPaused()) play();
+        if (!current) {
+          if (state.queue.length) { select(Math.max(0, state.index), {autoplay:true, manual:false}); return; }
+          const first = items.values().next().value;
+          if (first) enqueue([first], true);
+          return;
+        }
+        if (!current.youtube && playbackPaused()) play();
       },
       pause:() => { if (!recentGlobal() && current && !current.youtube && !playbackPaused()) pausePlayback(); },
       previoustrack:() => { if (!recentGlobal()) jump(-1); },
@@ -5183,5 +5194,15 @@ function wire() {
   if (state.index >= 0 && state.queue[state.index]) {
     await select(state.index,{autoplay:Boolean(state.autoResumeOnLaunch),manual:false});
     if (!state.autoResumeOnLaunch) primeMediaSession();
+  } else if (state.queue.length) {
+    await select(0,{autoplay:Boolean(state.autoResumeOnLaunch),manual:false});
+    if (!state.autoResumeOnLaunch) primeMediaSession();
+  } else if (items.size) {
+    if (state.autoResumeOnLaunch) {
+      const first = items.values().next().value;
+      if (first) enqueue([first], true);
+    } else {
+      primeMediaSession();
+    }
   }
 })().catch(error => status(error.message));

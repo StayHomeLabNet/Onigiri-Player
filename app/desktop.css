@@ -213,7 +213,7 @@
 .drawer-resizer:hover::after,.drawer-resizer.is-dragging::after,.drawer-resizer:focus-visible::after {background:var(--accent)}
 .desktop-player.simple .drawer-resizer,.desktop-player.mini .drawer-resizer,.desktop-player.theater-mode .drawer-resizer,.drawer-resizer[hidden] {display:none}
 .desktop-player .desktop-drawer {
-  display:flex; flex-direction:column; width:var(--drawer-width,clamp(295px,29vw,364px)); min-height:0; flex:none;
+  display:flex; flex-direction:column; width:var(--drawer-width,clamp(360px,32vw,420px)); min-height:0; flex:none;
   border:0; border-left:1px solid var(--line); padding:0; background:var(--surface); contain:layout style
 }
 .drawer-tabs.segmented {margin:.76rem .75rem .68rem; flex:none}
@@ -808,7 +808,7 @@ dialog.command-palette::backdrop {backdrop-filter:blur(5px); background:#05070ea
 .abx-dialog { display: flex; flex-direction: column; gap: 10px; min-width: 280px; }
 .abx-stats { font-weight: 600; font-variant-numeric: tabular-nums; }
 .sound-subtabs { display: flex; width: 100%; margin: 8px 0 10px; }
-.sound-subtabs button { flex: 1; font-size: 11.5px; padding: 5px 6px; }
+.sound-subtabs button { flex: 1; font-size: 11px; padding: 5px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sound-subtabs button[aria-current="true"] { background: rgba(129, 140, 248, 0.25); color: #fff; font-weight: 600; }
 .sound-sub-details { margin-top: 8px; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 6px; }
 .sound-sub-details summary { font-size: 12px; cursor: pointer; opacity: 0.85; user-select: none; }
