@@ -213,9 +213,24 @@ async function startServer({address, files, shared, state, control:dispatchContr
           if (!control({action,value})) return send(403,{});
           return send(200,{});
         }
-        if (action === 'tuning' && Number.isFinite(value) && value >= -100 && value <= 100) {
-          if (!control({action,value})) return send(403,{});
-          return send(200,{});
+        if (action === 'tuning') {
+          if (req.headers['content-type']?.includes('application/json')) {
+            const body = await readJsonBody(req, 1024);
+            if (body && typeof body === 'object') {
+              const payload = {};
+              if (body.preset !== undefined) payload.preset = String(body.preset).slice(0,24);
+              if (Number.isFinite(Number(body.hz))) payload.hz = Math.max(400,Math.min(466,Number(body.hz)));
+              if (Number.isFinite(Number(body.sourceHz))) payload.sourceHz = Math.max(400,Math.min(466,Number(body.sourceHz)));
+              if (Number.isFinite(Number(body.semitones))) payload.semitones = Math.max(-12,Math.min(12,Math.round(Number(body.semitones))));
+              if (Object.keys(payload).length) {
+                if (!control({action,value:payload})) return send(403,{});
+                return send(200,{});
+              }
+            }
+          } else if (url.searchParams.has('value') && Number.isFinite(value) && value >= -200 && value <= 200) {
+            if (!control({action,value})) return send(403,{});
+            return send(200,{});
+          }
         }
         if (action === 'ambience') {
           const body = await readJsonBody(req, 512);
@@ -281,7 +296,7 @@ async function startServer({address, files, shared, state, control:dispatchContr
           return send(200,{});
         }
         if (action === 'sound') {
-          const body = await readJsonBody(req, 4096);
+          const body = await readJsonBody(req, 32768);
           if (body?.sound && typeof body.sound === 'object' && !Array.isArray(body.sound)) {
             if (!control({action,value:OnigiriSound.settings(body.sound)})) return send(403,{});
             return send(200,{});

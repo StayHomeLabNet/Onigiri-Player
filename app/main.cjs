@@ -18,6 +18,7 @@ const {lanCertificate} = require('./lan-tls.cjs');
 const {matchPlaylist,playlistText} = require('./playlists.cjs');
 const mainPage = path.join(__dirname,'index.html');
 const mainPageUrl = pathToFileURL(mainPage).href;
+app.commandLine.appendSwitch('autoplay-policy','no-user-gesture-required');
 
 let window, loopback, lan, saveFile, blocker, lanAddress, tray, isQuitting = false;
 const folderWatchers = new Map();
@@ -71,6 +72,29 @@ function syncGlobalPanicShortcuts(list = []) {
     else failed.push(item.label || acc);
   }
   return {registered,failed};
+}
+const registeredMediaKeys = new Set();
+function syncGlobalMediaKeys(enabled = true) {
+  for (const acc of registeredMediaKeys) {
+    try { globalShortcut.unregister(acc); } catch {}
+  }
+  registeredMediaKeys.clear();
+  if (!enabled) return;
+  const map = {
+    MediaPlayPause:'toggle',
+    MediaNextTrack:'next',
+    MediaPreviousTrack:'previous',
+    MediaStop:'stop'
+  };
+  for (const [acc,action] of Object.entries(map)) {
+    try {
+      if (globalShortcut.register(acc, () => {
+        if (window && !window.isDestroyed()) window.webContents.send('control',{action,value:0,fromMediaKey:true});
+      })) {
+        registeredMediaKeys.add(acc);
+      }
+    } catch {}
+  }
 }
 let options = {};
 let conversionDir, converter, transcript, youtube, ai;
@@ -464,9 +488,13 @@ app.whenReady().then(async () => {
     });
     const language = options.language;
     const prevGlobalPanic = JSON.stringify(options.globalPanicKeys || []);
+    const prevGlobalMedia = options.globalMediaKeys !== false;
     options = value;
     if (JSON.stringify(options.globalPanicKeys || []) !== prevGlobalPanic) {
       syncGlobalPanicShortcuts(options.globalPanicKeys);
+    }
+    if ((options.globalMediaKeys !== false) !== prevGlobalMedia) {
+      syncGlobalMediaKeys(options.globalMediaKeys !== false);
     }
     lan?.setPolicy({sessionMinutes:options.lanSessionMinutes,codeMinutes:options.lanCodeMinutes});
     if (!locale.supported(options.language)) options.language = language;
@@ -869,7 +897,10 @@ app.whenReady().then(async () => {
     }
   }
   await createWindow();
-  if (!smokeDirectory) syncGlobalPanicShortcuts(options.globalPanicKeys);
+  if (!smokeDirectory) {
+    syncGlobalPanicShortcuts(options.globalPanicKeys);
+    syncGlobalMediaKeys(options.globalMediaKeys !== false);
+  }
   if (smokeDirectory) {
     if (process.env.ONIGIRI_SETTINGS_SMOKE === '1') {
       await require('../scripts/smoke-settings.cjs')({window});

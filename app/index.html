@@ -512,23 +512,42 @@
           <div class="drawer-card">
             <h2 data-en="Sound and tuning">音響・調律</h2>
             <div class="row">
-              <label><span data-en="Tuning">調律</span> <select id="tuning"><option value="0" data-en="Original">オリジナル</option><option value="-31.77">A4 = 432 Hz</option><option value="15.641287">C5 = 528 Hz</option></select></label>
+              <label><span data-en="Tuning">調律</span> <select id="tuning"><option value="0" data-en="Original">オリジナル</option><option value="-101.258" data-en="Baroque (415 Hz)">バロック (415 Hz)</option><option value="-39.798" data-en="Classical (430 Hz)">古典派 (430 Hz)</option><option value="-31.77">A4 = 432 Hz</option><option value="-19.786" data-en="French (435 Hz)">フランス標準 (435 Hz)</option><option value="7.851" data-en="Orchestra (442 Hz)">オーケストラ (442 Hz)</option><option value="11.763" data-en="Orchestra (443 Hz)">オーケストラ (443 Hz)</option><option value="15.641287">C5 = 528 Hz</option><option value="custom" data-en="Custom (Hz / cents)">自由調律 (Hz / cent)</option></select></label>
               <label><span data-en="Tuning mode">調律方式</span> <select id="tuningMode"><option value="varispeed" data-en="Pure resampling (Best quality)">高音質（純粋リサンプリング）</option><option value="preserve" data-en="Preserve tempo (High precision)">テンポ維持（高精度エンジン）</option></select></label>
               <label><input id="normalize" type="checkbox"> <span data-en="Level normalization">音量正規化</span></label>
               <button id="presetSave" data-en="Save preset">設定を保存</button>
+              <button id="presetDelete" type="button" data-en="Delete preset">プリセットを削除</button>
               <button id="resetAudioPlayback" type="button" data-en="Reset sound and playback">音響・再生設定を初期化</button>
             </div>
-            <p class="hint" data-en="Reset effects, tuning and playback settings. Keep volume, playback position, library and saved presets.">エフェクト・調律・再生設定を初期化します。音量・再生位置・ライブラリ・保存済みプリセットは保持します。</p>
+            <details class="sound-sub-details">
+              <summary data-en="Advanced tuning & Auto-detect A4 (Hz / semitones)">詳細調律・自動検出 (Hz / cent / 半音)</summary>
+              <div class="row tuning-advanced-row">
+                <label><span data-en="Target A4 (Hz)">基準 A4 (Hz)</span> <input id="tuningHz" type="number" min="400" max="466" step="0.1" value="440.0"></label>
+                <label><span data-en="Source A4 (Hz)">音源 A4 (Hz)</span> <input id="tuningSourceHz" type="number" min="400" max="466" step="0.1" value="440.0"></label>
+                <label><span data-en="Semitones">半音移調</span> <input id="tuningSemitones" type="number" min="-12" max="12" step="1" value="0"></label>
+                <button id="detectA4Btn" type="button" data-en="Auto-detect A4">音源ピッチ自動検出</button>
+                <output id="detectedA4Out" class="browser-muted"></output>
+              </div>
+            </details>
             <div class="row output-profiles">
               <span data-en="Output profile">出力プロファイル</span>
               <button type="button" data-profile="speaker" data-en="Speaker">スピーカー</button>
               <button type="button" data-profile="headphones" data-en="Headphones">ヘッドホン</button>
               <button type="button" data-profile="night" data-en="Night">夜間・小音量</button>
             </div>
-            <div class="row audio-device-controls">
-              <label class="audio-device-field"><span data-en="Output device">出力デバイス</span> <select id="audioOutputDevice"><option value="" data-en="System default">システム既定</option></select></label>
-              <label class="compact"><input id="autoDeviceProfile" type="checkbox"> <span data-en="Auto-switch profile per device">デバイス別にプロファイル自動切替</span></label>
-            </div>
+            <details class="sound-sub-details">
+              <summary data-en="Output device & track/album memory">出力デバイス・曲別記憶</summary>
+              <div class="row audio-device-controls">
+                <label class="audio-device-field"><span data-en="Output device">出力デバイス</span> <select id="audioOutputDevice"><option value="" data-en="System default">システム既定</option></select></label>
+                <label class="compact"><input id="autoDeviceProfile" type="checkbox"> <span data-en="Auto-switch profile per device">デバイス別にプロファイル自動切替</span></label>
+                <button id="saveDeviceProfileBtn" type="button" data-en="Save device profile">このデバイスに音質記憶</button>
+              </div>
+              <div class="row track-sound-memory">
+                <button id="saveTrackSoundBtn" type="button" data-en="Remember for track">この曲に音質・調律を記憶</button>
+                <button id="saveAlbumSoundBtn" type="button" data-en="Remember for album">このアルバムに記憶</button>
+                <button id="clearTrackSoundBtn" type="button" data-en="Clear track memory">記憶を解除</button>
+              </div>
+            </details>
           </div>
           <div id="desktopSound" class="sound-rack"></div>
           <details class="drawer-card audio-extra">

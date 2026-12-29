@@ -4,11 +4,11 @@
 
 Onigiri Playerは、動画と音楽の再生、字幕・文字起こしを使った場面検索・翻訳、リラクゼーション・瞑想、LAN内のブラウザ再生・ホスト操作をまとめたデスクトップアプリです。日本語、英語、中国語（簡体字・繁体字）、韓国語、スペイン語、フランス語、ドイツ語の8言語UIを備えています。
 
-[最新版のダウンロード](https://github.com/StayHomeLabNet/Onigiri-Player/releases/latest) · [ユーザーマニュアル（日本語）](docs/MANUAL.ja.md) · [English Manual](docs/MANUAL.en.md) · [リリースノート (v1.2.5)](docs/RELEASE-NOTES-v1.2.5.md)
+[最新版のダウンロード](https://github.com/StayHomeLabNet/Onigiri-Player/releases/latest) · [ユーザーマニュアル（日本語）](docs/MANUAL.ja.md) · [English Manual](docs/MANUAL.en.md) · [リリースノート (v1.3.0)](docs/RELEASE-NOTES-v1.3.0.md)
 
 各言語マニュアル: [日本語](docs/MANUAL.ja.md) · [English](docs/MANUAL.en.md) · [简体中文](docs/MANUAL.zh-CN.md) · [繁體中文](docs/MANUAL.zh-TW.md) · [한국어](docs/MANUAL.ko.md) · [Español](docs/MANUAL.es.md) · [Français](docs/MANUAL.fr.md) · [Deutsch](docs/MANUAL.de.md)
 
-v1.2.5 では、Onigiri Player が非アクティブな状態でも動作する **グローバル退避キー**、リピート・シャッフル・再生速度（1× ⇄ 前回速度）・432Hz/528Hz 調律・各種音響・モード切替など全42項目に好みのキーを割り当てられる **カスタムショートカット機能** を追加し、設定画面に **「ショートカット・退避」タブ** を新設しました。
+v1.3.0 では、音響・調律エンジンを大幅に強化しました。**シグナルパス可視化・LUFS/True Peak/ゴニオメーター**、**16バンド・パラメトリックEQ（M/S・L/R対応、Linear Phase FIR、AutoEQ `.txt` インポート）**、**Auto A4 ピッチ自動検出・0.1Hz自由調律・64-tap Kaiser Ultra Sinc・フォルマント維持**、**カスタムIRローダー・BS2B/Jan Meier/Chu Moy クロスフィード・仮想リスニングルーム**、**ルックアヘッド True-Peak リミッター・ISO 226 音量連動ラウドネス・オーバーサンプリング真空管/テープ倍音・デクリッパー**、**音量一致 A/B 比較・ブラインド ABX テスト・デバイス/曲/アルバム別記憶** を搭載し、LAN共有（ブラウザローカル再生・ホスト遠隔操作）にもすべて対応しています。また、起動時の前回再生再開オプション、プリセット削除、Bluetoothイヤホンメディアキー対応、LAN再生側スリープタイマーを追加しました。
 
 ## 対応する配布物
 

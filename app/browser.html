@@ -64,11 +64,28 @@
             <button id="localClearAB" type="button" data-en="Clear A–B">A–B解除</button>
             <output id="localABStatus" class="browser-muted"></output>
           </div>
+          <details id="localSleepPanel"><summary data-en="Sleep timer">スリープタイマー</summary>
+            <div class="row br-sleep-row">
+              <button type="button" data-br-sleep="15">15m</button>
+              <button type="button" data-br-sleep="30">30m</button>
+              <button type="button" data-br-sleep="60">60m</button>
+              <button type="button" data-br-sleep="90">90m</button>
+              <button id="localSleepCancel" type="button" data-en="Cancel">解除</button>
+              <output id="localSleepStatus" class="browser-muted"></output>
+            </div>
+          </details>
           <details id="soundPanel"><summary data-en="Sound controls">音質・環境音</summary>
             <div class="browser-sounds">
-              <label><span data-en="Tuning">調律</span><select id="browserTuning"><option value="0" data-en="Original">オリジナル</option><option value="-31.77">A4 = 432 Hz</option><option value="15.641287">C5 = 528 Hz</option></select></label>
+              <label><span data-en="Tuning">調律</span><select id="browserTuning"><option value="0" data-en="Original">オリジナル</option><option value="-101.258" data-en="Baroque (415 Hz)">バロック (415 Hz)</option><option value="-39.798" data-en="Classical (430 Hz)">古典派 (430 Hz)</option><option value="-31.77">A4 = 432 Hz</option><option value="-19.786" data-en="French (435 Hz)">フランス標準 (435 Hz)</option><option value="7.851" data-en="Orchestra (442 Hz)">オーケストラ (442 Hz)</option><option value="11.763" data-en="Orchestra (443 Hz)">オーケストラ (443 Hz)</option><option value="15.641287">C5 = 528 Hz</option><option value="custom" data-en="Custom (Hz / cents)">自由調律 (Hz / cent)</option></select></label>
               <label><span data-en="Ambience">環境音</span><select id="browserAmbience"><option value="off" data-en="Off">オフ</option><option value="rain" data-en="Rain">雨</option><option value="fire" data-en="Fireplace">焚き火</option><option value="wind" data-en="Wind">風</option><option value="ocean" data-en="Ocean">波音</option><option value="brown" data-en="Brown noise">ブラウン</option><option value="pink" data-en="Pink noise">ピンク</option><option value="forest" data-en="Forest">森</option><option value="stream" data-en="Stream">小川</option><option value="fan" data-en="Fan">換気扇</option><option value="white" data-en="White noise">ホワイト</option></select></label>
               <label><span data-en="Ambience level">環境音の音量</span><input id="browserAmbienceVolume" type="range" min="0" max="1" step=".01" value=".25"></label>
+            </div>
+            <div class="row tuning-advanced-row">
+              <label><span data-en="Target A4 (Hz)">基準 A4 (Hz)</span> <input id="browserTuningHz" type="number" min="400" max="466" step="0.1" value="440.0"></label>
+              <label><span data-en="Source A4 (Hz)">音源 A4 (Hz)</span> <input id="browserTuningSourceHz" type="number" min="400" max="466" step="0.1" value="440.0"></label>
+              <label><span data-en="Semitones">半音移調</span> <input id="browserTuningSemitones" type="number" min="-12" max="12" step="1" value="0"></label>
+              <button id="browserDetectA4Btn" type="button" data-en="Auto-detect A4">音源ピッチ自動検出</button>
+              <output id="browserDetectedA4Out" class="browser-muted"></output>
             </div>
             <div id="browserSound" class="sound-rack"></div>
           </details>
@@ -97,9 +114,15 @@
       </div>
       <details id="hostSoundPanel"><summary data-en="Sound controls">音質・環境音</summary>
         <div class="browser-sounds">
-          <label><span data-en="Tuning">調律</span><select id="hostTuning"><option value="0" data-en="Original">オリジナル</option><option value="-31.77">A4 = 432 Hz</option><option value="15.641287">C5 = 528 Hz</option></select></label>
+          <label><span data-en="Tuning">調律</span><select id="hostTuning"><option value="0" data-en="Original">オリジナル</option><option value="-101.258" data-en="Baroque (415 Hz)">バロック (415 Hz)</option><option value="-39.798" data-en="Classical (430 Hz)">古典派 (430 Hz)</option><option value="-31.77">A4 = 432 Hz</option><option value="-19.786" data-en="French (435 Hz)">フランス標準 (435 Hz)</option><option value="7.851" data-en="Orchestra (442 Hz)">オーケストラ (442 Hz)</option><option value="11.763" data-en="Orchestra (443 Hz)">オーケストラ (443 Hz)</option><option value="15.641287">C5 = 528 Hz</option><option value="custom" data-en="Custom (Hz / cents)">自由調律 (Hz / cent)</option></select></label>
           <label><span data-en="Ambience">環境音</span><select id="hostAmbience"><option value="off" data-en="Off">オフ</option><option value="rain" data-en="Rain">雨</option><option value="fire" data-en="Fireplace">焚き火</option><option value="wind" data-en="Wind">風</option><option value="ocean" data-en="Ocean">波音</option><option value="brown" data-en="Brown noise">ブラウン</option><option value="pink" data-en="Pink noise">ピンク</option><option value="forest" data-en="Forest">森</option><option value="stream" data-en="Stream">小川</option><option value="fan" data-en="Fan">換気扇</option><option value="white" data-en="White noise">ホワイト</option></select></label>
           <label><span data-en="Ambience level">環境音の音量</span><input id="hostAmbienceVolume" type="range" min="0" max="1" step=".01" value=".25"></label>
+        </div>
+        <div class="row tuning-advanced-row">
+          <label><span data-en="Target A4 (Hz)">基準 A4 (Hz)</span> <input id="hostTuningHz" type="number" min="400" max="466" step="0.1" value="440.0"></label>
+          <label><span data-en="Source A4 (Hz)">音源 A4 (Hz)</span> <input id="hostTuningSourceHz" type="number" min="400" max="466" step="0.1" value="440.0"></label>
+          <label><span data-en="Semitones">半音移調</span> <input id="hostTuningSemitones" type="number" min="-12" max="12" step="1" value="0"></label>
+          <output id="hostDetectedA4Out" class="browser-muted"></output>
         </div>
         <div id="hostSound" class="sound-rack"></div>
       </details>

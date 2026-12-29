@@ -302,3 +302,70 @@ test('mountSoundControls keeps EQ mode as first select and supports A/B compare,
   delete globalThis.document;
   delete globalThis.OnigiriSound;
 });
+
+test('OnigiriSound parses AutoEQ Equalizer APO text, evaluates PEQ response, and computes ISO 226 offset', () => {
+  const sound = require('../app/sound-settings.js');
+  const apo = [
+    'Preamp: -4.2 dB',
+    'Filter 1: ON LSC Fc 105 Hz Gain 3.5 dB Q 0.70',
+    'Filter 2: ON PK Fc 2400 Hz Gain -2.5 dB Q 2.10',
+    'Filter 3: OFF PK Fc 5000 Hz Gain 5.0 dB Q 1.00'
+  ].join('\n');
+  const parsed = sound.parseAutoEQ(apo);
+  assert.equal(parsed.preampDb, -4.2);
+  assert.equal(parsed.bands.length, 3);
+  assert.equal(parsed.bands[0].type, 'lowshelf');
+  assert.equal(parsed.bands[1].freq, 2400);
+  assert.equal(parsed.bands[2].enabled, false);
+
+  const resp = sound.peqResponseAt([100, 1000, 2400], parsed.bands, 48000);
+  assert.ok(resp[0] > 1.0, 'lowshelf boosts 100 Hz');
+  assert.ok(resp[2] < -1.5, 'peaking cuts 2400 Hz');
+
+  const isoLow = sound.iso226Offset(0.1);
+  const isoFull = sound.iso226Offset(1.0);
+  assert.ok(isoLow.lowDb > isoFull.lowDb && isoLow.highDb > isoFull.highDb);
+});
+
+test('OnigiriDSPCore supports 64-tap Kaiser Ultra Sinc, oversampled harmonics, True-Peak limiter, LUFS meters, and Auto A4 detection', () => {
+  require('../app/dsp-core.js');
+  const { OnigiriDSPCore, OnigiriPitchDetector } = globalThis;
+  const rate = 48000;
+  const dsp = new OnigiriDSPCore(rate);
+  const n = 2048;
+  const inL = new Float32Array(n), inR = new Float32Array(n);
+  const outL = new Float32Array(n), outR = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const s = Math.sin(2 * Math.PI * 432 * i / rate) * 1.4; // hot signal to exercise True-Peak Limiter
+    inL[i] = s; inR[i] = s;
+  }
+  dsp.process([inL, inR], [outL, outR], 0.9818, false, 0.25, 0.4, {
+    resamplerQuality: 'ultra',
+    formantPreserve: true,
+    harmonicTube: 0.4,
+    harmonicTape: 0.3,
+    oversampleHarmonics: 4,
+    declipper: 0.3,
+    crossfeedModel: 'bs2b',
+    crossfeedAngle: 45,
+    crossfeedCutoff: 700,
+    truePeakLimiter: true,
+    limiterCeiling: -0.5
+  });
+  const ceilingLin = Math.pow(10, -0.5 / 20) + 1e-4;
+  let maxOut = 0;
+  for (let i = 0; i < n; i++) {
+    assert.ok(Number.isFinite(outL[i]) && Number.isFinite(outR[i]));
+    maxOut = Math.max(maxOut, Math.abs(outL[i]), Math.abs(outR[i]));
+  }
+  assert.ok(maxOut <= ceilingLin, `True-Peak Limiter kept peak ${maxOut} <= ${ceilingLin}`);
+  const meters = dsp.getMeters();
+  assert.ok(meters.lufsM > -30 && meters.truePeakDb <= 0);
+  assert.ok(Math.abs(meters.correlation - 1) < 0.1);
+
+  // Pitch detector on 432 Hz tone
+  const pcm432 = new Float32Array(8192);
+  for (let i = 0; i < pcm432.length; i++) pcm432[i] = Math.sin(2 * Math.PI * 432 * i / rate);
+  const det = OnigiriPitchDetector.detectA4FromPCM(pcm432, rate);
+  assert.ok(Math.abs(det.a4Hz - 432) <= 1.5, `Detected A4 ~432 Hz, got ${det.a4Hz}`);
+});

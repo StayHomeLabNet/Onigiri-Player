@@ -407,3 +407,31 @@ html:has(.browser-app),.browser-app {width:100%;max-width:100%;overflow-x:clip}
   .sound-band output,.sound-band>span {font-size:clamp(.58rem,2.2vw,.69rem)}
   .sound-effects {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+/* Audiophile Sound & Tuning Enhancements (Browser / LAN) */
+.tuning-advanced-row { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 6px; }
+.tuning-advanced-row input[type="number"] { width: 68px; }
+.sound-telemetry-group { margin-bottom: 10px; }
+.signal-path-chain { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
+.signal-badge { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; }
+.signal-badge.is-pure { background: rgba(45, 212, 191, 0.18); color: #2dd4bf; border: 1px solid rgba(45, 212, 191, 0.45); }
+.signal-badge.is-dsp { background: rgba(129, 140, 248, 0.18); color: #a5b4fc; border: 1px solid rgba(129, 140, 248, 0.45); }
+.signal-stage-chip { font-size: 11px; padding: 2px 7px; border-radius: 6px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); }
+.sound-meter-wrap { display: flex; gap: 10px; align-items: center; margin-top: 6px; }
+.sound-meter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 6px; flex: 1; }
+.sound-meter-cell { display: flex; flex-direction: column; padding: 4px 6px; border-radius: 6px; background: rgba(255,255,255,0.04); }
+.sound-meter-label { font-size: 10px; opacity: .72; }
+.sound-meter-val { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sound-goniometer { border-radius: 8px; border: 1px solid rgba(255,255,255,0.12); flex-shrink: 0; }
+.sound-peq-toolbar { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 8px 0; }
+.sound-peq-canvas { width: 100%; height: 140px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.12); cursor: crosshair; touch-action: none; display: block; margin-bottom: 8px; }
+.sound-peq-list { display: flex; flex-direction: column; gap: 4px; max-height: 200px; overflow-y: auto; }
+.sound-peq-row { display: grid; grid-template-columns: 20px 1fr 60px 50px 46px 68px 24px; gap: 4px; align-items: center; padding: 3px 4px; border-radius: 6px; font-size: 11px; }
+.sound-peq-row.is-selected { background: rgba(129, 140, 248, 0.14); }
+.sound-peq-row input, .sound-peq-row select { min-width: 0; font-size: 11px; padding: 2px 4px; }
+.sound-ir-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.sound-ir-name { font-size: 12px; opacity: .8; }
+.sound-compact-check { font-size: 12px; }
+.sound-subtabs { display: flex; width: 100%; margin: 8px 0 10px; }
+.sound-subtabs button { flex: 1; font-size: 11.5px; padding: 5px 6px; }
+.sound-subtabs button[aria-current="true"] { background: rgba(129, 140, 248, 0.25); color: #fff; font-weight: 600; }

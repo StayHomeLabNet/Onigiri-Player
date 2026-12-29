@@ -17,7 +17,7 @@ const outputProfiles = {
   headphones:{crossfeed:35,width:100,compressor:0,reverb:8,lowCut:0},
   night:{crossfeed:40,width:95,compressor:45,reverb:0,lowCut:60}
 };
-const defaults = {purpose:'video',complexity:'standard',drawerOpen:true,drawerWidth:0,musicBrowseTab:'queue',tab:'queue',queueView:'queue',librarySort:'name',libraryFilterType:'all',language:OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language),theme:'dark',queue:[],index:-1,shuffle:false,history:[],positions:{},trackSettings:{},favorites:[],playCounts:{},visualizer:true,visualizerStyle:'spectrum',meditationStats:{sessions:0,minutes:0},meditationPresets:[],meditationHistory:[],workoutHistory:[],modeVisibility:{relax:true,meditation:true,workout:true},lanModes:{relax:true,meditation:true,workout:true},rampingPresets:[],panicKey:'',panicKeys:[],globalPanicKeys:[],customShortcuts:{},lastNonOneSpeed:1.5,panicDisplay:'black',panicText:'',panicImage:'',skippedVersion:'',lists:[],notes:[],metadata:{},presets:{},relaxScenes:[],mixerMutes:{},aiPromptHistory:[],audioDeviceId:'',deviceProfiles:{},crossfadeSeconds:0,shadowingMode:false,watchFolders:[],folderIncludeSubfolders:false,folderMaxFiles:2000,trayOnClose:false,miniAlwaysOnTop:false,miniOpacity:1};
+const defaults = {purpose:'video',complexity:'standard',drawerOpen:true,drawerWidth:0,musicBrowseTab:'queue',tab:'queue',queueView:'queue',librarySort:'name',libraryFilterType:'all',language:OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language),theme:'dark',queue:[],index:-1,shuffle:false,history:[],positions:{},trackSettings:{},trackSoundMemory:{},albumSoundMemory:{},favorites:[],playCounts:{},visualizer:true,visualizerStyle:'spectrum',meditationStats:{sessions:0,minutes:0},meditationPresets:[],meditationHistory:[],workoutHistory:[],modeVisibility:{relax:true,meditation:true,workout:true},lanModes:{relax:true,meditation:true,workout:true},rampingPresets:[],panicKey:'',panicKeys:[],globalPanicKeys:[],customShortcuts:{},lastNonOneSpeed:1.5,panicDisplay:'black',panicText:'',panicImage:'',skippedVersion:'',lists:[],notes:[],metadata:{},presets:{},relaxScenes:[],mixerMutes:{},aiPromptHistory:[],audioDeviceId:'',deviceProfiles:{},deviceSoundProfiles:{},crossfadeSeconds:0,shadowingMode:false,watchFolders:[],folderIncludeSubfolders:false,folderMaxFiles:2000,trayOnClose:false,miniAlwaysOnTop:false,miniOpacity:1};
 const workoutPlans = {
   core:{name:'体幹を作る',entries:[['デッドバグ',30,'仰向けで腰を床に近づけ、呼吸を止めずに手足をゆっくり動かします。'],['プランク',30,'頭からかかとまで一直線。お腹を引き締め、腰を反らさないでください。'],['サイドプランク（右）',20,'右ひじを肩の下に置き、体を一直線に保ちます。'],['サイドプランク（左）',20,'左ひじを肩の下に置き、体を一直線に保ちます。'],['バードドッグ',30,'四つ這いで対角の手足を伸ばし、骨盤を安定させます.']]},
   posture:{name:'姿勢・肩まわり',entries:[['キャット・カウ',40,'背中を丸め、次に胸を開きます。呼吸に合わせてゆっくり動きます。'],['肩回し',40,'肩をすくめず、大きな円を描くように回します。'],['バードドッグ',30,'背中を長く保ち、腰をひねらないようにします。'],['ヒップリフト',40,'かかとで床を押し、お尻を締めて骨盤を持ち上げます。']]},
@@ -30,7 +30,7 @@ const customBreathingFields = [
   ['breathingExhale', 'exhale'], ['breathingHoldOut', 'hold']
 ];
 const meditationFields = ['meditationMinutes','bellMinutes','bell','meditationEndBell','meditationFade','meditationGuideMinutes','meditationClosingMinutes','meditationGuideMinutesAdvanced','meditationStillMinutes','meditationClosingMinutesAdvanced','breathing','breathingPattern','breathingCueSound','breathingVoice','meditationRampingSync','sessionSound','meditationScene',...customBreathingFields.map(([id]) => id)];
-const fields = ['volume','fineSpeed','smartSpeed','pitch','subtitleOffset','subtitleSize','audioOffset','fade','fadeMs','normalize','tuning','tuningMode','repeat','gaplessToggle',...mixerFields,'mixerMaster','toneFrequency','brainwaveOctave','brainwaveDelta','brainwaveToneShape','brainwavePulseShape','rampingPreset','rampingBell','musicBrainwavePreset','musicBrainwaveVol','musicBwFollowTuning','musicBwFollowPlay','sleepMinutes','finishTrack','sleepFadeSeconds','sessionMinutes',...meditationFields,'bellTone'];
+const fields = ['volume','fineSpeed','smartSpeed','pitch','subtitleOffset','subtitleSize','audioOffset','fade','fadeMs','normalize','tuning','tuningMode','tuningHz','tuningSourceHz','tuningSemitones','repeat','gaplessToggle',...mixerFields,'mixerMaster','toneFrequency','brainwaveOctave','brainwaveDelta','brainwaveToneShape','brainwavePulseShape','rampingPreset','rampingBell','musicBrainwavePreset','musicBrainwaveVol','musicBwFollowTuning','musicBwFollowPlay','sleepMinutes','finishTrack','sleepFadeSeconds','sessionMinutes',...meditationFields,'bellTone'];
 const meditationDefaults = {
   breath1:{meditationMinutes:1,meditationGuideMinutes:1,meditationClosingMinutes:0,breathing:true,sessionSound:'silent',bell:true,meditationEndBell:true,meditationFade:0},
   breath5:{meditationMinutes:5,meditationGuideMinutes:5,meditationClosingMinutes:0,breathing:true,sessionSound:'rain',bell:true,meditationEndBell:true,meditationFade:0},
@@ -1103,6 +1103,7 @@ function renderLists() {
     historyItems:tr('再生履歴はまだありません。','No playback history yet.'),library:tr('ライブラリに曲がありません。','Your library is empty.')};
   for (const [id,label] of Object.entries(empty)) if (!$(id).children.length) $(id).append(element('li',label,'empty-list'));
   $('presets').replaceChildren(option(tr('設定プリセット','Presets'),''),...Object.keys(state.presets).map(key => option(key,key)));
+  if ($('presetDelete')) $('presetDelete').disabled = !Object.keys(state.presets).length;
   renderMusicBrowser();
 }
 function renderMusicBrowser() {
@@ -1217,20 +1218,59 @@ async function awakeAudio() {
     return null;
   }
 }
-const varispeedTuning = () => value('tuningMode') !== 'preserve' && Math.abs(Number(value('tuning'))) > .001 && (!value('pitch') || (Math.abs(limit(value('fineSpeed'),.25,3) - 1) <= .001 && !smartBoosted));
-const tuningFactor = () => varispeedTuning() ? 2 ** (Number(value('tuning')) / 1200) : 1;
+function effectiveTuningCents() {
+  const mode = value('tuning');
+  const semi = limit(Number(value('tuningSemitones')) || 0, -12, 12);
+  if (mode === 'custom') {
+    const targetHz = limit(Number(value('tuningHz')) || 440, 400, 466);
+    const sourceHz = limit(Number(value('tuningSourceHz')) || 440, 400, 466);
+    return 1200 * Math.log2(targetHz / sourceHz) + semi * 100;
+  }
+  const sourceHz = limit(Number(value('tuningSourceHz')) || 440, 400, 466);
+  const sourceComp = Math.abs(sourceHz - 440) > 0.05 ? 1200 * Math.log2(440 / sourceHz) : 0;
+  return (Number(mode) || 0) + sourceComp + semi * 100;
+}
+let lastDetectedA4 = null;
+function detectTrackA4() {
+  if (!audio?.preAnalyser || typeof OnigiriPitchDetector === 'undefined') return null;
+  const bins = new Float32Array(audio.preAnalyser.frequencyBinCount);
+  audio.preAnalyser.getFloatFrequencyData(bins);
+  const mag = new Float64Array(bins.length);
+  for (let i = 0; i < bins.length; i++) mag[i] = Math.pow(10, Math.max(-100, bins[i]) / 20);
+  const res = OnigiriPitchDetector.detectA4FromSpectrum(mag, audio.context.sampleRate, audio.preAnalyser.fftSize);
+  if (res && res.confidence > 0.05) {
+    lastDetectedA4 = res;
+    if ($('detectedA4Out')) {
+      $('detectedA4Out').value = `A4 = ${res.a4Hz} Hz (${Math.round(res.confidence * 100)}%)`;
+    }
+    if ($('tuningSourceHz') && Math.abs(res.a4Hz - 440) >= 0.5 && res.confidence >= 0.25) {
+      write('tuningSourceHz', res.a4Hz);
+      updateAudio();
+    }
+  } else if ($('detectedA4Out')) {
+    $('detectedA4Out').value = tr('検出中（再生してください）', 'Play audio to detect');
+  }
+  return res;
+}
+const varispeedTuning = () => value('tuningMode') !== 'preserve' && Math.abs(effectiveTuningCents()) > .001 && (!value('pitch') || (Math.abs(limit(value('fineSpeed'),.25,3) - 1) <= .001 && !smartBoosted));
+const tuningFactor = () => varispeedTuning() ? 2 ** (effectiveTuningCents() / 1200) : 1;
+let preSpecBuf, postSpecBuf, gonioBuf, abLastLufs = null;
 function updateAudio() {
   setSourceRate();
   if (!audio) { media.volume = Number(value('volume')); return; }
   media.volume = 1;
   const {context,volume,offset} = audio;
-  volume.gain.setTargetAtTime(Number(value('volume')) * sleepFactor,context.currentTime,.025);
-  audio.setSound(state.sound);
+  const vol = Number(value('volume'));
+  volume.gain.setTargetAtTime(vol * sleepFactor,context.currentTime,.025);
+  audio.setMainVolume?.(vol);
+  const activeSound = soundPanel?.isABBypass?.() ? OnigiriSound.settings({...state.sound, pureDirect:true}) : state.sound;
+  audio.setSound(activeSound);
   const norm = Boolean(value('normalize'));
   const rgDb = current && Number.isFinite(state?.metadata?.[current.id]?.replayGainDb) ? state.metadata[current.id].replayGainDb : null;
   const useReplayGain = norm && rgDb !== null;
   audio.setReplayGain?.(useReplayGain ? rgDb : 0);
-  audio.setPitch(varispeedTuning() ? 0 : Number(value('tuning')),norm && !useReplayGain);
+  const cents = effectiveTuningCents();
+  audio.setPitch(varispeedTuning() ? 0 : cents, norm && !useReplayGain);
   const delaySeconds = limit(value('audioOffset'),0,2);
   offset.delayTime.setTargetAtTime(delaySeconds,context.currentTime,.03);
   audio.setDelay?.(delaySeconds > .0001);
@@ -1316,10 +1356,26 @@ async function applyAudioOutputDevice(deviceId, {autoProfile = true} = {}) {
   try { if (typeof $('crossfadeDeck')?.setSinkId === 'function') await $('crossfadeDeck').setSinkId(id); } catch {}
   try { if (typeof audio?.context?.setSinkId === 'function') await audio.context.setSinkId(id); } catch {}
   if (autoProfile && state.autoDeviceProfile) {
-    const mapped = state.deviceProfiles?.[id || 'default'];
-    if (mapped && outputProfiles[mapped]) {
-      await applyOutputProfile(mapped,{fromAuto:true});
-      status(tr('出力プロファイルを自動切替しました: ','Auto-switched output profile: ') + mapped,2200);
+    const devKey = id || 'default';
+    const fullProf = state.deviceSoundProfiles?.[devKey];
+    if (fullProf) {
+      state.sound = OnigiriSound.settings(fullProf.sound);
+      if (fullProf.tuning !== undefined) write('tuning', String(fullProf.tuning));
+      if (fullProf.tuningHz !== undefined) write('tuningHz', String(fullProf.tuningHz));
+      if (Number.isFinite(fullProf.maxVolume) && Number(value('volume')) > fullProf.maxVolume) {
+        write('volume', fullProf.maxVolume);
+        syncMixer();
+      }
+      soundPanel?.replace(state.sound);
+      syncOutputProfile();
+      if (await awakeAudio()) updateAudio();
+      status(tr('デバイス別音質プロファイルを自動適用しました','Auto-applied device sound profile'),2200);
+    } else {
+      const mapped = state.deviceProfiles?.[devKey];
+      if (mapped && outputProfiles[mapped]) {
+        await applyOutputProfile(mapped,{fromAuto:true});
+        status(tr('出力プロファイルを自動切替しました: ','Auto-switched output profile: ') + mapped,2200);
+      }
     }
   }
   save();
@@ -1667,6 +1723,21 @@ function restoreTrackSettings(id) {
   smartSilenceCount = 0;
   setSpeed(currentSpeed !== 1 ? currentSpeed : (saved?.speed ?? 1));
   segment = Array.isArray(saved?.segment) && saved.segment.length === 2 ? [...saved.segment] : [];
+  audio?.resetMeters?.();
+  const item = items.get(id);
+  const albumKey = item ? (state?.metadata?.[id]?.album || item.album || '') : '';
+  const mem = state?.trackSoundMemory?.[id] || (albumKey ? state?.albumSoundMemory?.[albumKey] : null);
+  if (mem) {
+    if (mem.sound) {
+      state.sound = OnigiriSound.settings(mem.sound);
+      soundPanel?.replace(state.sound);
+      syncOutputProfile();
+    }
+    if (mem.tuning !== undefined) write('tuning', String(mem.tuning));
+    if (mem.tuningHz !== undefined) write('tuningHz', String(mem.tuningHz));
+    if (mem.tuningSemitones !== undefined) write('tuningSemitones', String(mem.tuningSemitones));
+    updateAudio();
+  }
 }
 function syncOutputProfile() {
   for (const btn of document.querySelectorAll('[data-profile]')) {
@@ -1954,8 +2025,9 @@ async function resetAudioPlayback() {
   replayRate = undefined;
   smartBoosted = false;
   smartSilenceCount = 0;
-  for (const id of ['fineSpeed','smartSpeed','pitch','subtitleOffset','audioOffset','fade','fadeMs','normalize','tuning','tuningMode','repeat','gaplessToggle',...mixerFields,'mixerMaster','toneFrequency']) {
+  for (const id of ['fineSpeed','smartSpeed','pitch','subtitleOffset','audioOffset','fade','fadeMs','normalize','tuning','tuningMode','tuningHz','tuningSourceHz','tuningSemitones','repeat','gaplessToggle',...mixerFields,'mixerMaster','toneFrequency']) {
     const el = $(id);
+    if (!el) continue;
     if (el.type === 'checkbox') el.checked = el.defaultChecked;
     else if (el.tagName === 'SELECT') el.selectedIndex = Math.max(0,Array.from(el.options).findIndex(option => option.defaultSelected));
     else el.value = el.defaultValue;
@@ -1970,6 +2042,8 @@ async function resetAudioPlayback() {
   syncMixer();
   updateAudio();
   audio?.clearReverb();
+  audio?.setCustomIR?.(null);
+  audio?.setGainMatchOffset?.(0);
   updateAmbience();
   updateTone();
   gapless?.schedule();
@@ -2324,7 +2398,40 @@ function takeScreenshot() {
     status(tr('スクリーンショットを保存しました: ','Screenshot saved: ')+link.download);
   },'image/png');
 }
-let mediaSessionKey = '';
+let mediaSessionPrimerEl = null;
+async function primeMediaSession() {
+  if (!('mediaSession' in navigator) || !playbackPaused()) return;
+  try {
+    // Generate a 10-second silent 8kHz 8-bit mono WAV Blob (>5s so Chromium AudioFocus
+    // registers Onigiri Player with macOS MPRemoteCommandCenter for Bluetooth earphones).
+    const sampleRate = 8000, samples = sampleRate * 10;
+    const buf = new ArrayBuffer(44 + samples);
+    const view = new DataView(buf);
+    const str = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+    str(0, 'RIFF'); view.setUint32(4, 36 + samples, true); str(8, 'WAVE');
+    str(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true); view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate, true);
+    view.setUint16(32, 1, true); view.setUint16(34, 8, true);
+    str(36, 'data'); view.setUint32(40, samples, true);
+    new Uint8Array(buf, 44).fill(128); // 8-bit PCM silence is 128
+    const url = URL.createObjectURL(new Blob([buf], {type:'audio/wav'}));
+    const primer = mediaSessionPrimerEl || document.createElement('audio');
+    mediaSessionPrimerEl = primer;
+    primer.src = url;
+    primer.volume = 1;
+    await primer.play();
+    await delay(150);
+    if (playbackPaused()) {
+      primer.pause();
+      updateDesktopMediaSession();
+    } else {
+      primer.pause();
+      primer.removeAttribute('src');
+    }
+    URL.revokeObjectURL(url);
+  } catch {}
+}
+let mediaSessionKey = '', lastGlobalMediaKeyAt = 0;
 function updateDesktopMediaSession() {
   if (!('mediaSession' in navigator)) return;
   const available = Boolean(current && !current.youtube);
@@ -3046,7 +3153,17 @@ function publishHostState(force = false, now = Date.now()) {
     shuffle:Boolean(state.shuffle),
     purpose:state.purpose,
     subtitle:{available:$('subtitleTrack').options.length > 1,enabled:Boolean(value('subtitleTrack')),label:$('subtitleTrack').selectedOptions[0]?.textContent || ''},
-    tuning:Number(value('tuning')),ambience,ambienceVolume:topVolume,sound:state.sound,sleep,
+    tuning:value('tuning') === 'custom' ? 'custom' : Number(value('tuning')),
+    tuningHz:Number(value('tuningHz') || 440),
+    tuningSourceHz:Number(value('tuningSourceHz') || 440),
+    tuningSemitones:Number(value('tuningSemitones') || 0),
+    detectedA4:lastDetectedA4,
+    signalPath:audio ? audio.getSignalPath({
+      sourceRate:trackInfo.get(current?.id)?.audio?.[0]?.sampleRate || audio.context.sampleRate,
+      deviceLabel:$('audioOutputDevice')?.selectedOptions?.[0]?.textContent || 'System default'
+    }) : null,
+    meters:audio ? audio.getMeters() : null,
+    ambience,ambienceVolume:topVolume,sound:state.sound,sleep,
     meditation:session ? {active:true,paused:Boolean(session.pausedAt),remaining:medRemaining,phase:session.phase || '',name:session.name} : {active:false},
     workout:workoutSession ? {active:true,paused:Boolean(workoutSession.pausedAt && !workoutSession.announcing),announcing:Boolean(workoutSession.announcing),phase:workoutSession.announcing ? 'announcing' : (workoutSession.pausedAt ? 'paused' : 'exercise'),exercise:workoutEntry?.[0] || $('workoutExercise')?.textContent || '',remaining:workoutRemaining} : {active:false},
     index:state.index,queue:state.queue.map((id,idx) => ({id,index:idx,name:itemName(id)})),
@@ -3949,7 +4066,28 @@ function wire() {
       const name = await named(tr('再生設定プリセット','Playback preset'),tr('名前','Name'));
       if (name) {
         state.presets[name] = {...Object.fromEntries(fields.map(id => [id,value(id)])),sound:state.sound};
+        renderLists();
+        $('presets').value = name;
+        save();
+      }
+    },
+    presetDelete:async () => {
+      const keys = Object.keys(state.presets || {});
+      if (!keys.length) return;
+      let target = value('presets');
+      if (!target || !Object.hasOwn(state.presets, target)) {
+        const sel = document.createElement('select');
+        for (const k of keys) sel.append(option(k, k));
+        if (!await modal(tr('プリセットを削除','Delete preset'), labelled(tr('削除するプリセット','Preset to delete'), sel))) return;
+        target = sel.value;
+      } else {
+        if (!await modal(tr('プリセットを削除','Delete preset'), element('p', tr('「{name}」を削除しますか？','Delete "{name}"?',{name:target})))) return;
+      }
+      if (target && Object.hasOwn(state.presets, target)) {
+        delete state.presets[target];
+        $('presets').value = '';
         renderLists(); save();
+        status(tr('プリセットを削除しました: ','Deleted preset: ') + target, 2200);
       }
     },
     metadata:async () => {
@@ -4582,11 +4720,16 @@ function wire() {
   media.addEventListener('enterpictureinpicture',updateStageTools);
   media.addEventListener('leavepictureinpicture',updateStageTools);
   if ('mediaSession' in navigator) {
+    const recentGlobal = () => Date.now() - lastGlobalMediaKeyAt < 300;
     const sessionActions = {
-      play:() => { if (current && !current.youtube && playbackPaused()) play(); },
-      pause:() => { if (current && !current.youtube && !playbackPaused()) pausePlayback(); },
-      previoustrack:() => jump(-1),
-      nexttrack:() => jump(1),
+      play:() => {
+        if (recentGlobal()) return;
+        if (!current && state.queue.length) { select(Math.max(0, state.index), {autoplay:true}); return; }
+        if (current && !current.youtube && playbackPaused()) play();
+      },
+      pause:() => { if (!recentGlobal() && current && !current.youtube && !playbackPaused()) pausePlayback(); },
+      previoustrack:() => { if (!recentGlobal()) jump(-1); },
+      nexttrack:() => { if (!recentGlobal()) jump(1); },
       seekto:details => { if (current && !current.youtube && Number.isFinite(details?.seekTime)) seek(details.seekTime); }
     };
     for (const [name,handler] of Object.entries(sessionActions)) {
@@ -4752,10 +4895,14 @@ function wire() {
   for (const type of ['play','pause']) media.addEventListener(type,() => { if (value('musicBwFollowPlay')) updateTone(); });
   media.addEventListener('pause',() => { rememberPosition(); save(); });
   setInterval(() => { updateTime(); pollTimers(); },250);
-  api.onControl(async ({action,value:argument}) => {
+  api.onControl(async ({action,value:argument,fromMediaKey}) => {
+    if (fromMediaKey) lastGlobalMediaKeyAt = Date.now();
     if (action === 'volume') { write('volume',limit(argument,0,1)); syncMixer(); updateAudio(); save(); }
     else if (action === 'seek') seek(argument);
-    else if (action === 'toggle') { if (current || state.queue.length) toggle(); }
+    else if (action === 'toggle') {
+      if (current) toggle();
+      else if (state.queue.length) select(Math.max(0, state.index), {autoplay:true});
+    }
     else if (action === 'stop') stop();
     else if (action === 'previous') jump(-1);
     else if (action === 'next') jump(1);
@@ -4764,9 +4911,16 @@ function wire() {
     else if (action === 'selectTrack') { if (Number.isInteger(argument) && argument >= 0 && argument < state.queue.length) select(argument,{autoplay:true}); }
     else if (action === 'selectList') { if (Number.isInteger(argument) && state.lists[argument]) loadList(state.lists[argument].ids); }
     else if (action === 'tuning') {
-      if (Number(argument) === 21.31) argument = 15.641287;
-      if (['0','-31.77','15.641287'].includes(String(argument))) {
-        write('tuning',String(argument));
+      if (argument && typeof argument === 'object') {
+        if (argument.preset !== undefined) write('tuning', String(argument.preset));
+        if (Number.isFinite(Number(argument.hz))) write('tuningHz', String(limit(Number(argument.hz),400,466)));
+        if (Number.isFinite(Number(argument.sourceHz))) write('tuningSourceHz', String(limit(Number(argument.sourceHz),400,466)));
+        if (Number.isFinite(Number(argument.semitones))) write('tuningSemitones', String(limit(Number(argument.semitones),-12,12)));
+        if (await awakeAudio()) updateAudio();
+        save();
+      } else {
+        if (Number(argument) === 21.31) argument = 15.641287;
+        write('tuning', String(argument));
         if (await awakeAudio()) updateAudio();
         save();
       }
@@ -4881,8 +5035,135 @@ function wire() {
   $('toneName').textContent = value('toneFrequency')+' Hz';
   state.sound = OnigiriSound.migrate(state.sound,state.controls?.bass,state.controls?.mid,state.controls?.treble);
   soundPanel = mountSoundControls($('desktopSound'),state.sound,{
-    translate:tr,onChange:profile => { state.sound = profile; syncOutputProfile(); updateAudio(); save(); }
+    translate:tr,
+    onChange:profile => { state.sound = profile; syncOutputProfile(); updateAudio(); save(); },
+    onLoadIR: async file => {
+      try {
+        const eng = await awakeAudio();
+        if (!eng) return;
+        const buf = await eng.context.decodeAudioData(await file.arrayBuffer());
+        eng.setCustomIR(buf);
+        state.sound = OnigiriSound.settings({...state.sound, irEnabled:true, irName:file.name});
+        soundPanel.replace(state.sound);
+        updateAudio(); save();
+        status(tr('IRを読み込みました: ','Loaded IR: ') + file.name, 2200);
+      } catch (err) {
+        status(tr('IRの読み込みに失敗しました','Failed to load IR') + ': ' + err.message);
+      }
+    },
+    onClearIR: () => { audio?.setCustomIR?.(null); },
+    onABToggle: (isBypass, profile) => {
+      if (!audio) return;
+      if (!profile.gainMatchAB) { audio.setGainMatchOffset?.(0); return; }
+      const meters = audio.getMeters();
+      if (isBypass) {
+        abLastLufs = meters.lufsM > -65 ? meters.lufsM : null;
+        setTimeout(() => {
+          if (!audio || !soundPanel?.isABBypass?.()) return;
+          const after = audio.getMeters();
+          if (abLastLufs !== null && after.lufsM > -65) {
+            audio.setGainMatchOffset?.(Math.max(-12, Math.min(12, abLastLufs - after.lufsM)));
+          }
+        }, 120);
+      } else {
+        audio.setGainMatchOffset?.(0);
+      }
+    },
+    onOpenABX: () => {
+      let xIsA = Math.random() < 0.5, trials = 0, correct = 0, mode = 'eq';
+      const applyChoice = (isA) => {
+        if (mode === 'eq') {
+          if (audio) audio.setSound(isA ? state.sound : OnigiriSound.settings({...state.sound, pureDirect:true}));
+        } else {
+          write('tuning', isA ? '0' : '-31.77');
+          updateAudio();
+        }
+      };
+      const box = element('div', null, 'abx-dialog');
+      const modeSel = document.createElement('select');
+      modeSel.append(new Option(tr('比較: 現在の音質 (A) vs Pure Direct (B)','Compare: Current DSP (A) vs Pure Direct (B)'),'eq'));
+      modeSel.append(new Option(tr('比較: A4 = 440 Hz (A) vs 432 Hz (B)','Compare: A4 = 440 Hz (A) vs 432 Hz (B)'),'tuning'));
+      modeSel.onchange = () => { mode = modeSel.value; trials = 0; correct = 0; xIsA = Math.random() < 0.5; renderAbx(); };
+      const statsOut = element('output', '', 'abx-stats');
+      const rowPlay = element('div', null, 'row');
+      const btnA = button('Play A', () => applyChoice(true));
+      const btnB = button('Play B', () => applyChoice(false));
+      const btnX = button('Play X (?)', () => applyChoice(xIsA));
+      rowPlay.append(btnA, btnB, btnX);
+      const rowGuess = element('div', null, 'row');
+      const guess = (pickedA) => {
+        trials++;
+        if (pickedA === xIsA) correct++;
+        xIsA = Math.random() < 0.5;
+        renderAbx();
+      };
+      rowGuess.append(button(tr('X は A','X is A'), () => guess(true)), button(tr('X は B','X is B'), () => guess(false)));
+      const renderAbx = () => {
+        const pct = trials ? Math.round((correct / trials) * 100) : 0;
+        statsOut.textContent = tr(`試行: ${trials} 回 · 正解: ${correct} 回 (${pct}%)`,`Trials: ${trials} · Correct: ${correct} (${pct}%)`);
+      };
+      renderAbx();
+      box.append(modeSel, rowPlay, rowGuess, statsOut);
+      modal(tr('ブラインド ABX テスト','Blind ABX Test'), box).finally(() => updateAudio());
+    }
   });
+  $('detectA4Btn')?.addEventListener('click', () => { detectTrackA4(); });
+  $('saveDeviceProfileBtn')?.addEventListener('click', () => {
+    const devKey = state.audioDeviceId || 'default';
+    state.deviceSoundProfiles ||= {};
+    state.deviceSoundProfiles[devKey] = {
+      sound:OnigiriSound.settings(state.sound),
+      tuning:value('tuning'),
+      tuningHz:Number(value('tuningHz') || 440),
+      maxVolume:Number(value('volume'))
+    };
+    save();
+    status(tr('現在の出力デバイスに音質プロファイルを記憶しました','Saved sound profile for current output device'), 2400);
+  });
+  $('saveTrackSoundBtn')?.addEventListener('click', () => {
+    if (!current) return;
+    state.trackSoundMemory ||= {};
+    state.trackSoundMemory[current.id] = {sound:OnigiriSound.settings(state.sound), tuning:value('tuning'), tuningHz:value('tuningHz'), tuningSemitones:value('tuningSemitones')};
+    save();
+    status(tr('この曲に音質・調律を記憶しました','Saved sound & tuning for this track'), 2200);
+  });
+  $('saveAlbumSoundBtn')?.addEventListener('click', () => {
+    if (!current) return;
+    const albumKey = state?.metadata?.[current.id]?.album || current.album || '';
+    if (!albumKey) { status(tr('アルバム情報がありません','No album metadata'), 2200); return; }
+    state.albumSoundMemory ||= {};
+    state.albumSoundMemory[albumKey] = {sound:OnigiriSound.settings(state.sound), tuning:value('tuning'), tuningHz:value('tuningHz'), tuningSemitones:value('tuningSemitones')};
+    save();
+    status(tr('このアルバムに音質・調律を記憶しました','Saved sound & tuning for this album'), 2200);
+  });
+  $('clearTrackSoundBtn')?.addEventListener('click', () => {
+    if (!current) return;
+    if (state.trackSoundMemory) delete state.trackSoundMemory[current.id];
+    const albumKey = state?.metadata?.[current.id]?.album || current.album || '';
+    if (albumKey && state.albumSoundMemory) delete state.albumSoundMemory[albumKey];
+    save();
+    status(tr('曲・アルバム別の音質記憶を解除しました','Cleared track/album sound memory'), 2200);
+  });
+  setInterval(() => {
+    if (!audio || state?.tab !== 'audio') return;
+    const preBins = new Uint8Array(audio.preAnalyser.frequencyBinCount);
+    const postBins = new Uint8Array(audio.analyser.frequencyBinCount);
+    const gonioSamples = new Float32Array(128);
+    audio.preAnalyser.getByteFrequencyData(preBins);
+    audio.analyser.getByteFrequencyData(postBins);
+    audio.signalAnalyser.getFloatTimeDomainData(gonioSamples);
+    soundPanel?.updateTelemetry({
+      signalPath:audio.getSignalPath({
+        sourceRate:trackInfo.get(current?.id)?.audio?.[0]?.sampleRate || audio.context.sampleRate,
+        deviceLabel:$('audioOutputDevice')?.selectedOptions?.[0]?.textContent || 'System default'
+      }),
+      meters:audio.getMeters(),
+      preBins,
+      postBins,
+      sampleRate:audio.context.sampleRate,
+      gonioSamples
+    });
+  }, 85);
   syncOutputProfile();
   syncFavoriteButton();
   syncVisualizerVisibility();
@@ -4899,5 +5180,8 @@ function wire() {
   language();
   updateAudio();
   updateTone();
-  if (state.index >= 0 && state.queue[state.index]) select(state.index,{autoplay:false,manual:false});
+  if (state.index >= 0 && state.queue[state.index]) {
+    await select(state.index,{autoplay:Boolean(state.autoResumeOnLaunch),manual:false});
+    if (!state.autoResumeOnLaunch) primeMediaSession();
+  }
 })().catch(error => status(error.message));

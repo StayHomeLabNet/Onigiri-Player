@@ -335,3 +335,47 @@ test('LAN host controls support repeat, shuffleQueue, addAllToQueue and browser 
     {action:'addAllToQueue',value:null}
   ]);
 });
+
+test('LAN server /control accepts 16-band PEQ sound payload and custom Hz/semitone tuning payload', async t => {
+  const { startServer } = require('../app/server.cjs');
+  const OnigiriSound = require('../app/sound-settings.js');
+  const received = [];
+  const server = await startServer({
+    address:'127.0.0.1',
+    files:new Map([['a',{id:'a',name:'Track A',path:__filename}]]),
+    shared:() => new Set(['a']),
+    state:() => ({currentId:'a',queue:[{id:'a',index:0,name:'Track A'}],lists:[],index:0,repeat:'off',shuffle:false}),
+    control:cmd => received.push(cmd)
+  });
+  t.after(() => server.close());
+  const req = async (method,p,headers = {},body) => {
+    const res = await fetch(server.url+p,{
+      method,
+      headers:{Origin:server.url,...(body ? {'Content-Type':'application/json'} : {}),...headers},
+      body:body ? JSON.stringify(body) : undefined
+    });
+    return {status:res.status,json:await res.json().catch(() => ({}))};
+  };
+  const token = server.browserUrl().split('#connect=')[1];
+  const pairRes = await fetch(server.url+'/connect',{
+    method:'POST',
+    headers:{Origin:server.url,'Content-Type':'application/json'},
+    body:JSON.stringify({token})
+  });
+  assert.equal(pairRes.status,200);
+  const cookie = {Cookie:pairRes.headers.get('set-cookie').split(';')[0]};
+
+  const peqPayload = OnigiriSound.settings({
+    peqEnabled:true,
+    peqLinearPhase:true,
+    peqBands:Array.from({length:16},(_,i) => ({enabled:true,type:'peaking',freq:100+i*500,gain:2,q:1.4,channel:i%2===0?'mid':'side'})),
+    crossfeedModel:'bs2b',
+    truePeakLimiter:true
+  });
+  assert.equal((await req('POST','/control?action=sound',cookie,{sound:peqPayload})).status,200);
+  assert.equal((await req('POST','/control?action=tuning',cookie,{preset:'custom',hz:432.5,sourceHz:442,semitones:-1})).status,200);
+  assert.equal(received[0].action,'sound');
+  assert.equal(received[0].value.peqBands.length,16);
+  assert.equal(received[1].action,'tuning');
+  assert.deepEqual(received[1].value,{preset:'custom',hz:432.5,sourceHz:442,semitones:-1});
+});

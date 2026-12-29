@@ -47,9 +47,13 @@ Switch playback modes from the top bar, and adjust Control level, Theme, and Lan
 You can also assign custom one-key shortcuts to 42 actions (including Repeat, Shuffle, `1× ⇄ last speed` toggle, 432 Hz / 528 Hz tuning, output profiles, audio effects, ambience, brainwaves, and mode switching) in **Settings → Shortcuts & panic**. Custom bindings take priority over built-in shortcuts.
 
 ## 3. Sound, Tuning & Output Profiles
-- **Output Profiles**: One-click switching between `Speaker`, `Headphones`, and `Night`.
-- **10-band EQ & DSP**: 12 EQ presets, 6 purpose-built effect presets (Cinema & dialog / Late night / Headphone comfort / Lo-Fi study / Club bass / Speech & study), A/B compare, one-click effect reset, Pure Direct, Low/High cut, Compressor, Night Mode, Peak Guard, Loudness, Reverb types (`Room` / `Hall` / `Ambient`) & early reflections, Bass Boost, Clear Voice, Warmth, De-Esser, High Smooth, Stereo width, Balance, Mono, L/R Swap, Center Focus, Exciter, Crossfeed (`Close` / `Studio` / `Wide`), Lo-Fi, Radio, Chorus, Auto-Pan, Phase Invert, and 432Hz/528Hz tuning. Shuffle the queue directly from the footer transport bar.
-- **Listening Assists**: **Skip silences (Smart Speed)** and automatic per-track **A–B repeat & playback speed memory**.
+- **Organized 3 Sub-Tabs**: Switch cleanly between **EQ & Curve**, **Spatial & FX**, and **Meters, IR & Mastering** without losing any control.
+- **Signal Path & Precision Meters**: Live Roon-style Signal Path chain with a **Bit-Transparent / Pure Direct** badge, plus ITU-R BS.1770-4 **LUFS-M / LUFS-I**, **True Peak (dBTP)**, **DR / Crest Factor**, **L/R Phase Correlation**, and a **Goniometer**.
+- **10-band GEQ & 16-band Parametric EQ (PEQ)**: Interactive frequency-response canvas with Pre/Post FFT spectrum overlay, Stereo / Mid / Side / L / R independent bands, **Linear Phase FIR** mode, and **AutoEQ (`.txt`) import**.
+- **Precision Tuning Engine**: Historical & Solfeggio presets (415 / 430 / 432 / 435 / 442 / 443 Hz / C5 = 528 Hz), **0.1 Hz free tuning (400.0–466.0 Hz)** & **Semitone transpose (±12)**, **Auto A4 Pitch Detector**, **64-tap Kaiser Ultra Sinc** resampler, and **Formant Preservation**.
+- **Spatial, Custom IR & Crossfeed**: **Custom IR loader (`.wav`, `.flac`, etc.)** with mix & pre-delay, **Crossfeed models (Standard / BS2B / Jan Meier / Chu Moy)** with angle & cutoff, **Virtual Listening Room (Nearfield / Studio / Large)**, Reverb, Early Reflections, Stereo Width, and Center Focus.
+- **Mastering, Comparison & Memory**: **Lookahead True-Peak Limiter**, **ISO 226 Dynamic Loudness**, **1×/2×/4× Oversampled Tube & Tape Harmonics**, **De-clipper**, **Gain-Matched A/B Compare**, **Blind ABX Test**, **Preset Save / Delete**, and **Per-Device / Per-Track / Per-Album Memory**.
+- **Listening Assists & Launch**: **Skip silences (Smart Speed)**, per-track **A–B repeat & speed memory**, **Auto-resume playback on launch** (Settings → General & display), and full parity in LAN sharing (including a sleep timer on the local browser player).
 
 ## 4. Subtitles, Transcription, AI & Notes
 - **Sidecar & Dual Subtitles**: Automatically loads matching `.srt` / `.vtt` / `.lrc` files in the same folder. Use the `CC` popover to select primary/secondary subtitles and subtitle size.

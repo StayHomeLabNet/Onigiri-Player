@@ -1880,12 +1880,16 @@ async function openSettings(section = '') {
   const miniAlwaysOnTopInput = document.createElement('input');
   miniAlwaysOnTopInput.type = 'checkbox';
   miniAlwaysOnTopInput.checked = state.miniAlwaysOnTop !== false;
+  const autoResumeOnLaunchInput = document.createElement('input');
+  autoResumeOnLaunchInput.type = 'checkbox';
+  autoResumeOnLaunchInput.checked = Boolean(state.autoResumeOnLaunch);
   const desktopCard = element('section',null,'settings-card');
   desktopCard.append(
-    element('h3',tr('トレイ常駐・ミニプレイヤー','Tray & mini player')),
+    element('h3',tr('トレイ常駐・ミニプレイヤー・起動','Tray, mini player & launch')),
     element('p',tr('ウインドウを閉じたあともメニューバー／システムトレイに常駐して、音楽や環境音・脳波トーンの再生を継続できます。','Keep playing music, ambience, or brainwave tones in the menu bar / system tray after closing the window.'),'setup-intro'),
     labelled(tr('ウインドウを閉じたらトレイに常駐する','Keep running in tray when window is closed'),trayOnCloseInput),
-    labelled(tr('ミニプレイヤーを常に最前面に表示','Keep mini player always on top'),miniAlwaysOnTopInput)
+    labelled(tr('ミニプレイヤーを常に最前面に表示','Keep mini player always on top'),miniAlwaysOnTopInput),
+    labelled(tr('起動時に前回の続きを自動再生','Auto-resume playback on launch'),autoResumeOnLaunchInput)
   );
   generalPane.firstElementChild.append(desktopCard);
   const folderIncludeSubfoldersInput = document.createElement('input');
@@ -2129,6 +2133,7 @@ async function openSettings(section = '') {
     state.panicImage = panicImageValue;
     state.trayOnClose = trayOnCloseInput.checked;
     state.miniAlwaysOnTop = miniAlwaysOnTopInput.checked;
+    state.autoResumeOnLaunch = autoResumeOnLaunchInput.checked;
     state.watchFolders = watchFolders;
     state.folderIncludeSubfolders = folderIncludeSubfoldersInput.checked;
     const parsedFolderMax = Number(folderMaxFilesInput.value);

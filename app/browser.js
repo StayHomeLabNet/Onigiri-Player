@@ -16,7 +16,7 @@ let brBwMode = 'pure', brMusicBwActive = false;
 let preference = {};
 let lastSave = 0;
 let videoControls;
-const soundFields = ['speed','repeatLocal','browserTuning','browserAmbience','browserAmbienceVolume'];
+const soundFields = ['speed','repeatLocal','browserTuning','browserTuningHz','browserTuningSourceHz','browserTuningSemitones','browserAmbience','browserAmbienceVolume'];
 function speedOption(select,rate) {
   const speed = Math.min(3,Math.max(.25,Number(rate) || 1));
   let option = Array.from(select.options).find(option => Number(option.value) === speed);
@@ -38,6 +38,7 @@ if (Number(preference.browserTuning) === 21.31) preference.browserTuning = 15.64
 for (const field of soundFields) if (preference[field] !== undefined) $(field).value = preference[field];
 speedOption($('speed'),preference.speed ?? 1);
 applyPlaybackSpeed();
+const tr = (ja,en) => OnigiriLocale.translate(language,en,ja);
 let localShuffle = Boolean(preference.shuffleLocal);
 function syncShuffleLocalBtn() {
   const btn = $('shuffleLocal');
@@ -67,11 +68,43 @@ function savePreferences(position = false) {
   }
   try { localStorage.setItem('onigiri.browser.player',JSON.stringify(preference)); } catch {}
 }
-const tr = (ja,en) => OnigiriLocale.translate(language,en,ja);
 preference.sound = OnigiriSound.migrate(preference.sound,preference.browserBass,preference.browserMid,preference.browserTreble);
+let brAbLastLufs = null;
 const soundPanel = mountSoundControls($('browserSound'),preference.sound,{
   translate:tr,
-  onChange:profile => { preference.sound = profile; savePreferences(); enableEffects().then(applyEffects); }
+  onChange:profile => { preference.sound = profile; savePreferences(); enableEffects().then(applyEffects); },
+  onLoadIR: async file => {
+    try {
+      await enableEffects();
+      if (!effects) return;
+      const buf = await effects.context.decodeAudioData(await file.arrayBuffer());
+      effects.setCustomIR(buf);
+      preference.sound = OnigiriSound.settings({...preference.sound, irEnabled:true, irName:file.name});
+      soundPanel.replace(preference.sound);
+      savePreferences(); applyEffects();
+      status('IRを読み込みました: ' + file.name, 'Loaded IR: ' + file.name);
+    } catch (err) {
+      status('IRの読み込みに失敗しました', 'Failed to load IR');
+    }
+  },
+  onClearIR: () => { effects?.setCustomIR?.(null); },
+  onABToggle: (isBypass, profile) => {
+    if (!effects) return;
+    if (!profile.gainMatchAB) { effects.setGainMatchOffset?.(0); return; }
+    const meters = effects.getMeters();
+    if (isBypass) {
+      brAbLastLufs = meters.lufsM > -65 ? meters.lufsM : null;
+      setTimeout(() => {
+        if (!effects || !soundPanel.isABBypass()) return;
+        const after = effects.getMeters();
+        if (brAbLastLufs !== null && after.lufsM > -65) {
+          effects.setGainMatchOffset?.(Math.max(-12, Math.min(12, brAbLastLufs - after.lufsM)));
+        }
+      }, 120);
+    } else {
+      effects.setGainMatchOffset?.(0);
+    }
+  }
 });
 let hostSoundLock = 0, hostSoundSnapshot = '', hostSoundThrottle = 0, hostSoundPending = null;
 const hostSoundPanel = mountSoundControls($('hostSound'),OnigiriSound.settings(),{
@@ -209,10 +242,23 @@ function disconnect(pairAgain = false) {
   effects?.setAmbience('off',0);
   index = -1;
 }
+function effectiveBrowserTuningCents() {
+  const mode = $('browserTuning').value;
+  const semi = Math.max(-12, Math.min(12, Number($('browserTuningSemitones')?.value) || 0));
+  if (mode === 'custom') {
+    const targetHz = Math.max(400, Math.min(466, Number($('browserTuningHz')?.value) || 440));
+    const sourceHz = Math.max(400, Math.min(466, Number($('browserTuningSourceHz')?.value) || 440));
+    return 1200 * Math.log2(targetHz / sourceHz) + semi * 100;
+  }
+  const sourceHz = Math.max(400, Math.min(466, Number($('browserTuningSourceHz')?.value) || 440));
+  const sourceComp = Math.abs(sourceHz - 440) > 0.05 ? 1200 * Math.log2(440 / sourceHz) : 0;
+  return (Number(mode) || 0) + sourceComp + semi * 100;
+}
 function applyEffects() {
   if (!effects) return;
-  effects.setPitch(Number($('browserTuning').value),false);
-  effects.setSound(preference.sound);
+  effects.setMainVolume?.(media.volume);
+  effects.setPitch(effectiveBrowserTuningCents(),false);
+  effects.setSound(soundPanel.isABBypass() ? OnigiriSound.settings({...preference.sound, pureDirect:true}) : preference.sound);
   syncBrowserAmbience();
 }
 async function enableEffects() {
@@ -687,6 +733,12 @@ function renderHostState() {
   });
   if (canControl && now > hostSoundLock && !$('hostSoundPanel').contains(document.activeElement)) {
     $('hostTuning').value = String(hostState.tuning ?? 0);
+    if ($('hostTuningHz') && hostState.tuningHz !== undefined) $('hostTuningHz').value = String(hostState.tuningHz);
+    if ($('hostTuningSourceHz') && hostState.tuningSourceHz !== undefined) $('hostTuningSourceHz').value = String(hostState.tuningSourceHz);
+    if ($('hostTuningSemitones') && hostState.tuningSemitones !== undefined) $('hostTuningSemitones').value = String(hostState.tuningSemitones);
+    if ($('hostDetectedA4Out') && hostState.detectedA4) {
+      $('hostDetectedA4Out').value = `A4 = ${hostState.detectedA4.a4Hz} Hz (${Math.round(hostState.detectedA4.confidence * 100)}%)`;
+    }
     const nextAmbience = hostState.ambience || 'off';
     if (Array.from($('hostAmbience').options).some(opt => opt.value === nextAmbience)) $('hostAmbience').value = nextAmbience;
     if (hostState.ambience && hostState.ambience !== 'off' && Number.isFinite(hostState.ambienceVolume)) $('hostAmbienceVolume').value = String(hostState.ambienceVolume);
@@ -695,6 +747,9 @@ function renderHostState() {
       hostSoundSnapshot = nextSound;
       hostSoundPanel.replace(hostState.sound);
     }
+  }
+  if (canControl && (hostState.signalPath || hostState.meters)) {
+    hostSoundPanel.updateTelemetry({signalPath:hostState.signalPath, meters:hostState.meters});
   }
   renderHostLibrary();
   if (!canControl) status('ホスト操作をデスクトップ側で許可してください。','Allow host control on the desktop.');
@@ -1262,12 +1317,15 @@ if ($('brRelaxAllOff')) $('brRelaxAllOff').onclick = () => turnBrowserMixerOff(t
 
 function pollBrowserTimers() {
   const now = Date.now();
-  if (brSleepTimer && $('brSleepStatus')) {
+  if (brSleepTimer) {
     const rem = Math.max(0,Math.ceil((brSleepTimer.end - now) / 1000));
-    $('brSleepStatus').value = time(rem);
+    const remText = time(rem);
+    if ($('brSleepStatus')) $('brSleepStatus').value = remText;
+    if ($('localSleepStatus')) $('localSleepStatus').value = remText;
     if (rem <= 0) {
       brSleepTimer = null;
-      $('brSleepStatus').value = '';
+      if ($('brSleepStatus')) $('brSleepStatus').value = '';
+      if ($('localSleepStatus')) $('localSleepStatus').value = '';
       media.pause();
       turnBrowserMixerOff(true);
     }
@@ -1315,7 +1373,13 @@ document.querySelectorAll('[data-br-sleep]').forEach(btn => {
     pollBrowserTimers();
   };
 });
-if ($('brSleepCancel')) $('brSleepCancel').onclick = () => { brSleepTimer = null; if ($('brSleepStatus')) $('brSleepStatus').value = ''; };
+const clearBrSleep = () => {
+  brSleepTimer = null;
+  if ($('brSleepStatus')) $('brSleepStatus').value = '';
+  if ($('localSleepStatus')) $('localSleepStatus').value = '';
+};
+if ($('brSleepCancel')) $('brSleepCancel').onclick = clearBrSleep;
+if ($('localSleepCancel')) $('localSleepCancel').onclick = clearBrSleep;
 
 function playBrowserBell(freq = 528) {
   enableEffects().then(() => {
@@ -1588,7 +1652,54 @@ $('hostSpeed').onchange = () => {
   control('speed',$('hostSpeed').value);
 };
 $('hostSubtitle').onclick = () => control('subtitle',0,{enabled:$('hostSubtitle').getAttribute('aria-pressed') !== 'true'});
-$('hostTuning').onchange = () => { hostSoundLock = Date.now() + 1200; control('tuning',$('hostTuning').value); };
+const sendHostTuning = () => {
+  hostSoundLock = Date.now() + 1200;
+  control('tuning', 0, {
+    preset:$('hostTuning').value,
+    hz:Number($('hostTuningHz')?.value || 440),
+    sourceHz:Number($('hostTuningSourceHz')?.value || 440),
+    semitones:Number($('hostTuningSemitones')?.value || 0)
+  });
+};
+$('hostTuning').onchange = sendHostTuning;
+$('hostTuningHz')?.addEventListener('change', sendHostTuning);
+$('hostTuningSourceHz')?.addEventListener('change', sendHostTuning);
+$('hostTuningSemitones')?.addEventListener('change', sendHostTuning);
+for (const id of ['browserTuningHz','browserTuningSourceHz','browserTuningSemitones']) {
+  $(id)?.addEventListener('change', () => { savePreferences(); enableEffects().then(applyEffects); });
+}
+$('browserDetectA4Btn')?.addEventListener('click', async () => {
+  await enableEffects();
+  if (!effects?.preAnalyser || typeof OnigiriPitchDetector === 'undefined') return;
+  const bins = new Float32Array(effects.preAnalyser.frequencyBinCount);
+  effects.preAnalyser.getFloatFrequencyData(bins);
+  const mag = new Float64Array(bins.length);
+  for (let i = 0; i < bins.length; i++) mag[i] = Math.pow(10, Math.max(-100, bins[i]) / 20);
+  const res = OnigiriPitchDetector.detectA4FromSpectrum(mag, effects.context.sampleRate, effects.preAnalyser.fftSize);
+  if (res && res.confidence > 0.05) {
+    $('browserDetectedA4Out').value = `A4 = ${res.a4Hz} Hz (${Math.round(res.confidence * 100)}%)`;
+    if (Math.abs(res.a4Hz - 440) >= 0.5 && res.confidence >= 0.25) {
+      $('browserTuningSourceHz').value = String(res.a4Hz);
+      savePreferences(); applyEffects();
+    }
+  } else {
+    $('browserDetectedA4Out').value = tr('検出中（再生してください）','Play audio to detect');
+  }
+});
+setInterval(() => {
+  if (!effects || !$('soundPanel')?.open) return;
+  const preBins = new Uint8Array(effects.preAnalyser.frequencyBinCount);
+  const postBins = new Uint8Array(effects.analyser.frequencyBinCount);
+  const gonioSamples = new Float32Array(128);
+  effects.preAnalyser.getByteFrequencyData(preBins);
+  effects.analyser.getByteFrequencyData(postBins);
+  effects.signalAnalyser.getFloatTimeDomainData(gonioSamples);
+  soundPanel.updateTelemetry({
+    signalPath:effects.getSignalPath({sourceRate:effects.context.sampleRate, deviceLabel:tr('この端末','This device')}),
+    meters:effects.getMeters(),
+    preBins, postBins, sampleRate:effects.context.sampleRate, gonioSamples
+  });
+}, 90);
 let hostAmbienceThrottle = 0, hostAmbiencePending = null;
 const sendHostAmbience = (immediate = false) => {
   hostSoundLock = Date.now() + 1200;

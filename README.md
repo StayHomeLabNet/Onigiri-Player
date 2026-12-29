@@ -4,11 +4,11 @@
 
 Onigiri Player is a desktop app for video and music playback, subtitle and transcript search and translation, relaxation and meditation, and playback and host controls from a browser on your local network. Its interface supports eight languages: Japanese, English, Simplified Chinese, Traditional Chinese, Korean, Spanish, French, and German.
 
-[Download the latest release](https://github.com/StayHomeLabNet/Onigiri-Player/releases/latest) · [English manual](docs/MANUAL.en.md) · [Japanese manual](docs/MANUAL.ja.md) · [Release notes (v1.2.5)](docs/RELEASE-NOTES-v1.2.5.md)
+[Download the latest release](https://github.com/StayHomeLabNet/Onigiri-Player/releases/latest) · [English manual](docs/MANUAL.en.md) · [Japanese manual](docs/MANUAL.ja.md) · [Release notes (v1.3.0)](docs/RELEASE-NOTES-v1.3.0.md)
 
 Manuals in other languages: [简体中文](docs/MANUAL.zh-CN.md) · [繁體中文](docs/MANUAL.zh-TW.md) · [한국어](docs/MANUAL.ko.md) · [Español](docs/MANUAL.es.md) · [Français](docs/MANUAL.fr.md) · [Deutsch](docs/MANUAL.de.md)
 
-Version 1.2.5 adds **Global panic keys** (working even when Onigiri Player is inactive), **Custom one-key shortcuts** across 42 actions (including Repeat, Shuffle, `1× ⇄ last speed` toggle, 432Hz/528Hz tuning presets, audio effects, ambience, brainwaves, and playback modes), and reorganizes all shortcut and panic settings into a dedicated **Shortcuts & panic** settings tab.
+Version 1.3.0 introduces a major audiophile overhaul of the Sound & Tuning engine: **Signal Path Inspector & ITU-R BS.1770-4 LUFS/True-Peak/Goniometer**, **16-band Parametric EQ** (Stereo/M-S/L-R, Linear Phase FIR, interactive FFT curve, AutoEQ `.txt` import), **Auto A4 pitch detection & 0.1 Hz free tuning** (plus 64-tap Kaiser Ultra Sinc & formant preservation), **Custom IR convolution loader, BS2B/Jan Meier/Chu Moy crossfeed & Virtual Listening Room**, **Lookahead True-Peak Limiter, ISO 226 dynamic loudness, oversampled Tube/Tape harmonics & De-clipper**, and **Gain-matched A/B, Blind ABX test, and per-device/track/album memory** — all available in LAN sharing as well. Also adds auto-resume on launch, preset deletion, Bluetooth media-key priming on macOS, and a sleep timer on the LAN local player.
 
 ## Downloads
 
