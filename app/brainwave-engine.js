@@ -270,7 +270,8 @@
         setRamp(nodes.lfoOsc.frequency, 0, 1);
       }
 
-      const targetGain = Math.min(MAX_SAFE_GAIN, Math.max(0.02, this.gainLevel || 0.2));
+      const hasExplicitGain = this.gainLevel !== undefined && this.gainLevel !== null;
+      const targetGain = Math.min(MAX_SAFE_GAIN, Math.max(0, hasExplicitGain ? Number(this.gainLevel) : 0.2));
       const actualFadeIn = Math.min(fadeInSec, remaining * 0.4);
       const actualFadeOut = Math.min(fadeOutSec, remaining * 0.5);
       cancelAndHold(nodes.fadeGain.gain, now);
@@ -280,6 +281,41 @@
       }
       nodes.fadeGain.gain.linearRampToValueAtTime(0, now + remaining);
       this.running = true;
+    }
+
+    setLiveControls({ gainLevel, toneShape, pulseShape, remainingSec = 0, fadeOutSec = 3.0 } = {}) {
+      const prevToneShape = this.toneShape;
+      const prevPulseShape = this.pulseShape;
+      if (toneShape === 'sine' || toneShape === 'warm') this.toneShape = toneShape;
+      if (pulseShape === 'soft' || pulseShape === 'sharp') this.pulseShape = pulseShape;
+      if (gainLevel !== undefined) {
+        this.gainLevel = Math.min(MAX_SAFE_GAIN, Math.max(0, Number(gainLevel) || 0));
+      }
+      if (!this._nodes) return;
+      if (this.toneShape !== prevToneShape || this.pulseShape !== prevPulseShape) {
+        this._applyShapes();
+      }
+      if (gainLevel !== undefined && this.running) {
+        const now = this.context.currentTime;
+        const targetGain = Math.min(MAX_SAFE_GAIN, Math.max(0, this.gainLevel));
+        const rem = Math.max(0, Number(remainingSec) || 0);
+        cancelAndHold(this._nodes.fadeGain.gain, now);
+        if (rem <= 0.08) {
+          this._nodes.fadeGain.gain.linearRampToValueAtTime(0, now + Math.max(0.02, rem));
+        } else {
+          const rampDur = Math.min(0.06, rem * 0.25);
+          const actualFadeOut = Math.min(fadeOutSec, rem * 0.5);
+          if (rem <= actualFadeOut) {
+            const fadedTarget = targetGain * (rem / Math.max(0.05, actualFadeOut));
+            this._nodes.fadeGain.gain.linearRampToValueAtTime(fadedTarget, now + rampDur);
+            this._nodes.fadeGain.gain.linearRampToValueAtTime(0, now + rem);
+          } else {
+            this._nodes.fadeGain.gain.linearRampToValueAtTime(targetGain, now + rampDur);
+            this._nodes.fadeGain.gain.setValueAtTime(targetGain, now + rem - actualFadeOut);
+            this._nodes.fadeGain.gain.linearRampToValueAtTime(0, now + rem);
+          }
+        }
+      }
     }
 
     stop(fadeSeconds = 0.3) {

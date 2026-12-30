@@ -437,7 +437,8 @@
 .breath-circle {
   flex:none; position:relative; isolation:isolate; display:grid; align-content:center; justify-items:center;
   width:clamp(114px,42cqh,225px); aspect-ratio:1; border-radius:50%; color:#ecfffb; background:radial-gradient(circle at 28% 20%,#258e85,#214858 55%,#462f62);
-  border:1px solid #70dbd488; box-shadow:0 0 0 11px #3ab3a620,0 0 60px #4bbdaf49
+  border:1px solid #70dbd488; transform:scale(var(--breath-scale,1)); will-change:transform,box-shadow;
+  box-shadow:0 0 0 calc(11px + var(--breath-expand,0) * 9px) #3ab3a628,0 0 calc(54px + var(--breath-expand,0) * 28px) #4bbdaf55
 }
 .desktop-player #breath {position:static; background:none; padding:0; color:inherit; font-size:clamp(1rem,2.5cqw,1.35rem); font-weight:670}
 .breath-circle output {font-size:clamp(1.2rem,3.4cqw,2rem); font-variant-numeric:tabular-nums}
@@ -522,9 +523,10 @@
 @media (prefers-reduced-motion:no-preference) {
   .stage-orb {animation:stage-glow 14s ease-in-out infinite alternate}
   .stage-orb-teal {animation-delay:-6s}
-  .breath-circle {transition:transform 3.8s ease-in-out,box-shadow 3.8s ease-in-out}
-  .breath-circle[data-phase=inhale],.breath-circle[data-phase=hold] {transform:scale(1.12); box-shadow:0 0 0 18px #73d0bd32,0 0 75px #4bbdaf66}
   @keyframes stage-glow {to {transform:translate(9%,7%) scale(1.08)}}
+}
+@media (prefers-reduced-motion:reduce) {
+  .breath-circle {transform:none!important}
 }
 @media (max-width:1030px) {
   .desktop-header-actions {flex:1 1 auto}

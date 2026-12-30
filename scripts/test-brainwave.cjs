@@ -181,3 +181,34 @@ test('RampingScheduler supports custom presets, phaseAt, and seek', () => {
   assert.equal(sched.deltaAt(180), 6);
   sched.reset();
 });
+
+test('RampingScheduler.updateControls updates gainLevel (mute/fade) and tone/pulse shapes live without disrupting frequency ramps', () => {
+  const ctx = mockContext();
+  ctx.createPeriodicWave = () => ({ mockWave: true });
+  ctx.createOscillator = () => ({
+    type: 'sine',
+    frequency: mockParam(440),
+    setPeriodicWave(w) { this.periodicWave = w; },
+    start() {},
+    stop() {},
+    connect(d) { return d; },
+    disconnect() {}
+  });
+  const engine = new BrainwaveEngine(ctx, { connect() {}, disconnect() {} });
+  const sched = new RampingScheduler({ engine });
+  sched.setPreset('quickRelax');
+  sched.start(0.2);
+
+  const oscLEventsBefore = engine._nodes.oscL.frequency.events.length;
+  // Mute tone channel while ramping is active
+  sched.updateControls({ gainLevel: 0, toneShape: 'warm', pulseShape: 'sharp' });
+  assert.equal(engine.gainLevel, 0, 'live mute sets gainLevel to 0');
+  assert.equal(engine._nodes.oscL.frequency.events.length, oscLEventsBefore, 'frequency ramp schedule is preserved');
+  assert.ok(engine._nodes.oscL.periodicWave?.mockWave, 'live warm toneShape applied during ramping');
+  assert.equal(engine._nodes.lfoOsc.type, 'square', 'live sharp pulseShape applied during ramping');
+
+  // Unmute / fade adjust
+  sched.updateControls({ gainLevel: 0.15 });
+  assert.equal(engine.gainLevel, 0.15);
+  sched.reset();
+});

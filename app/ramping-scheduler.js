@@ -58,6 +58,8 @@
       this.status = 'idle'; // 'idle' | 'running' | 'paused' | 'completed'
       this.elapsedSec = 0;
       this._lastGainLevel = undefined;
+      this._lastToneShape = undefined;
+      this._lastPulseShape = undefined;
       this._startedAt = 0;
       this._uiTimer = null;
       this._doneTimer = null;
@@ -180,7 +182,9 @@
           octaveDown: p.octaveDown,
           mode: p.mode,
           deltaHz: this.deltaAt(this.elapsedSec),
-          gainLevel: gainLevel ?? this.engine.gainLevel
+          toneShape: this._lastToneShape,
+          pulseShape: this._lastPulseShape,
+          gainLevel: gainLevel ?? this._lastGainLevel ?? this.engine.gainLevel
         });
       }
       this._startedAt = Date.now();
@@ -189,6 +193,21 @@
       this._doneTimer = setTimeout(() => this._finish(), Math.ceil(remaining * 1000));
       this.onStateChange?.(this);
       this.onTick?.(this);
+    }
+
+    updateControls({ gainLevel, toneShape, pulseShape } = {}) {
+      if (gainLevel !== undefined) this._lastGainLevel = gainLevel;
+      if (toneShape !== undefined) this._lastToneShape = toneShape;
+      if (pulseShape !== undefined) this._lastPulseShape = pulseShape;
+      if (this.status === 'running' && this.engine?.setLiveControls) {
+        const remainingSec = Math.max(0, this.totalSec - this.currentElapsed());
+        this.engine.setLiveControls({
+          gainLevel: this._lastGainLevel,
+          toneShape: this._lastToneShape,
+          pulseShape: this._lastPulseShape,
+          remainingSec
+        });
+      }
     }
 
     pause() {

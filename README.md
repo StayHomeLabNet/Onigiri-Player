@@ -4,11 +4,11 @@
 
 Onigiri Player is a desktop app for video and music playback, subtitle and transcript search and translation, relaxation and meditation, and playback and host controls from a browser on your local network. Its interface supports eight languages: Japanese, English, Simplified Chinese, Traditional Chinese, Korean, Spanish, French, and German.
 
-[Download the latest release](https://github.com/StayHomeLabNet/Onigiri-Player/releases/latest) · [English manual](docs/MANUAL.en.md) · [Japanese manual](docs/MANUAL.ja.md) · [Release notes (v1.3.1)](docs/RELEASE-NOTES-v1.3.1.md)
+[Download the latest release](https://github.com/StayHomeLabNet/Onigiri-Player/releases/latest) · [English manual](docs/MANUAL.en.md) · [Japanese manual](docs/MANUAL.ja.md) · [Release notes (v1.3.2)](docs/RELEASE-NOTES-v1.3.2.md)
 
 Manuals in other languages: [简体中文](docs/MANUAL.zh-CN.md) · [繁體中文](docs/MANUAL.zh-TW.md) · [한국어](docs/MANUAL.ko.md) · [Español](docs/MANUAL.es.md) · [Français](docs/MANUAL.fr.md) · [Deutsch](docs/MANUAL.de.md)
 
-Version 1.3.1 expands the audiophile Sound & Tuning suite with **integer upsampling (2×/4×), selectable digital filters (Linear Sharp/Slow, Minimum Phase, Apodizing), and TPDF / psychoacoustic noise-shaped dithering**, **Dynamic PEQ, 3-band Multiband Dynamics, Bass Mono Maker, Transient Shaper, Soothe-style Resonance Suppressor, and 4-Band Stereo Imager**, **Target LUFS Auto-Leveler (-14 to -23 LUFS)**, **18 built-in AutoEQ headphone presets, L/R Hearing Calibration, Room EQ microphone sweep wizard, L/R time alignment (0.01 ms), Built-in Studio IRs, and Audio Diagnostic Signal Generator**, **interactive DSP chain reordering, Hi-Res Spectrogram / DR / A4 Pitch Timeline analyzers, and Gear / Environment sound profiles**, **3-state right panel (Open → Full Studio Console → Hidden)**, **LAN Varispeed tuning & custom shortcuts**, plus security hardening and UI refinements.
+Version 1.3.2 expands the built-in **AutoEQ headphone/IEM database to 68 models** (including JBL Wave Buds 2 and Sony wired/wireless headphones) and overhauls **Meditation, Relaxation, and Workout modes** across both Desktop and LAN browser sharing: millisecond-accurate breathing guide animations (`inhale` / `holdIn` / `exhale` / `holdOut`), live ramping volume/mute/fade synchronization, full Workout settings persistence, accurate 10-second countdown cues, screen-dim `Escape` restoration, and complete bilingual/LAN feature parity.
 
 ## Downloads
 

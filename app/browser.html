@@ -216,6 +216,8 @@
             <option value="deepForest" data-en="Deep forest">深い森</option>
           </select>
         </label>
+        <button id="brRelaxSceneSave" type="button" data-en="Save scene">シーンを保存</button>
+        <button id="brRelaxSceneDelete" type="button" hidden data-en="Delete">削除</button>
         <label><span data-en="Ambience master">環境音・トーン全体</span> <input id="brMixerMaster" type="range" min="0" max="1" step=".01" value="1"><output id="brMixerMasterLevel">100%</output></label>
       </div>
       <div id="brMixerGrid" class="br-mixer-grid br-mixer-grid-12"></div>
@@ -225,10 +227,10 @@
           <span class="fx-bypass-badge">FX Bypass</span>
         </div>
         <div class="tabs br-bw-modes" id="brBwModeGroup" role="group" aria-label="出力モード" data-en-aria="Output mode">
-          <button type="button" data-br-bw-mode="pure" aria-current="true">Pure</button>
-          <button type="button" data-br-bw-mode="binaural">Binaural</button>
-          <button type="button" data-br-bw-mode="monaural">Monaural</button>
-          <button type="button" data-br-bw-mode="isochronic">Pulse</button>
+          <button type="button" data-br-bw-mode="pure" aria-current="true" data-en="Pure">Pure</button>
+          <button type="button" data-br-bw-mode="binaural" data-en="Binaural">Binaural</button>
+          <button type="button" data-br-bw-mode="monaural" data-en="Monaural">Monaural</button>
+          <button type="button" data-br-bw-mode="isochronic" data-en="Pulse">Pulse</button>
         </div>
         <div class="row">
           <label><span data-en="Tone frequency">トーンの周波数</span>
@@ -240,6 +242,7 @@
             </select>
           </label>
           <label><input id="brBwOctave" type="checkbox"> <span>-1 Oct</span></label>
+          <button id="brBwLrCheck" type="button" data-en="L/R Check">L/R Check</button>
           <output id="brBwReadout" class="browser-muted"></output>
         </div>
         <div class="row">
@@ -250,6 +253,9 @@
           <label><span data-en="Target Δf">差分 Δf</span> <input id="brBwDelta" type="range" min=".5" max="45" step=".5" value="10"><output id="brBwDeltaOut">10.0 Hz</output></label>
         </div>
         <div class="row">
+          <span data-en="Quick level">音量プリセット</span>
+          <button type="button" data-br-bw-gain=".16" data-en="Subtle (-22dB)">Subtle (-22dB)</button>
+          <button type="button" data-br-bw-gain=".4" data-en="Normal (-14dB)">Normal (-14dB)</button>
           <label><span data-en="Tone">音色</span>
             <select id="brBwToneShape">
               <option value="sine" data-en="Sine (Pure)">Sine (Pure)</option>
@@ -274,7 +280,7 @@
             </label>
             <label><input id="brRampingBell" type="checkbox" checked> <span data-en="Bell at End">終了時にベル</span></label>
           </div>
-          <svg id="brRampingGraph" class="br-ramping-graph" viewBox="0 0 320 68" preserveAspectRatio="none" aria-label="ランピングタイムライン" data-en-aria="Ramping timeline"></svg>
+          <svg id="brRampingGraph" class="br-ramping-graph" viewBox="0 0 320 68" preserveAspectRatio="none" role="slider" tabindex="0" aria-label="ランピングタイムライン" data-en-aria="Ramping timeline"></svg>
           <div class="row">
             <button id="brRampingStart" class="primary" type="button" data-en="Start">開始</button>
             <button id="brRampingPause" type="button" hidden data-en="Pause">一時停止</button>
@@ -376,16 +382,28 @@
     </section>
     <section id="browserWorkout" class="panel browser-mode-panel br-workout-panel" hidden>
       <div class="section-heading">
-        <h2 data-en="Workout coach">筋トレ・音声コーチ</h2>
-        <label><span data-en="Goal">目的</span>
-          <select id="brWorkoutPreset">
-            <option value="core" data-en="Core stability">体幹を作る</option>
-            <option value="posture" data-en="Posture and mobility">姿勢・肩まわり</option>
-            <option value="lower" data-en="Lower body">下半身</option>
-            <option value="full" data-en="Full body">全身</option>
-            <option value="quick" data-en="Quick five-minute reset">5分リセット</option>
-          </select>
-        </label>
+        <div>
+          <h2 data-en="Workout coach">筋トレ・音声コーチ</h2>
+          <span id="brWorkoutSummary" class="browser-muted"></span>
+        </div>
+        <div class="row">
+          <label><span data-en="Goal">目的</span>
+            <select id="brWorkoutPreset">
+              <option value="core" data-en="Core stability">体幹を作る</option>
+              <option value="posture" data-en="Posture and mobility">姿勢・肩まわり</option>
+              <option value="lower" data-en="Lower body">下半身</option>
+              <option value="full" data-en="Full body">全身</option>
+              <option value="quick" data-en="Quick five-minute reset">5分リセット</option>
+            </select>
+          </label>
+          <label><span data-en="Voice guidance">音声ガイド</span>
+            <select id="brWorkoutVoiceLevel">
+              <option value="detailed" data-en="Detailed">詳細</option>
+              <option value="standard" data-en="Standard">標準</option>
+              <option value="minimal" data-en="Minimal">最小限</option>
+            </select>
+          </label>
+        </div>
       </div>
       <div class="br-workout-stage">
         <p id="brWorkoutPhase" class="br-workout-phase" data-en="Ready">準備完了</p>
@@ -399,10 +417,11 @@
         <button id="brWorkoutPause" type="button" hidden data-en="Pause">一時停止</button>
         <button id="brWorkoutSkip" type="button" hidden data-en="Skip">次へ</button>
         <button id="brWorkoutEnd" type="button" hidden data-en="End">終了</button>
-        <label><input id="brWorkoutVoice" type="checkbox" checked> <span data-en="Voice guidance">音声ガイド</span></label>
+        <label><input id="brWorkoutVoice" type="checkbox" checked> <span data-en="Use detailed voice guidance">詳細な音声ガイドを使う</span></label>
       </div>
       <section id="brWorkoutGuide" class="workout-guide" hidden></section>
       <ol id="brWorkoutPlan" class="br-workout-plan"></ol>
+      <p id="brWorkoutStatus" class="browser-muted" role="status"></p>
     </section>
   </div>
   <p id="message" role="status"></p>

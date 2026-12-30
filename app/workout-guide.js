@@ -8,7 +8,7 @@ window.createWorkoutGuide = function(root,translate) {
     '腕立て伏せ','マウンテンクライマー','休憩','ストレッチ'
   ];
 
-  let name = '', elapsed = 0, last = 0, frame = 0, playing = true, sessionPaused = false;
+  let name = '', displayTitle = '', elapsed = 0, last = 0, frame = 0, playing = true, sessionPaused = false;
 
   // --- DOM layout ---
   const header = document.createElement('div'); header.className = 'workout-guide-head';
@@ -52,9 +52,11 @@ window.createWorkoutGuide = function(root,translate) {
   speed.setAttribute('aria-label',tr('見本の再生速度','Demonstration speed'));
   for (const [label,value] of [['1×','1'],['0.5×','0.5'],['0.25×','0.25']]) speed.add(new Option(label,value));
   const easyLabel = document.createElement('label'), easy = document.createElement('input');
-  easy.type = 'checkbox'; easyLabel.append(easy,document.createTextNode(tr('やさしい動作','Easier variation')));
+  const easyTextNode = document.createTextNode(tr('やさしい動作','Easier variation'));
+  easy.type = 'checkbox'; easyLabel.append(easy,easyTextNode);
   const viewLabel = document.createElement('label'), view = document.createElement('select');
-  viewLabel.append(document.createTextNode(tr('表示','View')),view);
+  const viewTextNode = document.createTextNode(tr('表示','View'));
+  viewLabel.append(viewTextNode,view);
   view.add(new Option(tr('3D WebGL','3D WebGL'),'3d'));
   view.add(new Option(tr('2D','2D'),'2d'));
   controls.append(pause,speed,easyLabel,viewLabel);
@@ -74,12 +76,13 @@ window.createWorkoutGuide = function(root,translate) {
     for (const btn of angleButtons) btn.setAttribute('aria-pressed',String(btn.dataset.preset === preset));
   }
 
-  for (const [id,ja,en] of [
+  const angleDefs = [
     ['iso','斜め','3/4'],
     ['side','横','Side'],
     ['front','正面','Front'],
     ['orbit','自動回転','Orbit']
-  ]) {
+  ];
+  for (const [id,ja,en] of angleDefs) {
     const btn = document.createElement('button');
     btn.type = 'button'; btn.dataset.preset = id;
     btn.textContent = tr(ja,en);
@@ -1041,7 +1044,20 @@ window.createWorkoutGuide = function(root,translate) {
   }
 
   // --- 2D Fallback Renderer + Cue/Tip Updater ---
-  function relabel() { pause.textContent = playing ? tr('見本を一時停止','Pause demonstration') : tr('見本を再生','Play demonstration'); }
+  function relabel() {
+    pause.textContent = playing ? tr('見本を一時停止','Pause demonstration') : tr('見本を再生','Play demonstration');
+    legendText.textContent = tr('色付き＝主に使う部位・動かす手足','Highlighted = active muscles / moving limbs');
+    dragHint.textContent = tr('ドラッグで回転','Drag to rotate');
+    angleDefs.forEach(([,ja,en],idx) => { if (angleButtons[idx]) angleButtons[idx].textContent = tr(ja,en); });
+    speed.setAttribute('aria-label',tr('見本の再生速度','Demonstration speed'));
+    easyTextNode.nodeValue = tr('やさしい動作','Easier variation');
+    viewTextNode.nodeValue = tr('表示','View');
+    if (view.options[0]) view.options[0].textContent = tr('3D WebGL','3D WebGL');
+    if (view.options[1]) view.options[1].textContent = tr('2D','2D');
+    if (name) heading.textContent = (displayTitle || name) + ' · ' + tr('動作ガイド（見本）','Movement demonstration');
+    if (!root.hidden && supported.includes(name)) draw();
+  }
+  easy.onchange = () => { if (!root.hidden && supported.includes(name)) draw(); };
   pause.onclick = () => { playing = !playing; relabel(); };
   function line(points,color,width = 10) {
     context.beginPath(); context.strokeStyle = color; context.lineWidth = width; context.lineCap = 'round';
@@ -1209,15 +1225,16 @@ window.createWorkoutGuide = function(root,translate) {
 
   return {
     supports: exName => supported.includes(exName),
-    show(next,paused = false) {
+    relabel,
+    show(next,paused = false,title = next) {
       if (name !== next) {
         name = next; elapsed = 0;
         playing = !matchMedia('(prefers-reduced-motion: reduce)').matches;
         easy.checked = false;
       }
+      displayTitle = title || next || '';
       root.hidden = !supported.includes(name);
       sessionPaused = paused;
-      heading.textContent = name + ' · ' + tr('動作ガイド（見本）','Movement demonstration');
       relabel();
       if (!frame) frame = requestAnimationFrame(tick);
     }

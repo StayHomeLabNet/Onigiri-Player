@@ -175,8 +175,9 @@
           <button id="darken" data-en="Dim screen">画面を暗くする</button>
         </div>
         <div class="relax-scenes" aria-label="リラクゼーション・シーン" data-en-aria="Relaxation scenes">
-          <label><span data-en="Scene">シーン</span> <select id="relaxScene"><option value="">手動設定</option></select></label>
+          <label><span data-en="Scene">シーン</span> <select id="relaxScene"><option value="" data-en="Manual">手動設定</option></select></label>
           <button id="relaxSceneSave" type="button" data-en="Save scene">シーンを保存</button>
+          <button id="relaxSceneDelete" type="button" hidden data-en="Delete">削除</button>
           <button id="relaxAmbienceOff" type="button" data-en="Off">オフ</button>
           <button id="relaxAllOff" type="button" data-en="Turn everything off">すべてオフ</button>
         </div>
@@ -289,7 +290,7 @@
       <label class="meditation-simple"><span data-en="Session (min)">セッション (分)</span> <input id="meditationMinutes" type="number" min=".1" max="720" step=".1" value="1"></label>
       <div class="breath-circle" id="breathCircle">
         <strong id="breath" data-en="Ready">準備完了</strong>
-        <output id="sessionStatus">10:00</output>
+        <output id="sessionStatus">01:00</output>
       </div>
       <div id="meditationVisualizerBox" class="meditation-visualizer-box">
         <div class="row meditation-viz-head">
@@ -315,15 +316,15 @@
           <input id="sessionMinutes" type="number" min=".1" max="720" step=".1" value="1" hidden>
           <label><span data-en="Interval bell (min)">途中ベル (分)</span> <input id="bellMinutes" type="number" min="0" max="720" step=".1" value="0"></label>
           <label><input id="bell" type="checkbox" checked> <span data-en="Start / end bell">開始・終了ベル</span></label>
-          <label><input id="meditationEndBell" type="checkbox" checked> 終了ベル</label>
+          <label><input id="meditationEndBell" type="checkbox" checked> <span data-en="Bell at End">終了ベル</span></label>
           <label><span data-en="Fade out (sec)">フェードアウト (秒)</span> <input id="meditationFade" type="number" min="0" max="120" step="1" value="0"></label>
-          <label><span data-en="Breathing guide (min)">呼吸ガイド（分）</span> <input id="meditationGuideMinutes" type="number" min="0" max="720" step=".1" value="0"></label>
+          <label><span data-en="Breathing guide (min)">呼吸ガイド（分）</span> <input id="meditationGuideMinutes" type="number" min="0" max="720" step=".1" value="1"></label>
           <label><span data-en="Closing guide (min)">終了ガイド（分）</span> <input id="meditationClosingMinutes" type="number" min="0" max="720" step=".1" value="0"></label>
           <label><span data-en="Relaxation scene">リラクゼーションのシーン</span> <select id="meditationScene"><option value="" data-en="No scene">なし</option></select></label>
           <fieldset class="meditation-phases">
             <legend data-en="Session phases">セッションの段階</legend>
-            <label><span data-en="Opening guide (min)">開始ガイド（分）</span> <input id="meditationGuideMinutesAdvanced" type="number" min="0" max="720" step=".1" value="0"></label>
-            <label><span data-en="Stillness (min)">静坐（分）</span> <input id="meditationStillMinutes" type="number" min="0" max="720" step=".1" value="1"></label>
+            <label><span data-en="Opening guide (min)">開始ガイド（分）</span> <input id="meditationGuideMinutesAdvanced" type="number" min="0" max="720" step=".1" value="1"></label>
+            <label><span data-en="Stillness (min)">静坐（分）</span> <input id="meditationStillMinutes" type="number" min="0" max="720" step=".1" value="0"></label>
             <label><span data-en="Closing guide (min)">終了ガイド（分）</span> <input id="meditationClosingMinutesAdvanced" type="number" min="0" max="720" step=".1" value="0"></label>
             <button id="applyMeditationPhases" type="button" data-en="Apply phase times">段階を反映</button>
           </fieldset>

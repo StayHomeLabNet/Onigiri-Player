@@ -323,3 +323,256 @@ test('main.cjs permits speaker-selection and media on main frame for audio outpu
   assert.match(mainCjs,/if \(isMainFrame\) return \[[^\]]*'speaker-selection'[^\]]*'media'[^\]]*\]\.includes\(permission\)/);
   assert.match(player,/addEventListener\?\.\('devicechange',\s*refreshAudioDevices\)/);
 });
+
+test('meditation breathing guide matches visual expansion, duration, and empty-lung hold across patterns',() => {
+  const customIdx = player.indexOf('const customBreathingFields =');
+  const customEnd = player.indexOf('const fields =');
+  const medDefIdx = player.indexOf('const meditationDefaults =');
+  const medDefEnd = player.indexOf('const builtInRelaxScenes =');
+  const patIdx = player.indexOf('const breathingPatterns = new Map');
+  const patEnd = player.indexOf('function stepBreathAnimation()');
+  const matchIdx = player.indexOf('function matchingMeditationPreset()');
+  const matchEnd = player.indexOf('function applyMeditationSettings(');
+
+  const vals = {
+    breathing:true,
+    breathingPattern:'box',
+    breathingInhale:4,
+    breathingHoldIn:0,
+    breathingExhale:6,
+    breathingHoldOut:0,
+    meditationMinutes:1,
+    meditationGuideMinutes:1,
+    meditationClosingMinutes:0,
+    sessionSound:'silent',
+    bell:true,
+    meditationEndBell:true,
+    meditationFade:0,
+    meditationScene:''
+  };
+  const inputs = {
+    breathingInhale:{min:'1',max:'10',defaultValue:'4',get valueAsNumber(){return Number(vals.breathingInhale);}},
+    breathingHoldIn:{min:'0',max:'8',defaultValue:'0',get valueAsNumber(){return Number(vals.breathingHoldIn);}},
+    breathingExhale:{min:'1',max:'10',defaultValue:'6',get valueAsNumber(){return Number(vals.breathingExhale);}},
+    breathingHoldOut:{min:'0',max:'8',defaultValue:'0',get valueAsNumber(){return Number(vals.breathingHoldOut);}},
+    customBreathing:{hidden:true},
+    meditationPreset:{value:'breath1'}
+  };
+  const ctx = {
+    $:id => inputs[id] || null,
+    limit:(v,min,max) => Math.min(max,Math.max(min,Number(v))),
+    value:id => vals[id],
+    write:(id,v) => { vals[id] = v; }
+  };
+  const snippet = [
+    player.slice(customIdx, customEnd),
+    player.slice(medDefIdx, medDefEnd),
+    player.slice(matchIdx, matchEnd),
+    player.slice(patIdx, patEnd),
+    'this.breathingState = breathingState;',
+    'this.computeBreathingState = computeBreathingState;',
+    'this.isSessionGuidedAt = isSessionGuidedAt;',
+    'this.matchingMeditationPreset = matchingMeditationPreset;',
+    'this.syncMeditationPhaseInputs = syncMeditationPhaseInputs;'
+  ].join('\n');
+  vm.runInNewContext(snippet, ctx);
+
+  // 1. Box breathing (4-4-4-4): holdIn stays expanded (1), holdOut stays contracted (0)
+  const boxStart = ctx.breathingState(0);
+  assert.equal(boxStart.phase, 'inhale');
+  assert.equal(boxStart.remainSec, 4);
+  assert.ok(Math.abs(boxStart.expansion - 0) < 1e-6);
+
+  const boxMidInhale = ctx.breathingState(2000);
+  assert.equal(boxMidInhale.phase, 'inhale');
+  assert.equal(boxMidInhale.remainSec, 2);
+  assert.ok(Math.abs(boxMidInhale.expansion - 0.5) < 1e-6);
+
+  const boxHoldIn = ctx.breathingState(5500);
+  assert.equal(boxHoldIn.phase, 'holdIn');
+  assert.equal(boxHoldIn.remainSec, 3);
+  assert.equal(boxHoldIn.expansion, 1, 'post-inhale hold keeps circle fully expanded');
+
+  const boxMidExhale = ctx.breathingState(10000);
+  assert.equal(boxMidExhale.phase, 'exhale');
+  assert.equal(boxMidExhale.remainSec, 2);
+  assert.ok(Math.abs(boxMidExhale.expansion - 0.5) < 1e-6);
+
+  const boxHoldOut = ctx.breathingState(13500);
+  assert.equal(boxHoldOut.phase, 'holdOut');
+  assert.equal(boxHoldOut.remainSec, 3);
+  assert.equal(boxHoldOut.expansion, 0, 'post-exhale hold keeps circle fully contracted');
+
+  // 2. 4-7-8 Relax breathing: 8-second exhale is exactly halfway at 15s (not prematurely finished at 3.8s)
+  vals.breathingPattern = 'relax';
+  const relaxHold = ctx.breathingState(4000);
+  assert.equal(relaxHold.phase, 'holdIn');
+  assert.equal(relaxHold.remainSec, 7);
+  assert.equal(relaxHold.expansion, 1);
+
+  const relaxHalfExhale = ctx.breathingState(15000); // 4s inhale + 7s hold + 4s into 8s exhale
+  assert.equal(relaxHalfExhale.phase, 'exhale');
+  assert.equal(relaxHalfExhale.remainSec, 4);
+  assert.ok(Math.abs(relaxHalfExhale.expansion - 0.5) < 1e-6, '8s exhale reaches 50% exactly at 4s into exhale');
+
+  // 3. Custom breathing skips 0-second holds cleanly
+  vals.breathingPattern = 'custom';
+  const customAt4s = ctx.breathingState(4000);
+  assert.equal(customAt4s.cycleSeconds, 10);
+  assert.equal(customAt4s.phase, 'exhale', '0-second holdIn is skipped');
+  assert.equal(customAt4s.remainSec, 6);
+
+  // 4. Opening guide -> Stillness -> Closing guide (still10: 1m guide, 8m still, 1m closing)
+  const stillSess = {guide:60000, closing:60000};
+  assert.equal(ctx.isSessionGuidedAt(stillSess, 30000, 570000), true, 'opening guide active');
+  assert.equal(ctx.isSessionGuidedAt(stillSess, 120000, 480000), false, 'stillness unguided');
+  assert.equal(ctx.isSessionGuidedAt(stillSess, 550000, 50000), true, 'closing guide active');
+
+  // 5. Preset matching & phase input sync
+  assert.equal(ctx.matchingMeditationPreset(), 'breath1');
+  vals.meditationMinutes = 10;
+  vals.meditationGuideMinutes = 1;
+  vals.meditationClosingMinutes = 1;
+  ctx.syncMeditationPhaseInputs();
+  assert.equal(vals.meditationStillMinutes, 8);
+  assert.equal(ctx.matchingMeditationPreset(), 'still10');
+});
+
+test('LAN browser meditation breathing guide matches holdIn/holdOut expansion and preset phases',() => {
+  const browserJs = fs.readFileSync(require.resolve('../app/browser.js'),'utf8');
+  const start = browserJs.indexOf('const brBreathingPatterns =');
+  const end = browserJs.indexOf('function stepBrowserBreathAnim()');
+  const dom = {
+    brMedInhale:{value:'4'},
+    brMedHoldIn:{value:'0'},
+    brMedExhale:{value:'6'},
+    brMedHoldOut:{value:'2'}
+  };
+  const ctx = {
+    $:id => dom[id] || null,
+    tr:(ja) => ja
+  };
+  vm.runInNewContext(
+    browserJs.slice(start, end) +
+    ';this.computeBrowserBreathingState=computeBrowserBreathingState;this.brMedPresetDefaults=brMedPresetDefaults;this.isBrowserMedGuided=isBrowserMedGuided;',
+    ctx
+  );
+  assert.equal(ctx.computeBrowserBreathingState('box', 5000).phase, 'holdIn');
+  assert.equal(ctx.computeBrowserBreathingState('box', 5000).expansion, 1);
+  assert.equal(ctx.computeBrowserBreathingState('box', 13000).phase, 'holdOut');
+  assert.equal(ctx.computeBrowserBreathingState('box', 13000).expansion, 0);
+  assert.ok(Math.abs(ctx.computeBrowserBreathingState('relax', 15000).expansion - 0.5) < 1e-6);
+  assert.equal(ctx.computeBrowserBreathingState('custom', 4000).phase, 'exhale');
+  assert.equal(ctx.computeBrowserBreathingState('custom', 10500).phase, 'holdOut');
+  assert.equal(ctx.brMedPresetDefaults.still10.guideMin, 1);
+  assert.equal(ctx.brMedPresetDefaults.still10.closingMin, 1);
+  assert.equal(ctx.brMedPresetDefaults.sleep15.fadeSec, 60);
+});
+
+test('workout mode persists settings, localizes all plans, labels rest/stretch phases, and fires 10s cue accurately',() => {
+  const plansIdx = player.indexOf('const workoutPlans =');
+  const medDefIdx = player.indexOf('const meditationDefaults =');
+  const fnIdx = player.indexOf('function workoutPlanTitle(');
+  const fnEnd = player.indexOf('function workoutMessage(');
+  const pollIdx = player.indexOf('function pollWorkout()');
+  const pollEnd = player.indexOf('function renderMode()');
+
+  let lang = 'ja';
+  const vals = {workoutVoiceEnabled:true, workoutVoiceLevel:'detailed'};
+  const dom = {
+    workoutPhase:{textContent:''},
+    workoutExercise:{textContent:''},
+    workoutInstruction:{textContent:''},
+    workoutTime:{value:''},
+    workoutProgress:{value:0}
+  };
+  const countdowns = [];
+  let skipped = 0;
+  const ctx = {
+    ambienceModes:['rain'],
+    mixerFields:['rainVolume','toneVolume'],
+    $:id => dom[id],
+    tr:(ja,en,params) => {
+      let s = lang === 'ja' ? ja : en;
+      if (params) for (const [k,v] of Object.entries(params)) s = s.replace(`{${k}}`, v);
+      return s;
+    },
+    value:id => vals[id],
+    clock:sec => `00:${String(Math.floor(sec)).padStart(2,'0')}`,
+    workoutCountdownMessage:msg => countdowns.push(msg),
+    skipWorkout:() => { skipped++; },
+    workoutSession:null
+  };
+  vm.runInNewContext([
+    player.slice(plansIdx, medDefIdx),
+    player.slice(fnIdx, fnEnd),
+    player.slice(pollIdx, pollEnd),
+    'this.workoutPlans=workoutPlans;this.fields=fields;this.workoutPhaseLabel=workoutPhaseLabel;this.workoutStartPrompt=workoutStartPrompt;this.pollWorkout=pollWorkout;'
+  ].join('\n'), ctx);
+
+  // 1. All 3 workout settings are persisted in fields
+  for (const id of ['workoutPreset','workoutVoiceLevel','workoutVoiceEnabled']) {
+    assert.ok(ctx.fields.includes(id), `${id} must be persisted in fields`);
+  }
+
+  // 2. Clean Japanese punctuation & English translations for every entry
+  for (const plan of Object.values(ctx.workoutPlans)) {
+    assert.ok(plan.name && plan.nameEn);
+    for (const entry of plan.entries) {
+      assert.ok(!entry[2].endsWith('.'), `Japanese instruction must not end with ASCII period: ${entry[2]}`);
+      assert.ok(entry[3] && entry[4], `English title & instruction exist for ${entry[0]}`);
+    }
+  }
+
+  // 3. Rest & stretch phase labels vs normal exercises, plus minimal vs detailed prompt
+  const quickEntries = ctx.workoutPlans.quick.entries;
+  assert.equal(ctx.workoutPhaseLabel(quickEntries[0]), '運動中');
+  assert.equal(ctx.workoutPhaseLabel(quickEntries[2]), '休憩');
+  assert.equal(ctx.workoutPhaseLabel(quickEntries[4]), '整理・ストレッチ');
+  assert.equal(ctx.workoutStartPrompt(quickEntries[0], 'minimal'), 'スクワットを開始します。');
+  assert.match(ctx.workoutStartPrompt(quickEntries[0], 'detailed'), /スクワットを開始します。呼吸を止めず/);
+
+  lang = 'en';
+  assert.equal(ctx.workoutPhaseLabel(quickEntries[2]), 'Rest');
+  assert.equal(ctx.workoutPhaseLabel(quickEntries[4]), 'Cool down');
+  assert.equal(ctx.workoutStartPrompt(quickEntries[0], 'minimal'), 'Start Squat.');
+  assert.match(ctx.workoutStartPrompt(quickEntries[0], 'detailed'), /^Start Squat\. Keep breathing/);
+
+  // 4. 10-second countdown timing, deduplication, and voice toggle/level respect
+  lang = 'ja';
+  const now = Date.now();
+  ctx.workoutSession = {plan:ctx.workoutPlans.core, index:0, pausedAt:0, announcing:false, end:now + 15000, tenSecAnnounced:false};
+  ctx.pollWorkout();
+  assert.equal(countdowns.length, 0, 'does not prematurely announce 10s left when 15s remain');
+
+  ctx.workoutSession.end = now + 10200;
+  ctx.pollWorkout();
+  ctx.pollWorkout();
+  assert.equal(countdowns.length, 1, 'announces 10s left exactly once');
+  assert.equal(countdowns[0], 'あと10秒です。フォームを保ちます。');
+
+  // Voice disabled -> silent
+  countdowns.length = 0;
+  vals.workoutVoiceEnabled = false;
+  ctx.workoutSession = {plan:ctx.workoutPlans.core, index:0, pausedAt:0, announcing:false, end:now + 10000, tenSecAnnounced:false};
+  ctx.pollWorkout();
+  assert.equal(countdowns.length, 0, 'respects workoutVoiceEnabled=false');
+
+  // Minimal voice level -> silent mid-exercise
+  vals.workoutVoiceEnabled = true;
+  vals.workoutVoiceLevel = 'minimal';
+  ctx.workoutSession = {plan:ctx.workoutPlans.core, index:0, pausedAt:0, announcing:false, end:now + 10000, tenSecAnnounced:false};
+  ctx.pollWorkout();
+  assert.equal(countdowns.length, 0, 'minimal voice level skips mid-exercise 10s chatter');
+});
+
+test('relaxation mode resets ramping on sleep/off and handles Escape on dimOverlay before button guard',() => {
+  assert.match(player,/function finishSleep\(\)[\s\S]*?rampingScheduler\.reset\(\)/);
+  assert.match(player,/const turnMixerOff = includeMusic =>[\s\S]*?rampingScheduler\.reset\(\)/);
+  const escDimIdx = player.indexOf("if (event.code === 'Escape' && !$('dimOverlay').hidden)");
+  const btnGuardIdx = player.indexOf("if (/INPUT|BUTTON|SELECT|TEXTAREA/.test(event.target.tagName) && !(event.ctrlKey", escDimIdx);
+  assert.ok(escDimIdx > 0 && btnGuardIdx > escDimIdx, 'Escape restores dimOverlay before BUTTON target guard returns');
+
+  const browserJs = fs.readFileSync(require.resolve('../app/browser.js'),'utf8');
+  assert.match(browserJs,/const turnBrowserMixerOff = includeMusic =>[\s\S]*?browserRamping\?\.reset\?\.\(\)/);
+});

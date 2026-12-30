@@ -4,11 +4,11 @@
 
 Onigiri Playerは、動画と音楽の再生、字幕・文字起こしを使った場面検索・翻訳、リラクゼーション・瞑想、LAN内のブラウザ再生・ホスト操作をまとめたデスクトップアプリです。日本語、英語、中国語（簡体字・繁体字）、韓国語、スペイン語、フランス語、ドイツ語の8言語UIを備えています。
 
-[最新版のダウンロード](https://github.com/StayHomeLabNet/Onigiri-Player/releases/latest) · [ユーザーマニュアル（日本語）](docs/MANUAL.ja.md) · [English Manual](docs/MANUAL.en.md) · [リリースノート (v1.3.1)](docs/RELEASE-NOTES-v1.3.1.md)
+[最新版のダウンロード](https://github.com/StayHomeLabNet/Onigiri-Player/releases/latest) · [ユーザーマニュアル（日本語）](docs/MANUAL.ja.md) · [English Manual](docs/MANUAL.en.md) · [リリースノート (v1.3.2)](docs/RELEASE-NOTES-v1.3.2.md)
 
 各言語マニュアル: [日本語](docs/MANUAL.ja.md) · [English](docs/MANUAL.en.md) · [简体中文](docs/MANUAL.zh-CN.md) · [繁體中文](docs/MANUAL.zh-TW.md) · [한국어](docs/MANUAL.ko.md) · [Español](docs/MANUAL.es.md) · [Français](docs/MANUAL.fr.md) · [Deutsch](docs/MANUAL.de.md)
 
-v1.3.1 では、音響・調律エンジンをさらにスタジオ／ハイエンドオーディオ級へ強化しました。**整数倍アップサンプリング（2×/4×）・デジタルフィルター切替（Linear Sharp/Slow・Minimum Phase・Apodizing）・TPDF/聴感ノイズシェーピングディザ**、**ダイナミックPEQ・3バンドマルチバンドダイナミクス・ベースモノラル化・トランジェントシェイパー・動的レゾナンス除去・4帯域ステレオイメージャー**、**目標LUFSオートレベラー（-14〜-23 LUFS）**、**AutoEQ定番ヘッドホン18機種内蔵・左右別聴力キャリブレーション・Room EQマイク音響測定・0.01ms L/Rタイムアライメント・内蔵スタジオIR・診断テスト信号ベンチ**、**DSP処理順序のドラッグ並替・ハイレゾスペクトログラム/DR/A4ピッチ推移解析・機器/環境プロファイル保存**、**右パネル3段階切替（通常 → 全幅スタジオコンソール → 非表示）**、**LAN共有でのVarispeed調律対応・カスタムショートカット拡充** に加え、セキュリティ強化とUIの視認性・操作性改善を実施しています。
+v1.3.2 では、内蔵 **AutoEQ ヘッドホン／イヤホンデータベースを68機種へ大幅拡充**（JBL Wave Buds 2、Sony 有線・無線ヘッドホン等を追加）するとともに、**瞑想・リラクゼーション・筋トレの各モードをデスクトップ版・LAN共有ブラウザ版の両面で徹底改善**しました。呼吸ガイド円の秒数・吸気後/呼気後息止め完全同期、周波数ランピングのリアルタイム音量/消音/スリープ連動、減光画面の `Escape` 解除、筋トレ設定の永続化と正確な10秒前カウント、多言語翻訳およびLAN共有側の機能同等化を実施しています。
 
 ## 対応する配布物
 

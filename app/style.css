@@ -229,9 +229,12 @@ html:has(.browser-app),.browser-app {width:100%;max-width:100%;overflow-x:clip}
 .br-breath-circle {
   width:min(210px,54vw);aspect-ratio:1;border-radius:50%;display:grid;place-content:center;gap:.35rem;
   border:2px solid var(--accent);background:radial-gradient(circle,color-mix(in srgb,var(--accent) 22%,transparent),var(--surface) 70%);
-  transition:transform 3.6s ease-in-out,box-shadow 3.6s ease-in-out;margin:.5rem auto
+  transform:scale(var(--breath-scale,1));will-change:transform,box-shadow;margin:.5rem auto;
+  box-shadow:0 0 0 calc(var(--breath-expand,0) * 15px) color-mix(in srgb,var(--accent) 20%,transparent)
 }
-.br-breath-circle[data-phase=inhale],.br-breath-circle[data-phase=hold] {transform:scale(1.1);box-shadow:0 0 0 14px color-mix(in srgb,var(--accent) 18%,transparent)}
+@media(prefers-reduced-motion:reduce) {
+  .br-breath-circle {transform:none!important}
+}
 .br-breath-circle strong {font-size:1.15rem;color:var(--accent)}
 .br-breath-circle output {font-size:1.75rem;font-weight:750;font-variant-numeric:tabular-nums}
 .br-workout-stage {padding:1.2rem;border:1px solid var(--line);border-radius:12px;background:var(--surface);text-align:center;display:grid;gap:.4rem;justify-items:center}
