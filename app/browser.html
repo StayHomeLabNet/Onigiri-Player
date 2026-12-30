@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<title>Onigiri Player</title><link rel="stylesheet" href="/style.css">
+<title>Onigiri Player</title><link rel="icon" type="image/png" href="/icon.png"><link rel="apple-touch-icon" href="/icon.png"><link rel="stylesheet" href="/style.css">
 <script defer src="/dsp-core.js"></script><script defer src="/locales.js"></script><script defer src="/sound-settings.js"></script><script defer src="/sound-controls.js"></script><script defer src="/brainwave-engine.js"></script><script defer src="/ramping-scheduler.js"></script><script defer src="/visualizer-engine.js"></script><script defer src="/workout-guide.js"></script><script defer src="/audio-engine.js"></script><script defer src="/browser-controls.js"></script><script defer src="/browser.js"></script>
 </head>
 <body class="browser-app">
 <header class="bar">
-  <div class="brand"><span class="mark" aria-hidden="true"></span> Onigiri Player</div>
+  <div class="brand"><img class="mark" src="/icon.png" width="31" height="31" alt=""> Onigiri Player</div>
   <div class="actions"><span id="connection" class="connection"></span><select id="language" aria-label="言語" data-en-aria="Language"></select></div>
 </header>
 <main class="browser-shell">
@@ -30,7 +30,7 @@
       <div class="player-card">
         <div id="browserStage" class="stage browser-stage">
           <video id="media" controls playsinline preload="metadata" hidden></video>
-          <div id="empty"><span class="mark hero-mark" aria-hidden="true"></span><p id="emptyTitle" data-en="Choose an item to play">再生する項目を選んでください</p></div>
+          <div id="empty"><img class="mark hero-mark" src="/icon.png" width="64" height="64" alt=""><p id="emptyTitle" data-en="Choose an item to play">再生する項目を選んでください</p></div>
           <iframe id="browserEmbed" title="YouTube" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" hidden></iframe>
           <div id="brStageTools" class="br-stage-tools">
             <button id="brStageVideo" type="button" popovertarget="brVideoTools" aria-label="映像補正" data-en-aria="Video adjustments" title="映像補正" data-en-title="Video adjustments" hidden>☀</button>
@@ -95,7 +95,7 @@
       <section class="panel browser-library"><div class="section-heading"><h2 data-en="Shared library">共有ライブラリ</h2><div class="row"><button id="playAllLocal" type="button" data-en="Play all">すべて再生</button><button id="refresh" data-en="Refresh">更新</button></div></div><input id="browserFilter" type="search" class="list-filter" placeholder="ライブラリを絞り込み…" data-en-placeholder="Filter library…" aria-label="ライブラリを絞り込み" data-en-aria="Filter library"><ul id="library" class="items"></ul></section>
     </section>
     <section id="host" class="panel host-card" hidden>
-      <span class="mark hero-mark" aria-hidden="true"></span><h2 id="title">—</h2>
+      <img class="mark hero-mark" src="/icon.png" width="64" height="64" alt=""><h2 id="title">—</h2>
       <div class="seekline"><output id="hostTime">0:00</output><input id="seek" type="range" aria-label="ホストの再生位置" data-en-aria="Host position" min="0" max="1" value="0" step=".1"><output id="hostDuration">0:00</output></div>
       <div class="row host-controls"><button data-action="previous" aria-label="前へ" data-en-aria="Previous">⏮</button><button data-action="toggle" class="primary" aria-label="再生／一時停止" data-en-aria="Play / Pause">▶</button><button data-action="stop" aria-label="停止" data-en-aria="Stop">⏹</button><button data-action="next" aria-label="次へ" data-en-aria="Next">⏭</button>
       <button id="hostShuffle" class="transport-icon-action" type="button" aria-pressed="false" aria-label="シャッフル・オフ" data-en-aria="Shuffle · Off" title="シャッフル・オフ" data-en-title="Shuffle · Off"><span class="transport-action-icon" aria-hidden="true"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4.5h2.5c1.1 0 1.9.6 2.8 2l2.4 3c.9 1.4 1.7 2 2.8 2H14"/><path d="M12 9.5l2 2-2 2"/><path d="M2 11.5h2.5c1.1 0 1.9-.6 2.8-2l.3-.4"/><path d="M9.4 6.9l.3-.4c.9-1.4 1.7-2 2.8-2H14"/><path d="M12 2.5l2 2-2 2"/></svg></span><span class="transport-action-label" data-en="Shuffle">シャッフル</span></button>

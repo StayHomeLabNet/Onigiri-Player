@@ -323,12 +323,12 @@ async function startServer({address, files, shared, state, control:dispatchContr
       return send(403, {});
     }
     if (!['GET','HEAD'].includes(req.method)) return send(405, {});
-    const page = {'/':'browser.html','/browser.js':'browser.js','/style.css':'style.css','/dsp-core.js':'dsp-core.js','/dsp.js':'dsp.js','/audio-engine.js':'audio-engine.js','/brainwave-engine.js':'brainwave-engine.js','/ramping-scheduler.js':'ramping-scheduler.js','/visualizer-engine.js':'visualizer-engine.js','/workout-guide.js':'workout-guide.js','/locales.js':'locales.js','/sound-settings.js':'sound-settings.js','/sound-controls.js':'sound-controls.js','/browser-controls.js':'browser-controls.js','/vendor/signalsmith-stretch.wasm':'vendor/signalsmith-stretch.wasm'};
+    const page = {'/':'browser.html','/icon.png':'icon.png','/browser.js':'browser.js','/style.css':'style.css','/dsp-core.js':'dsp-core.js','/dsp.js':'dsp.js','/audio-engine.js':'audio-engine.js','/brainwave-engine.js':'brainwave-engine.js','/ramping-scheduler.js':'ramping-scheduler.js','/visualizer-engine.js':'visualizer-engine.js','/workout-guide.js':'workout-guide.js','/locales.js':'locales.js','/sound-settings.js':'sound-settings.js','/sound-controls.js':'sound-controls.js','/browser-controls.js':'browser-controls.js','/vendor/signalsmith-stretch.wasm':'vendor/signalsmith-stretch.wasm'};
     if (Object.hasOwn(page,url.pathname)) {
       const file = page[url.pathname];
       // YouTube embeds need an origin Referer; other routes keep the no-referrer policy.
       if (file === 'browser.html') res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
-      const mime = file.endsWith('.wasm') ? 'application/wasm' : file.endsWith('.js') ? 'text/javascript; charset=utf-8' : file.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/html; charset=utf-8';
+      const mime = file.endsWith('.wasm') ? 'application/wasm' : file.endsWith('.png') ? 'image/png' : file.endsWith('.js') ? 'text/javascript; charset=utf-8' : file.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/html; charset=utf-8';
       res.writeHead(200, {'Content-Type':mime,'Cache-Control':'no-store'});
       return res.end(req.method === 'HEAD' ? undefined : await fs.promises.readFile(path.join(__dirname,file)).catch(() => ''));
     }
