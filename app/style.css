@@ -42,6 +42,7 @@ a {color:var(--accent);text-underline-offset:3px}
   display:inline-block;width:31px;height:31px;flex:none;border-radius:8px;object-fit:contain
 }
 .hero-mark {width:64px;height:64px;border-radius:16px}
+#empty .hero-mark,.host-card .hero-mark {display:block;margin:0 auto}
 .layout {display:grid;grid-template-columns:clamp(145px,14vw,205px) minmax(0,1fr) clamp(260px,29vw,390px);min-height:calc(100vh - 68px)}
 nav {border-right:1px solid var(--line);padding:1.4rem .9rem;display:flex;flex-direction:column;gap:.28rem}
 nav button {text-align:left;background:transparent;border-color:transparent;padding:.62rem .82rem}
@@ -61,8 +62,8 @@ aside {background:var(--panel);border-left:1px solid var(--line);padding-inline:
   border:1px solid #3a5043;border-radius:19px 19px 0 0
 }
 .stage::after {content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:repeating-radial-gradient(circle at 50% 62%,transparent 0 30px,#c6e9a40b 31px 32px,transparent 33px 37px)}
-.stage video,.stage iframe,.stage img {position:absolute;inset:0;width:100%;height:100%;object-fit:contain;border:0}
-.stage img {pointer-events:none}
+.stage video,.stage iframe,.stage img:not(.mark) {position:absolute;inset:0;width:100%;height:100%;object-fit:contain;border:0}
+.stage img:not(.mark) {pointer-events:none}
 .stage:fullscreen {height:100%;border:0;border-radius:0}
 .stage.is-playing-video {background:#030605}
 .stage.is-playing-video::after {display:none}

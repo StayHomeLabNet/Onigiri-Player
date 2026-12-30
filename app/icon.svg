@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="1000" height="1000">
+  <defs>
+    
+    <path id="onigiri-shape" d="
+      M 402.5 306.1
+      A 115 115 0 0 1 597.5 306.1
+      L 815.8 655.4
+      A 152 152 0 0 1 686.9 888
+      L 313.1 888
+      A 152 152 0 0 1 184.2 655.4
+      Z
+    " />
+
+    
+    <clipPath id="earcup-clip">
+      <path d="
+        M 15 -112
+        L -75 -112
+        C -148 -112, -195 -62, -195 0
+        C -195 62, -148 112, -75 112
+        L 15 112
+        Z
+      " />
+    </clipPath>
+
+    
+    <g id="earcup-left" transform="translate(248, 515) rotate(32)">
+      <g clip-path="url(#earcup-clip)">
+        
+        <rect x="-200" y="-120" width="220" height="240" fill="#18222D" />
+        
+        <rect x="-85" y="-120" width="27" height="240" fill="#EA5526" />
+      </g>
+    </g>
+  </defs>
+
+  
+  <rect width="1000" height="1000" fill="#F7F2EA" />
+
+  
+  <g fill="none" stroke="#18222D" stroke-linecap="round">
+    
+    <path d="M 179 390 A 328 328 0 0 1 821 390" stroke-width="34" />
+    
+    <path d="M 276 218 A 328 328 0 0 1 724 218" stroke-width="64" />
+  </g>
+
+  
+  <use href="#earcup-left" />
+  <use href="#earcup-left" transform="translate(1000, 0) scale(-1, 1)" />
+
+  
+  <use href="#onigiri-shape" fill="#FFFFFF" stroke="#18222D" stroke-width="40" stroke-linejoin="round" />
+
+  
+  <path d="
+    M 344 908
+    L 344 696
+    A 36 36 0 0 1 380 660
+    L 620 660
+    A 36 36 0 0 1 656 696
+    L 656 908
+    Z
+  " fill="#18222D" />
+
+  
+  <g fill="#FFFFFF">
+    <rect x="394" y="778" width="28" height="66" rx="14" />
+    <rect x="440" y="722" width="28" height="122" rx="14" />
+    <rect x="486" y="746" width="28" height="98" rx="14" />
+    <rect x="532" y="704" width="28" height="140" rx="14" />
+    <rect x="578" y="766" width="28" height="78" rx="14" />
+  </g>
+</svg>
