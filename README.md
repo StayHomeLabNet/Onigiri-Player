@@ -8,7 +8,7 @@ Onigiri Player is a desktop app for video and music playback, subtitle and trans
 
 Manuals in other languages: [简体中文](docs/MANUAL.zh-CN.md) · [繁體中文](docs/MANUAL.zh-TW.md) · [한국어](docs/MANUAL.ko.md) · [Español](docs/MANUAL.es.md) · [Français](docs/MANUAL.fr.md) · [Deutsch](docs/MANUAL.de.md)
 
-Version 1.3.2 expands the built-in **AutoEQ headphone/IEM database to 68 models** (including JBL Wave Buds 2 and Sony wired/wireless headphones) and overhauls **Meditation, Relaxation, and Workout modes** across both Desktop and LAN browser sharing: millisecond-accurate breathing guide animations (`inhale` / `holdIn` / `exhale` / `holdOut`), live ramping volume/mute/fade synchronization, full Workout settings persistence, accurate 10-second countdown cues, screen-dim `Escape` restoration, and complete bilingual/LAN feature parity.
+Version 1.3.2 expands the built-in **AutoEQ headphone/IEM database to 98 models** (including 46 Sony wired/wireless models such as WH-750 and MDR-ZX110NC, plus JBL Wave Buds 2), refines the **Onigiri + Headphones app icon** and **Effect Preset selector sync**, and overhauls **Meditation, Relaxation, and Workout modes** across both Desktop and LAN browser sharing: millisecond-accurate breathing guide animations (`inhale` / `holdIn` / `exhale` / `holdOut`), live ramping volume/mute/fade synchronization, full Workout settings persistence, accurate 10-second countdown cues, screen-dim `Escape` restoration, and complete bilingual/LAN feature parity.
 
 ## Downloads
 

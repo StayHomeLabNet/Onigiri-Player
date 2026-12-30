@@ -3,8 +3,11 @@
 ## English
 
 ### New Features & Improvements
-- **Expanded Built-in AutoEQ Headphone / IEM Database (68 Models)** (`app/sound-settings.js`):
-  - Expanded from 18 to **68 built-in AutoEQ presets**, adding JBL Wave Buds 2, Sony wired/wireless headphones and IEMs (MDR-7506, MDR-CD900ST, MDR-MV1, MDR-Z1R, WH-1000XM3, LinkBuds S, IER-M9, etc.), Sennheiser, Audio-Technica, AKG, HIFIMAN, Moondrop, Bose, Shure, Apple, and more.
+- **Expanded Built-in AutoEQ Headphone / IEM Database (98 Models)** (`app/sound-settings.js`):
+  - Expanded from 18 to **98 built-in AutoEQ presets**, adding **46 Sony wired/wireless headphones and IEMs** (WH-750, MDR-ZX110NC, MDR-ZX110, MDR-ZX310, WH-CH720N/710N/700N/520/510, WH-XB910N/900N/700, WH-H910N/900N/800, WH-1000XM5/XM4/XM3/XM2, ULT WEAR, WF-1000XM5/XM4/XM3, WF-C700N/C500, LinkBuds S/L900, MDR-1AM2/1A/1R, MDR-7506/CD900ST/M1ST/MV1/MA900/Z7M2/Z1R, IER-M9/M7/Z1R, XBA-N3, MDR-EX800ST/EX155, MH755), JBL Wave Buds 2, Sennheiser, Audio-Technica, AKG, HIFIMAN, Moondrop, Bose, Shure, Apple, and more.
+- **Refined Onigiri + Headphones App Icon & Effect Preset Sync** (`app/icon.png`, `app/icon.icns`, `app/icon.ico`, `app/sound-controls.js`):
+  - Replaced the faceted app icon with the new **Onigiri + Orange-Accent Headphones** mark across macOS, Windows, and desktop UI.
+  - Fixed `matchingEffectPreset()` array comparison so selecting an Effect Preset in Spatial & FX retains its preset name instead of reverting to `Manual / Custom`.
 - **Meditation Mode Synchronization & Session Reliability** (`app/player.js`, `app/browser.js`, `app/index.html`, `app/desktop.css`, `app/style.css`):
   - **Accurate Breathing Circle Animation**: Separated `holdIn` (full-lung hold, stays expanded) from `holdOut` (empty-lung hold, stays contracted), skipped `0`-second holds, replaced fixed `3.8s`/`3.6s` CSS transitions with `requestAnimationFrame` cosine easing matched to each phase's exact duration, and added live per-phase countdown (`Breathe in · 4`).
   - **Session Duration & Live Sync**: Changing session minutes or clicking `+1 min` now preserves full-session breathing guide timing, works while paused or idle, and updates total completed minutes accurately.
@@ -25,8 +28,11 @@
 ## 日本語
 
 ### 新機能・改善点
-- **内蔵 AutoEQ ヘッドホン／イヤホンデータベースを68機種へ拡充**（`app/sound-settings.js`）:
-  - 従来の18機種から **68機種** へ大幅拡充し、JBL Wave Buds 2、Sony 有線・無線モデル（MDR-7506 / MDR-CD900ST / MDR-MV1 / MDR-Z1R / WH-1000XM3 / LinkBuds S / IER-M9 等）をはじめ、Sennheiser・Audio-Technica・AKG・HIFIMAN・水月雨・Bose・Shure・Apple 等を多数追加しました。
+- **内蔵 AutoEQ ヘッドホン／イヤホンデータベースを98機種へ拡充**（`app/sound-settings.js`）:
+  - 従来の18機種から **98機種** へ大幅拡充し、**Sony 46機種**（WH-750・MDR-ZX110NC・MDR-ZX110・MDR-ZX310・WH-CH720N/710N/700N/520/510・WH-XB910N/900N/700・WH-H910N/900N/800・WH-1000XM5/XM4/XM3/XM2・ULT WEAR・WF-1000XM5/XM4/XM3・WF-C700N/C500・LinkBuds S/L900・MDR-1AM2/1A/1R・MDR-7506/CD900ST/M1ST/MV1/MA900/Z7M2/Z1R・IER-M9/M7/Z1R・XBA-N3・MDR-EX800ST/EX155・MH755）をはじめ、JBL Wave Buds 2・Sennheiser・Audio-Technica・AKG・HIFIMAN・水月雨・Bose・Shure・Apple 等を多数追加しました。
+- **おにぎり＋ヘッドホン新アプリアイコン刷新 ＆ エフェクトプリセット表示同期修正**（`app/icon.png`, `app/icon.icns`, `app/icon.ico`, `app/sound-controls.js`）:
+  - 添付デザインに基づく滑らかな「おにぎり＋ヘッドホン」マークへ macOS / Windows / アプリ内アイコンを刷新しました。
+  - 空間・エフェクトのプリセット選択時に配列項目の比較ずれで「手動設定 / カスタム」へ戻ってしまう不具合を修正しました。
 - **瞑想モードの呼吸ガイド同期 ＆ セッション安定化**（`app/player.js`, `app/browser.js`, `app/index.html`, `app/desktop.css`, `app/style.css`）:
   - **呼吸ガイド円の動きと内容を完全一致**: 「吸った後の息止め（`holdIn`＝拡大維持）」と「吐いた後の息止め（`holdOut`＝収縮維持）」を分離し、固定秒数トランジションを廃止して `requestAnimationFrame`＋余弦イージングで各フェーズの実秒数にミリ秒単位で同期。円内にフェーズ残り秒数（例：`吸う · 4`）を表示するようにしました。
   - **時間変更・延長・一時停止・フェードの修正**: セッション時間変更や `+1分` 延長時に呼吸ガイドが途中で切れないよう連動し、開始直後・静坐明けの音声／音キュー漏れ、一時停止表示、シーン「集中」のトーン再生、終了時の音楽停止、LAN共有側の段階／フェード対応を修正しました。
