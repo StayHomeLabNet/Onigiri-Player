@@ -298,6 +298,12 @@ test('mountSoundControls keeps EQ mode as first select and supports A/B compare,
   assert.equal(emitted[emitted.length - 1].clearVoice, 55, 'Effect preset applies cinema clearVoice');
   assert.equal(emitted[emitted.length - 1].nightMode, true, 'Effect preset applies cinema nightMode');
   assert.equal(emitted[emitted.length - 1].reverbType, 'room', 'Effect preset applies cinema reverbType');
+  assert.equal(fxSelect.value, 'cinema', 'Effect preset dropdown retains selected preset');
+  fxSelect.value = 'headphone';
+  fxSelect.onchange();
+  assert.equal(fxSelect.value, 'headphone', 'Effect preset dropdown retains headphone preset');
+  ctl.replace({ ...emitted[emitted.length - 1], warmth: 99 });
+  assert.equal(fxSelect.value, '', 'Custom modification switches effect preset dropdown back to Manual / Custom');
 
   delete globalThis.document;
   delete globalThis.OnigiriSound;

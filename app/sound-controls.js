@@ -1224,10 +1224,18 @@ function mountSoundControls(root, initial, {translate, onChange, onLoadIR, onCle
     ...controlsWithUnits.flatMap(control => control.translate)
   ];
 
+  function valuesEqual(a, b) {
+    if (a === b) return true;
+    if (Array.isArray(a) && Array.isArray(b)) {
+      return a.length === b.length && a.every((v, i) => v === b[i]);
+    }
+    return false;
+  }
+
   function matchingEffectPreset() {
     for (const [key, preset] of Object.entries(sound.effectPresets || {})) {
       const expected = {...sound.effectDefaults, ...preset.values};
-      if (Object.keys(sound.effectDefaults).every(k => current[k] === expected[k])) return key;
+      if (Object.keys(sound.effectDefaults).every(k => valuesEqual(current[k], expected[k]))) return key;
     }
     return '';
   }
