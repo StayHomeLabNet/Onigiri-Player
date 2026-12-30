@@ -369,3 +369,155 @@ test('OnigiriDSPCore supports 64-tap Kaiser Ultra Sinc, oversampled harmonics, T
   const det = OnigiriPitchDetector.detectA4FromPCM(pcm432, rate);
   assert.ok(Math.abs(det.a4Hz - 432) <= 1.5, `Detected A4 ~432 Hz, got ${det.a4Hz}`);
 });
+
+
+test('OnigiriSound and OnigiriDSPCore support upsampling, digital filters, noise-shaped dither, dynamic PEQ, multiband, bass mono, headphone DB, chain order, and IR presets', () => {
+  const OnigiriSound = require('../app/sound-settings.js');
+  require('../app/dsp-core.js');
+  const OnigiriDSPCore = globalThis.OnigiriDSPCore;
+  const s = OnigiriSound.settings({
+    upsampleFactor: '2x',
+    digitalFilter: 'min_phase',
+    ditherMode: 'shaped',
+    ditherBits: 16,
+    multibandEnabled: true,
+    multibandLow: -40,
+    multibandMid: 25,
+    multibandHigh: 15,
+    bassMonoEnabled: true,
+    bassMonoFreq: 120,
+    hearingCalEnabled: true,
+    hearingLeft: [2, 1, 0, -1, 3, 4],
+    hearingRight: [0, 0, 1, 2, 1, -1],
+    dspChainOrder: ['ir', 'spatial', 'dynamics', 'harmonics', 'peq'],
+    harmonicsMix: 60,
+    compMix: 75,
+    irPreset: 'mastering_studio',
+    headCircumference: 59,
+    speakerDistance: 2.4,
+    roomAbsorption: 55
+  });
+  assert.equal(s.upsampleFactor, '2x');
+  assert.equal(s.digitalFilter, 'min_phase');
+  assert.equal(s.ditherMode, 'shaped');
+  assert.equal(s.ditherBits, 16);
+  assert.equal(s.bassMonoFreq, 120);
+  assert.deepEqual(s.dspChainOrder, ['ir', 'spatial', 'dynamics', 'harmonics', 'peq']);
+  assert.equal(OnigiriSound.active(s), true);
+  assert.ok(OnigiriSound.headphonePresets.length >= 18);
+  assert.ok(OnigiriSound.builtinIRs.some(p => p.id === 'mastering_studio'));
+
+  // Verify Bass Mono Maker sums low-frequency L/R difference to mono
+  const rate = 48000, n = 4096;
+  const dsp = new OnigiriDSPCore(rate, null);
+  const inL = new Float32Array(n), inR = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    inL[i] = 0.5 * Math.sin(2 * Math.PI * 60 * i / rate);
+    inR[i] = -0.5 * Math.sin(2 * Math.PI * 60 * i / rate); // Out-of-phase 60Hz bass
+  }
+  const outL = new Float32Array(n), outR = new Float32Array(n);
+  dsp.process([inL, inR], [outL, outR], 1, false, 0, 0, {
+    upsampleFactor: '2x',
+    digitalFilter: 'apodizing',
+    ditherMode: 'shaped',
+    ditherBits: 20,
+    bassMonoEnabled: true,
+    bassMonoFreq: 120,
+    multibandEnabled: true,
+    multibandLow: -30,
+    multibandMid: 20,
+    multibandHigh: 10,
+    compMix: 0.8,
+    harmonicsMix: 0.7,
+    dynamicPeqBands: [{freq: 6500, q: 2.0, dynThreshold: -24, dynRange: -4}],
+    truePeakLimiter: true,
+    limiterCeiling: -0.2
+  });
+  let tailDiffSq = 0;
+  for (let i = n - 1024; i < n; i++) {
+    assert.ok(Number.isFinite(outL[i]) && Number.isFinite(outR[i]));
+    const d = outL[i] - outR[i];
+    tailDiffSq += d * d;
+  }
+  const rmsDiff = Math.sqrt(tailDiffSq / 1024);
+  assert.ok(rmsDiff < 0.05, `Bass Mono Maker should attenuate out-of-phase 60Hz difference, got rmsDiff=${rmsDiff}`);
+});
+
+test('OnigiriSound and OnigiriDSPCore support resonator, L/R alignment, transient shaper, resonance suppressor, 4-band imager, and target LUFS', () => {
+  const OnigiriSound = require('../app/sound-settings.js');
+  require('../app/dsp-core.js');
+  const OnigiriDSPCore = globalThis.OnigiriDSPCore;
+  const s = OnigiriSound.settings({
+    resonatorEnabled: true,
+    resonatorAmount: 55,
+    resonatorFreq: 528,
+    lrDelayMs: 1.25,
+    lrPhaseInvertR: true,
+    transientAttack: 35,
+    transientSustain: -20,
+    resonanceSuppress: 45,
+    imagerEnabled: true,
+    imagerLow: 0,
+    imagerMid: 100,
+    imagerHigh: 130,
+    imagerAir: 150,
+    targetLufs: -16
+  });
+  assert.equal(s.resonatorFreq, 528);
+  assert.equal(s.lrDelayMs, 1.25);
+  assert.equal(s.imagerAir, 150);
+  assert.equal(s.targetLufs, -16);
+  assert.equal(OnigiriSound.active(s), true);
+
+  const rate = 48000, n = 2048;
+  const dsp = new OnigiriDSPCore(rate, null);
+  const inL = new Float32Array(n), inR = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    inL[i] = 0.25 * Math.sin(2 * Math.PI * 528 * i / rate) + 0.1 * Math.sin(2 * Math.PI * 4200 * i / rate);
+    inR[i] = 0.20 * Math.sin(2 * Math.PI * 528 * i / rate) - 0.1 * Math.sin(2 * Math.PI * 4200 * i / rate);
+  }
+  const outL = new Float32Array(n), outR = new Float32Array(n);
+  dsp.process([inL, inR], [outL, outR], 1, false, 0, 0, {
+    resonatorEnabled: true, resonatorAmount: 0.55, resonatorFreq: 528,
+    transientAttack: 0.35, transientSustain: -0.2, resonanceSuppress: 0.45,
+    imagerEnabled: true, imagerLow: 0, imagerMid: 1, imagerHigh: 1.3, imagerAir: 1.5,
+    targetLufs: -16, truePeakLimiter: true, limiterCeiling: -0.2
+  });
+  for (let i = 0; i < n; i++) {
+    assert.ok(Number.isFinite(outL[i]) && Number.isFinite(outR[i]));
+  }
+});
+
+test('Target LUFS auto-leveler holds steady without feedback oscillation and low-rate Nyquist guards remain finite', () => {
+  require('../app/dsp-core.js');
+  const OnigiriDSPCore = globalThis.OnigiriDSPCore;
+
+  // 1. Low sample-rate (16 kHz) Nyquist guard with resonatorFreq=1000 (4f=4000 < 7200, 8800Hz suppressor > 7200 skipped)
+  const lowRateDsp = new OnigiriDSPCore(16000, null);
+  const inLow = new Float32Array(1024);
+  for (let i = 0; i < 1024; i++) inLow[i] = 0.2 * Math.sin(2 * Math.PI * 1000 * i / 16000);
+  const outLowL = new Float32Array(1024), outLowR = new Float32Array(1024);
+  lowRateDsp.process([inLow, inLow], [outLowL, outLowR], 1, false, 0, 0, {
+    resonatorEnabled: true, resonatorAmount: 1, resonatorFreq: 1000,
+    resonanceSuppress: 1
+  });
+  assert.ok(outLowL.every(Number.isFinite) && outLowR.every(Number.isFinite));
+
+  // 2. Target LUFS steady-state convergence without pumping back to 0 dB
+  const rate = 48000;
+  const dsp = new OnigiriDSPCore(rate, null);
+  const block = 512;
+  const quiet = new Float32Array(block);
+  for (let i = 0; i < block; i++) quiet[i] = 0.08 * Math.sin(2 * Math.PI * 1000 * i / rate); // ~ -25 LUFS
+  const oL = new Float32Array(block), oR = new Float32Array(block);
+  for (let b = 0; b < 180; b++) {
+    dsp.process([quiet, quiet], [oL, oR], 1, false, 0, 0, {targetLufs: -16, truePeakLimiter: false});
+  }
+  const gainAfter180 = dsp.lufsGainDb;
+  for (let b = 0; b < 60; b++) {
+    dsp.process([quiet, quiet], [oL, oR], 1, false, 0, 0, {targetLufs: -16, truePeakLimiter: false});
+  }
+  const gainAfter240 = dsp.lufsGainDb;
+  assert.ok(gainAfter240 > 4, `Expected positive boost toward -16 LUFS, got ${gainAfter240} dB`);
+  assert.ok(Math.abs(gainAfter240 - gainAfter180) < 1.5, `Gain should hold steady without oscillation (${gainAfter180} -> ${gainAfter240})`);
+});

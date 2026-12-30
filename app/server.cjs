@@ -56,7 +56,7 @@ function deviceLabel(ua = '') {
 }
 async function readJsonBody(req, maxBytes = 512) {
   if (req.headers['content-type']?.split(';')[0].toLowerCase() !== 'application/json' ||
-      !/^\d{1,4}$/.test(req.headers['content-length'] || '') || Number(req.headers['content-length']) > maxBytes) {
+      !/^\d{1,6}$/.test(req.headers['content-length'] || '') || Number(req.headers['content-length']) > maxBytes) {
     req.resume();
     return null;
   }
@@ -118,11 +118,16 @@ async function startServer({address, files, shared, state, control:dispatchContr
       if (!device?.control) return false;
       if (device.sharedIds !== null) {
         const host = state();
+        if (command.action === 'gearProfile') return false;
         if (command.action === 'selectTrack') {
           if (!allowed(session,host.queue?.find(item => item.index === command.value)?.id)) return false;
         } else if (command.action === 'selectList') {
           const list = host.lists?.find(item => item.index === command.value);
           if (!list?.ids?.length || !list.ids.every(id => allowed(session,id))) return false;
+        } else if (command.action === 'addAllToQueue') {
+          if (!device.sharedIds?.length) return false;
+        } else if (command.action === 'shuffleQueue') {
+          if (!host.queue?.length || !host.queue.every(item => allowed(session,item.id))) return false;
         } else if (!allowed(session,host.currentId)) return false;
       }
       dispatchControl(command);
@@ -177,6 +182,7 @@ async function startServer({address, files, shared, state, control:dispatchContr
         const action = url.searchParams.get('action');
         const value = Number(url.searchParams.get('value'));
         const restricted = sessions.get(session).sharedIds !== null;
+        if (restricted && action === 'gearProfile') return send(403,{});
         if (restricted) {
           const host = state();
           if (action === 'selectTrack') {
@@ -299,6 +305,17 @@ async function startServer({address, files, shared, state, control:dispatchContr
           const body = await readJsonBody(req, 32768);
           if (body?.sound && typeof body.sound === 'object' && !Array.isArray(body.sound)) {
             if (!control({action,value:OnigiriSound.settings(body.sound)})) return send(403,{});
+            return send(200,{});
+          }
+        }
+        if (action === 'gearProfile') {
+          const body = await readJsonBody(req, 32768);
+          const op = body?.op;
+          const name = typeof body?.name === 'string' ? body.name.trim().slice(0, 60) : '';
+          if ((op === 'save' || op === 'delete') && name && !['__proto__','constructor','prototype'].includes(name)) {
+            const sound = op === 'save' && body?.sound && typeof body.sound === 'object' && !Array.isArray(body.sound) ? OnigiriSound.settings(body.sound) : null;
+            if (op === 'save' && !sound) return send(403,{});
+            if (!control({action,value:{op, name, sound}})) return send(403,{});
             return send(200,{});
           }
         }

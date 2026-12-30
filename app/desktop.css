@@ -101,6 +101,7 @@
 .lan-dot {width:.45rem; height:.45rem; background:var(--muted); border-radius:50%}
 .lan-button[aria-pressed=true] .lan-dot {background:var(--teal)}
 .drawer-icon {width:15px;height:12px;border:1.5px solid;border-radius:2px;background:linear-gradient(to left,currentColor 32%,transparent 32%)}
+#drawerToggle.is-drawer-full .drawer-icon {background:currentColor}
 .desktop-player .chrome-popover {
   background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:10px;
   box-shadow:var(--shadow); padding:.5rem; min-width:150px
@@ -216,6 +217,8 @@
   display:flex; flex-direction:column; width:var(--drawer-width,clamp(360px,32vw,420px)); min-height:0; flex:none;
   border:0; border-left:1px solid var(--line); padding:0; background:var(--surface); contain:layout style
 }
+.desktop-player.drawer-full .desktop-main,.desktop-player.drawer-full .drawer-resizer {display:none}
+.desktop-player.drawer-full .desktop-drawer {width:100%; max-width:none; border-left:0; position:static; inset:auto}
 .drawer-tabs.segmented {margin:.76rem .75rem .68rem; flex:none}
 .drawer-tabs button {flex:1; min-width:0}
 .drawer-scroll {overflow:auto; min-height:0; padding:0 .75rem .85rem; scrollbar-width:thin}
@@ -813,3 +816,53 @@ dialog.command-palette::backdrop {backdrop-filter:blur(5px); background:#05070ea
 .sound-sub-details { margin-top: 8px; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 6px; }
 .sound-sub-details summary { font-size: 12px; cursor: pointer; opacity: 0.85; user-select: none; }
 .sound-sub-details[open] summary { margin-bottom: 6px; opacity: 1; }
+
+.sound-hp-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
+.sound-hp-search { flex: 1 1 130px; min-width: 100px; }
+.sound-hp-select { flex: 2 1 160px; min-width: 120px; }
+.sound-peq-dyn { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; opacity: 0.85; }
+.sound-hear-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 6px; margin-top: 6px; }
+.sound-hear-col { display: flex; flex-direction: column; gap: 3px; font-size: 11px; padding: 4px; border-radius: 6px; background: rgba(255,255,255,0.03); }
+.sound-hear-freq { font-weight: 600; text-align: center; }
+.sound-chain-order { margin-top: 8px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.08); }
+.sound-chain-title { display: block; font-size: 11px; opacity: 0.8; margin-bottom: 4px; }
+.sound-chain-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.sound-chain-chip { display: inline-flex; align-items: center; gap: 3px; padding: 2px 6px; border-radius: 6px; background: rgba(129,140,248,0.16); border: 1px solid rgba(129,140,248,0.35); font-size: 11px; cursor: grab; }
+.sound-chain-chip.is-dragging { opacity: 0.45; }
+.sound-chain-mv { border: none; background: transparent; color: inherit; cursor: pointer; padding: 0 2px; font-size: 10px; opacity: 0.8; }
+.sound-chain-mv:disabled { opacity: 0.25; cursor: default; }
+.sound-analyzer-header { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11px; margin: 6px 0 3px; }
+.sound-analyzer-canvas { width: 100%; height: auto; border-radius: 6px; background: rgba(10,14,24,0.85); display: block; }
+.sound-modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.68); display: flex; align-items: center; justify-content: center; z-index: 9999; padding: 16px; }
+.sound-modal-card { width: min(460px, 100%); background: #141926; color: #f1f5f9; border: 1px solid rgba(255,255,255,0.14); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.sound-modal-card h4 { margin: 0; font-size: 15px; }
+.sound-modal-desc { margin: 0; font-size: 12px; opacity: 0.8; }
+.sound-modal-step { font-weight: 600; font-size: 13px; color: #38bdf8; }
+
+.sound-gear-bar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 6px 0; padding: 5px 8px; border-radius: 8px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); }
+.sound-gear-label { display: flex; align-items: center; gap: 6px; flex: 1 1 180px; min-width: 0; font-size: 12px; }
+.sound-gear-label select { flex: 1; min-width: 110px; }
+
+.sound-peq-head { display: grid; grid-template-columns: 22px 1fr 58px 50px 46px 64px 44px 24px; gap: 4px; font-size: 10px; opacity: 0.7; padding: 2px 4px; }
+.sound-peq-row { grid-template-columns: 22px 1fr 58px 50px 46px 64px 44px 24px !important; }
+.sound-peq-dyn-sub { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; padding: 4px 4px 2px 24px; font-size: 11px; border-top: 1px dashed rgba(255,255,255,0.08); }
+.sound-peq-dyn-sub label { display: inline-flex; align-items: center; gap: 4px; }
+.sound-peq-dyn-sub input { width: 56px; }
+.sound-peq-quick { display: flex; align-items: center; gap: 8px; padding: 4px 6px; margin-bottom: 6px; border-radius: 6px; background: rgba(129,140,248,0.08); font-size: 11px; }
+.sound-peq-quick input[type=range] { flex: 1; min-width: 0; }
+.sound-peq-quick-lbl { font-weight: 600; white-space: nowrap; }
+.sound-hear-row { display: flex; align-items: center; gap: 4px; font-size: 11px; }
+.sound-hear-row input[type=range] { flex: 1; min-width: 0; }
+.sound-hear-ch { width: 12px; font-weight: 700; opacity: 0.75; }
+.sound-hear-out { width: 32px; text-align: right; font-variant-numeric: tabular-nums; }
+@media (min-width: 960px) {
+  .desktop-player.drawer-full #audio #advanced { display: grid; grid-template-columns: minmax(340px, 0.9fr) minmax(420px, 1.4fr); gap: 12px; align-items: start; }
+  .desktop-player.drawer-full #audio #advanced > .drawer-card:first-child { grid-column: 1; }
+  .desktop-player.drawer-full #audio #advanced > .audio-extra { grid-column: 1; margin-top: 0; }
+  .desktop-player.drawer-full #audio #advanced > #desktopSound { grid-column: 2; grid-row: 1 / span 2; margin-top: 0; }
+  .desktop-player.drawer-full #queue .items { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 6px; }
+}
+@media (max-width: 1080px) {
+  .desktop-header .open-label, .desktop-header .command-palette-label, .desktop-header .command-kbd { display: none; }
+  .desktop-header #presets { max-width: 135px; }
+}

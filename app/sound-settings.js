@@ -73,8 +73,72 @@ const OnigiriSound = (() => {
     resamplerQuality:'standard',
     formantPreserve:false,
     nativeSampleRate:false,
+    upsampleFactor:'off',
+    digitalFilter:'linear_sharp',
+    ditherMode:'off',
+    ditherBits:24,
+    multibandEnabled:false,
+    multibandLow:0,
+    multibandMid:0,
+    multibandHigh:0,
+    bassMonoEnabled:false,
+    bassMonoFreq:110,
+    hearingCalEnabled:false,
+    hearingLeft:[0,0,0,0,0,0],
+    hearingRight:[0,0,0,0,0,0],
+    dspChainOrder:['peq','harmonics','dynamics','spatial','ir'],
+    harmonicsMix:100,
+    compMix:100,
+    irPreset:'off',
+    headCircumference:57,
+    speakerDistance:2.0,
+    roomAbsorption:45,
+    resonatorEnabled:false,
+    resonatorAmount:0,
+    resonatorFreq:432,
+    lrDelayMs:0,
+    lrPhaseInvertR:false,
+    transientAttack:0,
+    transientSustain:0,
+    resonanceSuppress:0,
+    imagerEnabled:false,
+    imagerLow:100,
+    imagerMid:100,
+    imagerHigh:100,
+    imagerAir:100,
+    targetLufs:0,
     gainMatchAB:false
   });
+  const hearingFreqs = Object.freeze([250,500,1000,2000,4000,8000]);
+  const defaultChainOrder = Object.freeze(['peq','harmonics','dynamics','spatial','ir']);
+  const builtinIRs = Object.freeze([
+    {id:'off',ja:'なし',en:'Off'},
+    {id:'mastering_studio',ja:'マスタリングスタジオ',en:'Mastering Studio'},
+    {id:'concert_hall',ja:'コンサートホール',en:'Concert Hall'},
+    {id:'nearfield_desk',ja:'ニアフィールド',en:'Nearfield Desk'},
+    {id:'vintage_tube',ja:'ヴィンテージ真空管',en:'Vintage Tube'},
+    {id:'tape_room',ja:'テープ・ルーム',en:'Tape Room'}
+  ]);
+  const headphonePresets = Object.freeze([
+    {id:'airpods_pro2',brand:'Apple',name:'AirPods Pro 2',type:'IEM',preamp:-3.5,bands:[{freq:60,gain:-1.5,q:1.1},{freq:240,gain:-1.8,q:1.4},{freq:1200,gain:1.4,q:1.6},{freq:3200,gain:2.8,q:1.8},{freq:6500,gain:-2.2,q:2.2},{freq:10500,gain:1.5,q:1.5}]},
+    {id:'airpods_max',brand:'Apple',name:'AirPods Max',type:'Over-Ear',preamp:-4.2,bands:[{freq:85,gain:-2.0,q:1.0},{freq:300,gain:-1.5,q:1.3},{freq:1800,gain:2.5,q:1.4},{freq:4200,gain:3.2,q:1.8},{freq:8200,gain:-2.5,q:2.5}]},
+    {id:'wh1000xm5',brand:'Sony',name:'WH-1000XM5',type:'Over-Ear',preamp:-5.0,bands:[{freq:65,gain:-3.8,q:0.9},{freq:210,gain:-2.4,q:1.2},{freq:1100,gain:1.8,q:1.5},{freq:3100,gain:4.2,q:1.6},{freq:6800,gain:-1.6,q:2.0},{freq:11000,gain:2.0,q:1.4}]},
+    {id:'wh1000xm4',brand:'Sony',name:'WH-1000XM4',type:'Over-Ear',preamp:-5.5,bands:[{freq:70,gain:-4.5,q:0.85},{freq:220,gain:-3.0,q:1.2},{freq:1400,gain:2.2,q:1.4},{freq:3400,gain:4.5,q:1.7},{freq:7500,gain:-2.0,q:2.4}]},
+    {id:'wf1000xm5',brand:'Sony',name:'WF-1000XM5',type:'IEM',preamp:-3.8,bands:[{freq:80,gain:-2.2,q:1.0},{freq:320,gain:-1.2,q:1.4},{freq:2600,gain:3.4,q:1.6},{freq:5800,gain:2.6,q:2.0},{freq:9500,gain:-1.8,q:2.2}]},
+    {id:'hd600',brand:'Sennheiser',name:'HD 600',type:'Open-Back',preamp:-5.2,bands:[{freq:35,gain:4.8,q:0.7,type:'lowshelf'},{freq:140,gain:-1.6,q:1.2},{freq:1600,gain:-1.2,q:1.6},{freq:3300,gain:-2.2,q:2.0},{freq:7200,gain:1.8,q:1.8},{freq:12000,gain:2.5,q:1.2}]},
+    {id:'hd650',brand:'Sennheiser',name:'HD 650 / HD 6XX',type:'Open-Back',preamp:-5.5,bands:[{freq:40,gain:5.0,q:0.7,type:'lowshelf'},{freq:160,gain:-2.2,q:1.1},{freq:2800,gain:-1.4,q:1.8},{freq:5500,gain:2.0,q:1.5},{freq:11500,gain:3.0,q:1.2}]},
+    {id:'hd800s',brand:'Sennheiser',name:'HD 800 S',type:'Open-Back',preamp:-5.8,bands:[{freq:45,gain:5.2,q:0.75,type:'lowshelf'},{freq:220,gain:-1.4,q:1.3},{freq:2100,gain:2.8,q:1.6},{freq:6000,gain:-4.5,q:3.2},{freq:10500,gain:-2.0,q:2.2}]},
+    {id:'ie200',brand:'Sennheiser',name:'IE 200',type:'IEM',preamp:-3.5,bands:[{freq:50,gain:2.0,q:0.8,type:'lowshelf'},{freq:280,gain:-1.5,q:1.4},{freq:2900,gain:1.8,q:1.8},{freq:7500,gain:-3.0,q:2.6}]},
+    {id:'dt770',brand:'Beyerdynamic',name:'DT 770 Pro (80/250Ω)',type:'Closed-Back',preamp:-4.8,bands:[{freq:60,gain:2.2,q:0.9},{freq:220,gain:2.5,q:1.3},{freq:3600,gain:2.4,q:1.7},{freq:8400,gain:-5.2,q:3.0},{freq:11500,gain:-2.2,q:2.0}]},
+    {id:'dt990',brand:'Beyerdynamic',name:'DT 990 Pro',type:'Open-Back',preamp:-5.4,bands:[{freq:45,gain:4.8,q:0.7,type:'lowshelf'},{freq:180,gain:-2.5,q:1.2},{freq:3200,gain:2.6,q:1.6},{freq:8600,gain:-6.5,q:3.2}]},
+    {id:'m50x',brand:'Audio-Technica',name:'ATH-M50x',type:'Closed-Back',preamp:-4.2,bands:[{freq:90,gain:-3.2,q:0.95},{freq:260,gain:1.8,q:1.3},{freq:1800,gain:-1.5,q:1.6},{freq:4200,gain:2.8,q:1.7},{freq:9800,gain:-3.0,q:2.5}]},
+    {id:'se215',brand:'Shure',name:'SE215',type:'IEM',preamp:-4.6,bands:[{freq:85,gain:-3.0,q:1.0},{freq:280,gain:-2.2,q:1.3},{freq:2800,gain:3.8,q:1.5},{freq:6500,gain:4.2,q:1.6},{freq:12000,gain:3.0,q:1.2}]},
+    {id:'blessing3',brand:'Moondrop',name:'Blessing 3',type:'IEM',preamp:-2.4,bands:[{freq:55,gain:2.2,q:0.8,type:'lowshelf'},{freq:180,gain:1.0,q:1.4},{freq:3200,gain:-1.4,q:2.0},{freq:8000,gain:-1.8,q:2.5}]},
+    {id:'chu2',brand:'Moondrop',name:'Chu II',type:'IEM',preamp:-2.0,bands:[{freq:80,gain:-1.2,q:1.1},{freq:2800,gain:-1.0,q:1.8},{freq:6500,gain:-2.0,q:2.4},{freq:12000,gain:1.5,q:1.5}]},
+    {id:'sundara',brand:'HIFIMAN',name:'Sundara',type:'Planar',preamp:-5.0,bands:[{freq:40,gain:4.8,q:0.75,type:'lowshelf'},{freq:2000,gain:2.4,q:1.6},{freq:5800,gain:-2.2,q:2.4},{freq:8500,gain:-2.8,q:2.6}]},
+    {id:'clear',brand:'Focal',name:'Clear / Clear MG',type:'Open-Back',preamp:-4.0,bands:[{freq:45,gain:3.2,q:0.75,type:'lowshelf'},{freq:1300,gain:-1.8,q:1.5},{freq:3500,gain:2.2,q:1.6},{freq:6200,gain:-2.0,q:2.4}]},
+    {id:'ksc75',brand:'Koss',name:'KSC75',type:'On-Ear',preamp:-6.0,bands:[{freq:50,gain:5.8,q:0.7,type:'lowshelf'},{freq:2400,gain:-2.2,q:1.7},{freq:5500,gain:-2.8,q:2.2}]}
+  ]);
   const effectPresets = Object.freeze({
     cinema:    {ja:'映画・セリフ重視',en:'Cinema & dialog',values:{clearVoice:55,nightMode:true,earlyReflections:20,reverbType:'room'}},
     lateNight: {ja:'深夜・小音量',en:'Late night',values:{nightMode:true,loudness:60,peakGuard:65,highSmooth:25}},
@@ -94,8 +158,18 @@ const OnigiriSound = (() => {
       freq:clamp(band.freq,20,20000,1000),
       gain:clamp(band.gain,-15,15,0),
       q:clamp(band.q,0.1,18,1.41),
-      channel:peqChannels.includes(band.channel) ? band.channel : 'stereo'
+      channel:peqChannels.includes(band.channel) ? band.channel : 'stereo',
+      dynamic:Boolean(band.dynamic),
+      dynThreshold:clamp(band.dynThreshold,-60,0,-18),
+      dynRange:clamp(band.dynRange,-12,12,0)
     };
+  }
+  function normalizeChainOrder(order) {
+    const valid = Array.isArray(order) ? order.filter(id => defaultChainOrder.includes(id)) : [];
+    const unique = [];
+    for (const id of valid) if (!unique.includes(id)) unique.push(id);
+    for (const id of defaultChainOrder) if (!unique.includes(id)) unique.push(id);
+    return unique;
   }
   function settings(value = {}) {
     value ||= {};
@@ -105,6 +179,11 @@ const OnigiriSound = (() => {
     const virtualRoom = ['off','nearfield','studio','large'].includes(value.virtualRoom) ? value.virtualRoom : 'off';
     const resamplerQuality = ['standard','ultra'].includes(value.resamplerQuality) ? value.resamplerQuality : 'standard';
     const oversampleHarmonics = [1,2,4].includes(Number(value.oversampleHarmonics)) ? Number(value.oversampleHarmonics) : 2;
+    const upsampleFactor = ['off','2x','4x'].includes(value.upsampleFactor) ? value.upsampleFactor : 'off';
+    const digitalFilter = ['linear_sharp','linear_slow','min_phase','apodizing'].includes(value.digitalFilter) ? value.digitalFilter : 'linear_sharp';
+    const ditherMode = ['off','tpdf','shaped'].includes(value.ditherMode) ? value.ditherMode : 'off';
+    const ditherBits = [16,20,24].includes(Number(value.ditherBits)) ? Number(value.ditherBits) : 24;
+    const irPreset = builtinIRs.some(p => p.id === value.irPreset) ? value.irPreset : 'off';
     const rawPeqBands = Array.isArray(value.peqBands) ? value.peqBands.slice(0,16).map(normalizePeqBand) : [];
     return {
       mode:value.mode === 'custom' || Object.hasOwn(presets,value.mode) ? value.mode : 'flat',
@@ -155,11 +234,45 @@ const OnigiriSound = (() => {
       phaseInvert:Boolean(value.phaseInvert),
       irEnabled:Boolean(value.irEnabled),
       irName:typeof value.irName === 'string' ? value.irName.slice(0,120) : '',
+      irPreset,
       irMix:clamp(value.irMix,0,100,35),
       irPreDelay:clamp(value.irPreDelay,0,100,0),
       resamplerQuality,
       formantPreserve:Boolean(value.formantPreserve),
       nativeSampleRate:Boolean(value.nativeSampleRate),
+      upsampleFactor,
+      digitalFilter,
+      ditherMode,
+      ditherBits,
+      multibandEnabled:Boolean(value.multibandEnabled),
+      multibandLow:clamp(value.multibandLow,-100,100,0),
+      multibandMid:clamp(value.multibandMid,-100,100,0),
+      multibandHigh:clamp(value.multibandHigh,-100,100,0),
+      bassMonoEnabled:Boolean(value.bassMonoEnabled),
+      bassMonoFreq:clamp(value.bassMonoFreq,50,250,110),
+      hearingCalEnabled:Boolean(value.hearingCalEnabled),
+      hearingLeft:hearingFreqs.map((_,i) => clamp(value.hearingLeft?.[i],-12,12,0)),
+      hearingRight:hearingFreqs.map((_,i) => clamp(value.hearingRight?.[i],-12,12,0)),
+      dspChainOrder:normalizeChainOrder(value.dspChainOrder),
+      harmonicsMix:clamp(value.harmonicsMix,0,100,100),
+      compMix:clamp(value.compMix,0,100,100),
+      headCircumference:clamp(value.headCircumference,48,66,57),
+      speakerDistance:clamp(value.speakerDistance,0.5,5.0,2.0),
+      roomAbsorption:clamp(value.roomAbsorption,0,100,45),
+      resonatorEnabled:Boolean(value.resonatorEnabled),
+      resonatorAmount:clamp(value.resonatorAmount,0,100,0),
+      resonatorFreq:clamp(value.resonatorFreq,100,1000,432),
+      lrDelayMs:clamp(value.lrDelayMs,-5,5,0),
+      lrPhaseInvertR:Boolean(value.lrPhaseInvertR),
+      transientAttack:clamp(value.transientAttack,-100,100,0),
+      transientSustain:clamp(value.transientSustain,-100,100,0),
+      resonanceSuppress:clamp(value.resonanceSuppress,0,100,0),
+      imagerEnabled:Boolean(value.imagerEnabled),
+      imagerLow:clamp(value.imagerLow,0,200,100),
+      imagerMid:clamp(value.imagerMid,0,200,100),
+      imagerHigh:clamp(value.imagerHigh,0,200,100),
+      imagerAir:clamp(value.imagerAir,0,200,100),
+      targetLufs:clamp(value.targetLufs,-30,0,0),
       gainMatchAB:Boolean(value.gainMatchAB)
     };
   }
@@ -174,14 +287,24 @@ const OnigiriSound = (() => {
     return value.mode === 'custom' ? value.customBands : presets[value.mode].bands;
   }
   function active(value) {
-    const hasPeq = Boolean(value.peqEnabled && Array.isArray(value.peqBands) && value.peqBands.some(b => b.enabled !== false && (Math.abs(b.gain) > 0.01 || b.type === 'highpass' || b.type === 'lowpass' || b.type === 'notch')));
+    const hasPeq = Boolean(value.peqEnabled && Array.isArray(value.peqBands) && value.peqBands.some(b => b.enabled !== false && (Math.abs(b.gain) > 0.01 || b.type === 'highpass' || b.type === 'lowpass' || b.type === 'notch' || b.dynamic)));
     return Boolean(!value.pureDirect && value.enabled && (bandValues(value).some(Boolean) || hasPeq || value.lowCut || value.highCut ||
       value.compressor || value.reverb || value.earlyReflections || value.width !== 100 || value.exciter || value.crossfeed ||
-      value.virtualRoom && value.virtualRoom !== 'off' || value.irEnabled ||
+      value.virtualRoom && value.virtualRoom !== 'off' || value.irEnabled || (value.irPreset && value.irPreset !== 'off') ||
       value.bassBoost || value.clearVoice || value.warmth || value.deEsser || value.highSmooth || value.loudness || value.dynamicLoudness ||
       value.nightMode || value.peakGuard || value.harmonicTube || value.harmonicTape || value.declipper ||
       value.balance || value.mono || value.swapChannels || value.centerFocus ||
-      value.lofi || value.radio || value.chorus || value.autoPan || value.phaseInvert));
+      value.lofi || value.radio || value.chorus || value.autoPan || value.phaseInvert ||
+      (value.upsampleFactor && value.upsampleFactor !== 'off') || (value.digitalFilter && value.digitalFilter !== 'linear_sharp') ||
+      (value.ditherMode && value.ditherMode !== 'off') ||
+      (value.multibandEnabled && (value.multibandLow || value.multibandMid || value.multibandHigh)) ||
+      value.bassMonoEnabled ||
+      (value.hearingCalEnabled && (value.hearingLeft?.some(Boolean) || value.hearingRight?.some(Boolean))) ||
+      (value.resonatorEnabled && value.resonatorAmount > 0) ||
+      Math.abs(value.lrDelayMs || 0) > 0.005 || value.lrPhaseInvertR ||
+      value.transientAttack || value.transientSustain || value.resonanceSuppress ||
+      (value.imagerEnabled && (value.imagerLow !== 100 || value.imagerMid !== 100 || value.imagerHigh !== 100 || value.imagerAir !== 100)) ||
+      (value.targetLufs && value.targetLufs < 0)));
   }
   function bandFrequency(freq,rate) { return Math.min(freq,rate*.465); }
   const q = 1.4;
@@ -308,8 +431,9 @@ const OnigiriSound = (() => {
   }
   return {
     frequencies,presets,peqTypes,peqChannels,tuningPresets,effectDefaults,effectPresets,
+    hearingFreqs,defaultChainOrder,builtinIRs,headphonePresets,
     settings,migrate,bandValues,active,q,bandFrequency,headroom,boostAt,
-    normalizePeqBand,biquadCoeffs,peqResponseAt,parseAutoEQ,iso226Offset
+    normalizePeqBand,normalizeChainOrder,biquadCoeffs,peqResponseAt,parseAutoEQ,iso226Offset
   };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = OnigiriSound;

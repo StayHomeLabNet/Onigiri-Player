@@ -1,3 +1,39 @@
+function generateBuiltinIR(context, presetId) {
+  const rate = context.sampleRate;
+  const cfgs = {
+    mastering_studio: {secs:0.45, decay:4.2, er:6, tilt:0.75, wet:0.55},
+    concert_hall:     {secs:1.95, decay:2.2, er:12, tilt:0.55, wet:0.72},
+    nearfield_desk:   {secs:0.22, decay:5.0, er:4, tilt:0.85, wet:0.50},
+    vintage_tube:     {secs:0.12, decay:6.0, er:2, tilt:0.40, wet:0.65, sat:0.35},
+    tape_room:        {secs:0.32, decay:4.8, er:5, tilt:0.35, wet:0.60, sat:0.25}
+  };
+  const cfg = cfgs[presetId];
+  if (!cfg) return null;
+  const len = Math.max(64, Math.floor(rate * cfg.secs));
+  const buf = context.createBuffer(2, len, rate);
+  for (let ch = 0; ch < 2; ch++) {
+    const data = buf.getChannelData(ch);
+    data[0] = 0.85;
+    let lp = 0;
+    const alpha = cfg.tilt;
+    // Early discrete reflections
+    for (let e = 1; e <= cfg.er; e++) {
+      const idx = Math.min(len - 1, Math.floor(rate * (0.004 + e * 0.006 + ch * 0.0017)));
+      data[idx] += (0.35 / Math.sqrt(e)) * (e % 2 === 0 ? 1 : -0.85);
+    }
+    // Diffuse tail
+    for (let i = 1; i < len; i++) {
+      const env = Math.pow(1 - i / len, cfg.decay);
+      const n = (Math.random() * 2 - 1) * env * cfg.wet * 0.25;
+      lp += alpha * (n - lp);
+      let s = lp;
+      if (cfg.sat && i < 64) s = Math.tanh(s * (1 + cfg.sat * 2));
+      data[i] += s;
+    }
+  }
+  return buf;
+}
+
 function buildLinearPhaseKernel(context, bands, preampDb = 0) {
   const N = 512;
   const half = N / 2;
@@ -152,7 +188,16 @@ function createSoundProcessor(context) {
   comp.attack.value = .012;
   comp.release.value = .16;
   comp.knee.value = 14;
-  const useComp = switchable(comp);
+  const compDry = context.createGain(), compWet = context.createGain(), compSum = context.createGain();
+  compWet.gain.value = 0;
+  chain.connect(compDry).connect(compSum);
+  chain.connect(comp).connect(compWet).connect(compSum);
+  chain = compSum;
+  const useComp = (enabled, time, mix = 1) => {
+    const w = enabled ? Math.max(0, Math.min(1, mix)) : 0;
+    compDry.gain.setTargetAtTime(1 - w, time, .015);
+    compWet.gain.setTargetAtTime(w, time, .015);
+  };
 
   const split = context.createChannelSplitter(2), merge = context.createChannelMerger(2);
   chain.connect(split);
@@ -164,8 +209,31 @@ function createSoundProcessor(context) {
     gain.connect(merge,0,target);
     matrix.push(gain);
   }
+
+  // Personal Hearing Calibration (6-band Left & Right audiogram compensation)
+  const hearSplit = context.createChannelSplitter(2), hearMerge = context.createChannelMerger(2);
+  merge.connect(hearSplit);
+  let hChainL = context.createGain(), hChainR = context.createGain();
+  hearSplit.connect(hChainL, 0); hearSplit.connect(hChainR, 1);
+  const hearLeftFilters = EQ.hearingFreqs.map(freq => {
+    const f = context.createBiquadFilter(); f.type = 'peaking'; f.frequency.value = freq; f.Q.value = 1.6; f.gain.value = 0;
+    hChainL = hChainL.connect(f); return f;
+  });
+  const hearRightFilters = EQ.hearingFreqs.map(freq => {
+    const f = context.createBiquadFilter(); f.type = 'peaking'; f.frequency.value = freq; f.Q.value = 1.6; f.gain.value = 0;
+    hChainR = hChainR.connect(f); return f;
+  });
+  hChainL.connect(hearMerge, 0, 0);
+  hChainR.connect(hearMerge, 0, 1);
+
   const panner = typeof context.createStereoPanner === 'function' ? context.createStereoPanner() : null;
-  const postMatrix = panner ? merge.connect(panner) : merge;
+  const alignSplit = context.createChannelSplitter(2), alignMerge = context.createChannelMerger(2);
+  const alignDelayL = context.createDelay(0.02), alignDelayR = context.createDelay(0.02);
+  const alignPhaseR = context.createGain();
+  (panner ? hearMerge.connect(panner) : hearMerge).connect(alignSplit);
+  alignSplit.connect(alignDelayL, 0).connect(alignMerge, 0, 0);
+  alignSplit.connect(alignDelayR, 1).connect(alignPhaseR).connect(alignMerge, 0, 1);
+  const postMatrix = alignMerge;
 
   // Virtual Listening Room (HRTF speaker simulation)
   const vRoomSplit = context.createChannelSplitter(2), vRoomMerge = context.createChannelMerger(2);
@@ -203,7 +271,7 @@ function createSoundProcessor(context) {
   vRoomOut.connect(irPreDelayNode);
   wetCustomIR.connect(output);
 
-  let room, impulses = {}, currentReverbType = 'room', last, lastFirKey = '', mainVol = 0.75;
+  let room, impulses = {}, currentReverbType = 'room', last, lastFirKey = '', lastBuiltinIr = 'off', builtinIrCache = {}, mainVol = 0.75;
   function buildRoom(type = 'room') {
     if (!impulses[type]) {
       const secs = type === 'ambient' ? 2.8 : type === 'hall' ? 1.65 : .72;
@@ -332,29 +400,42 @@ function createSoundProcessor(context) {
       damp(comp.threshold,-14 - 16*density - (current.nightMode ? 6 : 0) - (current.peakGuard/100)*4);
       damp(comp.ratio,1 + 5*density + (current.nightMode ? 4 : 0) + (current.peakGuard/100)*6);
       damp(comp.attack,current.peakGuard > 20 || current.nightMode ? .003 : .012);
-      useComp(density > 0,time);
+      useComp(density > 0, time, (current.compMix ?? 100) / 100);
       const centerNorm = (current.centerFocus || 0) / 100;
       const midGain = 1 + (centerNorm >= 0 ? centerNorm * .45 : centerNorm * .85);
       const sideGain = current.mono ? 0 : (current.width / 100) * (1 - (centerNorm > 0 ? centerNorm * .35 : 0));
       const gLL = (midGain + sideGain) / 2, gRL = (midGain - sideGain) / 2;
       const gainsMatrix = current.swapChannels ? [gRL, gLL, gLL, gRL] : [gLL, gRL, gRL, gLL];
       matrix.forEach((gain,index) => damp(gain.gain,gainsMatrix[index]));
+      const hOn = Boolean(current.hearingCalEnabled);
+      hearLeftFilters.forEach((f, idx) => damp(f.gain, hOn ? (current.hearingLeft?.[idx] || 0) : 0));
+      hearRightFilters.forEach((f, idx) => damp(f.gain, hOn ? (current.hearingRight?.[idx] || 0) : 0));
       if (panner) damp(panner.pan,(current.balance || 0) / 100);
+      const lrMs = Number(current.lrDelayMs) || 0;
+      damp(alignDelayL.delayTime, lrMs < 0 ? Math.min(0.015, -lrMs / 1000) : 0);
+      damp(alignDelayR.delayTime, lrMs > 0 ? Math.min(0.015, lrMs / 1000) : 0);
+      damp(alignPhaseR.gain, current.lrPhaseInvertR ? -1 : 1);
 
-      // Virtual Listening Room
+      // Virtual Listening Room (Woodworth spherical-head ITD + room absorption + speaker distance)
       const vRoom = current.virtualRoom || 'off';
       if (vRoom === 'off') {
         damp(vRoomDry.gain, 1); damp(vRoomWet.gain, 0);
       } else {
-        const cfg = vRoom === 'nearfield' ? {d:0.00022, f:4200, w:0.22}
-          : vRoom === 'large' ? {d:0.00045, f:2400, w:0.34}
-          : {d:0.00032, f:3200, w:0.28};
-        damp(vRoomDelayL.delayTime, cfg.d);
-        damp(vRoomDelayR.delayTime, cfg.d * 1.08);
-        damp(vRoomFilterL.frequency, cfg.f);
-        damp(vRoomFilterR.frequency, cfg.f);
-        damp(vRoomDry.gain, 1 - cfg.w * 0.45);
-        damp(vRoomWet.gain, cfg.w);
+        const headR = ((current.headCircumference || 57) / 100) / (2 * Math.PI);
+        const theta = vRoom === 'nearfield' ? 0.44 : vRoom === 'large' ? 0.65 : 0.52;
+        const itd = (headR / 343) * (Math.sin(theta) + theta);
+        const dist = Math.max(0.5, Math.min(5.0, Number(current.speakerDistance) || 2.0));
+        const absNorm = Math.max(0, Math.min(1, (Number(current.roomAbsorption) || 45) / 100));
+        const baseCutoff = vRoom === 'nearfield' ? 4500 : vRoom === 'large' ? 2600 : 3400;
+        const cutoff = Math.max(1200, baseCutoff * (1.25 - absNorm * 0.55));
+        const baseWet = vRoom === 'nearfield' ? 0.22 : vRoom === 'large' ? 0.34 : 0.28;
+        const wetAmt = Math.max(0.08, Math.min(0.45, baseWet * (0.75 + dist * 0.12) * (1.15 - absNorm * 0.35)));
+        damp(vRoomDelayL.delayTime, itd);
+        damp(vRoomDelayR.delayTime, itd * 1.06);
+        damp(vRoomFilterL.frequency, cutoff);
+        damp(vRoomFilterR.frequency, cutoff);
+        damp(vRoomDry.gain, 1 - wetAmt * 0.45);
+        damp(vRoomWet.gain, wetAmt);
       }
 
       const early = (current.earlyReflections || 0) / 100;
@@ -362,7 +443,25 @@ function createSoundProcessor(context) {
       const reverb = current.reverb/100;
       const rType = current.reverbType || 'room';
       if (reverb && (!room || currentReverbType !== rType)) buildRoom(rType);
-      const irActive = Boolean(current.irEnabled && customIRBuffer);
+      const presetIrId = current.irPreset || 'off';
+      if (presetIrId !== 'off' && presetIrId !== lastBuiltinIr) {
+        lastBuiltinIr = presetIrId;
+        if (!builtinIrCache[presetIrId]) builtinIrCache[presetIrId] = generateBuiltinIR(context, presetIrId);
+        if (builtinIrCache[presetIrId]) {
+          customIRBuffer = builtinIrCache[presetIrId];
+          if (customIRNode) { try { irPreDelayNode.disconnect(customIRNode); } catch {} try { customIRNode.disconnect(); } catch {} }
+          customIRNode = context.createConvolver();
+          customIRNode.buffer = customIRBuffer;
+          irPreDelayNode.connect(customIRNode).connect(wetCustomIR);
+        }
+      } else if (presetIrId === 'off' && lastBuiltinIr !== 'off') {
+        lastBuiltinIr = 'off';
+        if (!current.irEnabled) {
+          customIRBuffer = null;
+          if (customIRNode) { try { irPreDelayNode.disconnect(customIRNode); } catch {} try { customIRNode.disconnect(); } catch {} customIRNode = null; }
+        }
+      }
+      const irActive = Boolean((current.irEnabled || presetIrId !== 'off') && customIRBuffer);
       const irMix = irActive ? (current.irMix / 100) : 0;
       damp(irPreDelayNode.delayTime, (current.irPreDelay || 0) / 1000);
       damp(wetCustomIR.gain, irMix);
@@ -399,7 +498,16 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
     warmth:0, lofi:0, chorus:0, autoPan:0, phaseInvert:false,
     resamplerQuality:'standard', formantPreserve:false,
     truePeakLimiter:true, limiterCeiling:-0.2,
-    harmonicTube:0, harmonicTape:0, oversampleHarmonics:2, declipper:0
+    harmonicTube:0, harmonicTape:0, oversampleHarmonics:2, declipper:0,
+    upsampleFactor:'off', digitalFilter:'linear_sharp', ditherMode:'off', ditherBits:24,
+    harmonicsMix:1, compMix:1, bassMonoEnabled:false, bassMonoFreq:110,
+    multibandEnabled:false, multibandLow:0, multibandMid:0, multibandHigh:0,
+    dynamicPeqBands:[],
+    resonatorEnabled:false, resonatorAmount:0, resonatorFreq:432,
+    transientAttack:0, transientSustain:0, resonanceSuppress:0,
+    imagerEnabled:false, imagerLow:1, imagerMid:1, imagerHigh:1, imagerAir:1,
+    targetLufs:0,
+    dspChainOrder:['peq','harmonics','dynamics','spatial','ir']
   };
   try {
     if (context.audioWorklet) {
@@ -554,7 +662,16 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
         extra: pureDirect ? {
           resamplerQuality:'standard', formantPreserve:false,
           truePeakLimiter:false, harmonicTube:0, harmonicTape:0, declipper:0,
-          crossfeedModel:'standard', crossfeedAngle:30, crossfeedCutoff:700
+          crossfeedModel:'standard', crossfeedAngle:30, crossfeedCutoff:700,
+          upsampleFactor:'off', digitalFilter:'linear_sharp', ditherMode:'off', ditherBits:24,
+          harmonicsMix:1, compMix:1, bassMonoEnabled:false, bassMonoFreq:110,
+          multibandEnabled:false, multibandLow:0, multibandMid:0, multibandHigh:0,
+          dynamicPeqBands:[],
+          resonatorEnabled:false, resonatorAmount:0, resonatorFreq:432,
+          transientAttack:0, transientSustain:0, resonanceSuppress:0,
+          imagerEnabled:false, imagerLow:1, imagerMid:1, imagerHigh:1, imagerAir:1,
+          targetLufs:0,
+          dspChainOrder:['peq','harmonics','dynamics','spatial','ir']
         } : dspExtra
       });
     }
@@ -582,23 +699,34 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
           if (Math.abs(ratio - 1) > .00001) {
             stages.push({id:'tuning', label:`Tuning (${dspExtra.resamplerQuality === 'ultra' ? '64-tap Kaiser' : 'Signalsmith'}${dspExtra.formantPreserve ? ' +Formant' : ''})`, active:true});
           }
+          if (lastSettings.upsampleFactor !== 'off' || lastSettings.digitalFilter !== 'linear_sharp') {
+            stages.push({id:'oversample', label:`${lastSettings.upsampleFactor === 'off' ? '1×' : lastSettings.upsampleFactor.toUpperCase()} (${lastSettings.digitalFilter})`, active:true});
+          }
           if (OnigiriSound.bandValues(lastSettings).some(Boolean)) {
             stages.push({id:'geq', label:'10-Band GEQ', active:true});
           }
-          if (lastSettings.peqEnabled && lastSettings.peqBands?.some(b => b.enabled !== false)) {
-            stages.push({id:'peq', label:lastSettings.peqLinearPhase ? 'Linear Phase FIR PEQ' : 'Parametric EQ (64-bit)', active:true});
-          }
-          if (lastSettings.harmonicTube || lastSettings.harmonicTape) {
-            stages.push({id:'harmonics', label:`Harmonics (${dspExtra.oversampleHarmonics}× OS)`, active:true});
-          }
-          if (lastSettings.crossfeed) {
-            stages.push({id:'crossfeed', label:`Crossfeed (${dspExtra.crossfeedModel.toUpperCase()})`, active:true});
-          }
-          if (lastSettings.irEnabled) {
-            stages.push({id:'ir', label:`IR: ${lastSettings.irName || 'Custom'}`, active:true});
+          const order = OnigiriSound.normalizeChainOrder(lastSettings.dspChainOrder);
+          for (const blockId of order) {
+            if (blockId === 'peq' && lastSettings.peqEnabled && lastSettings.peqBands?.some(b => b.enabled !== false)) {
+              stages.push({id:'peq', label:lastSettings.peqLinearPhase ? 'Linear Phase FIR PEQ' : 'Parametric EQ (64-bit)', active:true});
+            } else if (blockId === 'harmonics' && (lastSettings.harmonicTube || lastSettings.harmonicTape)) {
+              stages.push({id:'harmonics', label:`Harmonics (${dspExtra.oversampleHarmonics}× OS, ${lastSettings.harmonicsMix ?? 100}%)`, active:true});
+            } else if (blockId === 'dynamics' && (lastSettings.compressor || lastSettings.multibandEnabled || lastSettings.bassMonoEnabled || lastSettings.transientAttack || lastSettings.transientSustain || lastSettings.resonanceSuppress)) {
+              stages.push({id:'dynamics', label:`Dynamics${lastSettings.multibandEnabled ? ' +MB' : ''}${lastSettings.bassMonoEnabled ? ' +BassMono' : ''}${lastSettings.resonanceSuppress ? ' +Soothe' : ''}`, active:true});
+            } else if (blockId === 'spatial' && (lastSettings.crossfeed || (lastSettings.virtualRoom && lastSettings.virtualRoom !== 'off') || lastSettings.hearingCalEnabled || lastSettings.imagerEnabled || Math.abs(lastSettings.lrDelayMs || 0) > 0.005)) {
+              stages.push({id:'spatial', label:`Spatial${lastSettings.crossfeed ? ' (' + dspExtra.crossfeedModel.toUpperCase() + ')' : ''}${lastSettings.imagerEnabled ? ' +4B-Imager' : ''}${Math.abs(lastSettings.lrDelayMs || 0) > 0.005 ? ' +Align' : ''}${lastSettings.hearingCalEnabled ? ' +EarCal' : ''}`, active:true});
+            } else if (blockId === 'ir' && (lastSettings.irEnabled || (lastSettings.irPreset && lastSettings.irPreset !== 'off'))) {
+              stages.push({id:'ir', label:`IR: ${lastSettings.irName || lastSettings.irPreset || 'Custom'}`, active:true});
+            }
           }
           if (dspExtra.truePeakLimiter) {
             stages.push({id:'limiter', label:`True-Peak Limiter (${dspExtra.limiterCeiling} dBTP)`, active:true});
+          }
+          if (lastSettings.targetLufs < 0) {
+            stages.push({id:'lufs', label:`Target ${lastSettings.targetLufs} LUFS`, active:true});
+          }
+          if (lastSettings.ditherMode && lastSettings.ditherMode !== 'off') {
+            stages.push({id:'dither', label:`${lastSettings.ditherMode.toUpperCase()} ${lastSettings.ditherBits}bit`, active:true});
           }
         }
         stages.push({id:'output', label:`${meta.deviceLabel || 'Output'} (${(context.sampleRate/1000).toFixed(1)} kHz)`, active:true});
@@ -627,6 +755,34 @@ async function createAudioEffects(media, {allowLegacy = false, sampleRate} = {})
         dspExtra.harmonicTape = on ? lastSettings.harmonicTape / 100 : 0;
         dspExtra.oversampleHarmonics = lastSettings.oversampleHarmonics || 2;
         dspExtra.declipper = on ? lastSettings.declipper / 100 : 0;
+        dspExtra.upsampleFactor = on ? (lastSettings.upsampleFactor || 'off') : 'off';
+        dspExtra.digitalFilter = on ? (lastSettings.digitalFilter || 'linear_sharp') : 'linear_sharp';
+        dspExtra.ditherMode = on ? (lastSettings.ditherMode || 'off') : 'off';
+        dspExtra.ditherBits = lastSettings.ditherBits || 24;
+        dspExtra.harmonicsMix = (lastSettings.harmonicsMix ?? 100) / 100;
+        dspExtra.compMix = (lastSettings.compMix ?? 100) / 100;
+        dspExtra.bassMonoEnabled = on && Boolean(lastSettings.bassMonoEnabled);
+        dspExtra.bassMonoFreq = lastSettings.bassMonoFreq || 110;
+        dspExtra.multibandEnabled = on && Boolean(lastSettings.multibandEnabled);
+        dspExtra.multibandLow = (lastSettings.multibandLow || 0) / 100;
+        dspExtra.multibandMid = (lastSettings.multibandMid || 0) / 100;
+        dspExtra.multibandHigh = (lastSettings.multibandHigh || 0) / 100;
+        dspExtra.dynamicPeqBands = (on && lastSettings.peqEnabled && Array.isArray(lastSettings.peqBands))
+          ? lastSettings.peqBands.filter(b => b && b.enabled !== false && b.dynamic && Math.abs(b.dynRange) > 0.05)
+          : [];
+        dspExtra.resonatorEnabled = on && Boolean(lastSettings.resonatorEnabled);
+        dspExtra.resonatorAmount = (lastSettings.resonatorAmount || 0) / 100;
+        dspExtra.resonatorFreq = lastSettings.resonatorFreq || 432;
+        dspExtra.transientAttack = on ? (lastSettings.transientAttack || 0) / 100 : 0;
+        dspExtra.transientSustain = on ? (lastSettings.transientSustain || 0) / 100 : 0;
+        dspExtra.resonanceSuppress = on ? (lastSettings.resonanceSuppress || 0) / 100 : 0;
+        dspExtra.imagerEnabled = on && Boolean(lastSettings.imagerEnabled);
+        dspExtra.imagerLow = (lastSettings.imagerLow ?? 100) / 100;
+        dspExtra.imagerMid = (lastSettings.imagerMid ?? 100) / 100;
+        dspExtra.imagerHigh = (lastSettings.imagerHigh ?? 100) / 100;
+        dspExtra.imagerAir = (lastSettings.imagerAir ?? 100) / 100;
+        dspExtra.targetLufs = on ? (lastSettings.targetLufs || 0) : 0;
+        dspExtra.dspChainOrder = OnigiriSound.normalizeChainOrder(lastSettings.dspChainOrder);
         tone.set(settings);
         syncRouting();
       },

@@ -17,7 +17,7 @@ const outputProfiles = {
   headphones:{crossfeed:35,width:100,compressor:0,reverb:8,lowCut:0},
   night:{crossfeed:40,width:95,compressor:45,reverb:0,lowCut:60}
 };
-const defaults = {purpose:'video',complexity:'standard',drawerOpen:true,drawerWidth:0,musicBrowseTab:'queue',tab:'queue',queueView:'queue',librarySort:'name',libraryFilterType:'all',language:OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language),theme:'dark',queue:[],index:-1,shuffle:false,history:[],positions:{},trackSettings:{},trackSoundMemory:{},albumSoundMemory:{},favorites:[],playCounts:{},visualizer:true,visualizerStyle:'spectrum',meditationStats:{sessions:0,minutes:0},meditationPresets:[],meditationHistory:[],workoutHistory:[],modeVisibility:{relax:true,meditation:true,workout:true},lanModes:{relax:true,meditation:true,workout:true},rampingPresets:[],panicKey:'',panicKeys:[],globalPanicKeys:[],customShortcuts:{},lastNonOneSpeed:1.5,panicDisplay:'black',panicText:'',panicImage:'',skippedVersion:'',lists:[],notes:[],metadata:{},presets:{},relaxScenes:[],mixerMutes:{},aiPromptHistory:[],audioDeviceId:'',deviceProfiles:{},deviceSoundProfiles:{},crossfadeSeconds:0,shadowingMode:false,watchFolders:[],folderIncludeSubfolders:false,folderMaxFiles:2000,trayOnClose:false,miniAlwaysOnTop:false,miniOpacity:1};
+const defaults = {purpose:'video',complexity:'standard',drawerOpen:true,drawerFull:false,drawerWidth:0,musicBrowseTab:'queue',tab:'queue',queueView:'queue',librarySort:'name',libraryFilterType:'all',language:OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language),theme:'dark',queue:[],index:-1,shuffle:false,history:[],positions:{},trackSettings:{},trackSoundMemory:{},albumSoundMemory:{},favorites:[],playCounts:{},visualizer:true,visualizerStyle:'spectrum',meditationStats:{sessions:0,minutes:0},meditationPresets:[],meditationHistory:[],workoutHistory:[],modeVisibility:{relax:true,meditation:true,workout:true},lanModes:{relax:true,meditation:true,workout:true},rampingPresets:[],panicKey:'',panicKeys:[],globalPanicKeys:[],customShortcuts:{},lastNonOneSpeed:1.5,panicDisplay:'black',panicText:'',panicImage:'',skippedVersion:'',lists:[],notes:[],metadata:{},presets:{},gearSoundProfiles:{},relaxScenes:[],mixerMutes:{},aiPromptHistory:[],audioDeviceId:'',deviceProfiles:{},deviceSoundProfiles:{},crossfadeSeconds:0,shadowingMode:false,watchFolders:[],folderIncludeSubfolders:false,folderMaxFiles:2000,trayOnClose:false,miniAlwaysOnTop:false,miniOpacity:1};
 const workoutPlans = {
   core:{name:'体幹を作る',entries:[['デッドバグ',30,'仰向けで腰を床に近づけ、呼吸を止めずに手足をゆっくり動かします。'],['プランク',30,'頭からかかとまで一直線。お腹を引き締め、腰を反らさないでください。'],['サイドプランク（右）',20,'右ひじを肩の下に置き、体を一直線に保ちます。'],['サイドプランク（左）',20,'左ひじを肩の下に置き、体を一直線に保ちます。'],['バードドッグ',30,'四つ這いで対角の手足を伸ばし、骨盤を安定させます.']]},
   posture:{name:'姿勢・肩まわり',entries:[['キャット・カウ',40,'背中を丸め、次に胸を開きます。呼吸に合わせてゆっくり動きます。'],['肩回し',40,'肩をすくめず、大きな円を描くように回します。'],['バードドッグ',30,'背中を長く保ち、腰をひねらないようにします。'],['ヒップリフト',40,'かかとで床を押し、お尻を締めて骨盤を持ち上げます。']]},
@@ -643,7 +643,9 @@ function pollWorkout() {
 function renderMode() {
   const simple = state.complexity === 'simple';
   const drawer = !simple && !mini && state.drawerOpen;
+  const drawerFull = drawer && Boolean(state.drawerFull);
   document.body.classList.toggle('simple',simple);
+  document.body.classList.toggle('drawer-full',drawerFull);
   document.body.classList.toggle('advanced-controls',state.complexity === 'advanced');
   const sleepHost = $(state.complexity === 'advanced' ? 'sleepPopover' : 'sleepHome');
   if ($('sleepControls').parentElement !== sleepHost) sleepHost.append($('sleepControls'));
@@ -656,13 +658,19 @@ function renderMode() {
   $('details').dataset.tooltip = $('details').getAttribute('aria-label');
   $('details').removeAttribute('title');
   $('sidebar').hidden = !drawer;
-  if ($('drawerResizer')) $('drawerResizer').hidden = !drawer;
-  if (state.drawerWidth >= 260 && state.drawerWidth <= 640) {
+  if ($('drawerResizer')) $('drawerResizer').hidden = !drawer || drawerFull;
+  if (!drawerFull && state.drawerWidth >= 260 && state.drawerWidth <= 640) {
     document.body.style.setProperty('--drawer-width',Math.round(state.drawerWidth)+'px');
   } else {
     document.body.style.removeProperty('--drawer-width');
   }
   $('drawerToggle').setAttribute('aria-expanded',drawer);
+  $('drawerToggle').classList.toggle('is-drawer-full',drawerFull);
+  $('drawerToggle').dataset.tooltip = !drawer
+    ? tr('右パネル: 非表示（クリックで開く）','Side panel: Hidden (click to open)')
+    : drawerFull
+      ? tr('右パネル: 画面いっぱい（クリックで閉じる）','Side panel: Full width (click to close)')
+      : tr('右パネル: 通常表示（クリックで画面いっぱい）','Side panel: Open (click for full width)');
   $('queueView').value = state.queueView;
   $('quickLanguage').value = state.language;
   renderFullscreen(fullScreen);
@@ -1191,8 +1199,10 @@ function renderMusicBrowser() {
 }
 async function initializeAudio() {
   if (audioPending) return audioPending;
-  const trackRate = trackInfo.get(state?.queue?.[state?.index])?.audio?.[0]?.sampleRate;
-  const sampleRate = trackRate > 48000 ? Math.min(192000,trackRate) : undefined;
+  const trackRate = trackInfo.get(state?.queue?.[state?.index])?.audio?.[0]?.sampleRate || 48000;
+  const up = state?.sound?.upsampleFactor === '4x' ? 4 : state?.sound?.upsampleFactor === '2x' ? 2 : 1;
+  const targetRate = trackRate * up;
+  const sampleRate = targetRate > 48000 ? Math.min(192000, targetRate) : undefined;
   audioPending = createAudioEffects(media,{sampleRate}).then(engine => {
     audio = engine;
     engine.brainwave = new OnigiriBrainwave.BrainwaveEngine(engine.context,engine.brainwaveBus);
@@ -2581,6 +2591,19 @@ const customShortcutActions = [
   {id:'outputProfileCycle',group:'sound',ja:'出力プロファイル切替（スピーカー / ヘッドホン / 夜間）',en:'Cycle output profile (Speaker / Headphones / Night)'},
   {id:'soundEnabled',group:'sound',ja:'音響エフェクト オン / オフ',en:'Toggle sound effects'},
   {id:'pureDirect',group:'sound',ja:'Pure Direct（エフェクトバイパス）切替',en:'Toggle Pure Direct'},
+  {id:'peqToggle',group:'sound',ja:'パラメトリックEQ (PEQ) オン / オフ',en:'Toggle Parametric EQ (PEQ)'},
+  {id:'upsampleCycle',group:'sound',ja:'整数倍アップサンプリング切替 (Off → 2× → 4×)',en:'Cycle integer upsampling (Off → 2× → 4×)'},
+  {id:'digitalFilterCycle',group:'sound',ja:'デジタルフィルター特性切替',en:'Cycle digital filter mode'},
+  {id:'bassMonoToggle',group:'sound',ja:'ベース・モノラル化 オン / オフ',en:'Toggle Bass Mono Maker'},
+  {id:'multibandToggle',group:'sound',ja:'3バンド・マルチバンドダイナミクス オン / オフ',en:'Toggle 3-Band Multiband Dynamics'},
+  {id:'hearingCalToggle',group:'sound',ja:'左右別・聴力キャリブレーション オン / オフ',en:'Toggle Hearing Calibration'},
+  {id:'abCompareToggle',group:'sound',ja:'A/B 比較 切替',en:'Toggle A/B compare'},
+  {id:'soundSubTabCycle',group:'sound',ja:'音響・調律サブタブ切替',en:'Cycle Sound & Tuning sub-tab'},
+  {id:'gearProfileCycle',group:'sound',ja:'機器・環境プロファイル切替',en:'Cycle gear / environment profile'},
+  {id:'varispeedToggle',group:'sound',ja:'Varispeed 調律モード切替（時間維持 ⇄ 純粋リサンプリング）',en:'Toggle Varispeed tuning mode'},
+  {id:'resonatorToggle',group:'sound',ja:'倍音レゾネーター オン / オフ',en:'Toggle Harmonic Resonator'},
+  {id:'imagerToggle',group:'sound',ja:'4帯域ステレオイメージャー オン / オフ',en:'Toggle 4-Band Stereo Imager'},
+  {id:'targetLufsCycle',group:'sound',ja:'目標 LUFS オートレベラー切替',en:'Cycle Target LUFS Auto-Leveler'},
   {id:'effectReset',group:'sound',ja:'音響エフェクトをリセット（EQ維持）',en:'Reset audio effects (keep EQ)'},
   {id:'ambienceToggle',group:'sound',ja:'環境音マスター オン / オフ',en:'Toggle ambience master'},
   {id:'brainwaveToggle',group:'sound',ja:'脳波トーン オン / オフ',en:'Toggle brainwave tone'},
@@ -2590,7 +2613,8 @@ const customShortcutActions = [
   {id:'subtitleToggle',group:'view',ja:'字幕の表示オン / オフ',en:'Toggle subtitles'},
   {id:'shadowingToggle',group:'view',ja:'シャドーイングモード切替',en:'Toggle shadowing mode'},
   {id:'miniToggle',group:'view',ja:'ミニプレイヤー切替',en:'Toggle mini player'},
-  {id:'panelToggle',group:'view',ja:'右パネル表示 / 非表示',en:'Toggle side panel'},
+  {id:'panelToggle',group:'view',ja:'右パネル切替（表示 → 画面いっぱい → 非表示）',en:'Cycle side panel (Open → Full → Hidden)'},
+  {id:'panelFullToggle',group:'view',ja:'右パネル 画面いっぱい ⇄ 通常表示',en:'Toggle side panel full width'},
   {id:'fullscreenToggle',group:'view',ja:'全画面切替',en:'Toggle fullscreen'},
   {id:'pipToggle',group:'view',ja:'ピクチャー・イン・ピクチャー切替',en:'Toggle Picture-in-Picture'},
   {id:'screenshot',group:'view',ja:'スクリーンショット保存',en:'Save screenshot'},
@@ -2689,6 +2713,76 @@ function runCustomShortcut(actionId) {
     syncOutputProfile(); syncFavoriteButton(); syncVisualizerVisibility();
     updateAudio(); save();
     status(state.sound.pureDirect ? tr('Pure Direct: オン','Pure Direct: On') : tr('Pure Direct: オフ','Pure Direct: Off'),1800);
+  } else if (actionId === 'peqToggle') {
+    state.sound = OnigiriSound.settings({...state.sound,peqEnabled:!state.sound?.peqEnabled});
+    soundPanel.replace(state.sound); updateAudio(); save();
+    status(state.sound.peqEnabled ? tr('PEQ: オン','PEQ: On') : tr('PEQ: オフ','PEQ: Off'),1800);
+  } else if (actionId === 'upsampleCycle') {
+    const order = ['off','2x','4x'];
+    const next = order[(order.indexOf(state.sound?.upsampleFactor || 'off') + 1) % order.length];
+    state.sound = OnigiriSound.settings({...state.sound,upsampleFactor:next});
+    soundPanel.replace(state.sound); updateAudio(); save();
+    status(tr('アップサンプリング: ','Upsampling: ') + next.toUpperCase(),1800);
+  } else if (actionId === 'digitalFilterCycle') {
+    const order = ['linear_sharp','linear_slow','min_phase','apodizing'];
+    const next = order[(order.indexOf(state.sound?.digitalFilter || 'linear_sharp') + 1) % order.length];
+    state.sound = OnigiriSound.settings({...state.sound,digitalFilter:next});
+    soundPanel.replace(state.sound); updateAudio(); save();
+    status(tr('デジタルフィルター: ','Digital filter: ') + next,1800);
+  } else if (actionId === 'bassMonoToggle') {
+    state.sound = OnigiriSound.settings({...state.sound,bassMonoEnabled:!state.sound?.bassMonoEnabled});
+    soundPanel.replace(state.sound); updateAudio(); save();
+    status(state.sound.bassMonoEnabled ? tr('ベース・モノラル化: オン','Bass Mono: On') : tr('ベース・モノラル化: オフ','Bass Mono: Off'),1800);
+  } else if (actionId === 'multibandToggle') {
+    state.sound = OnigiriSound.settings({...state.sound,multibandEnabled:!state.sound?.multibandEnabled});
+    soundPanel.replace(state.sound); updateAudio(); save();
+    status(state.sound.multibandEnabled ? tr('マルチバンド: オン','Multiband: On') : tr('マルチバンド: オフ','Multiband: Off'),1800);
+  } else if (actionId === 'hearingCalToggle') {
+    state.sound = OnigiriSound.settings({...state.sound,hearingCalEnabled:!state.sound?.hearingCalEnabled});
+    soundPanel.replace(state.sound); updateAudio(); save();
+    status(state.sound.hearingCalEnabled ? tr('聴力補正: オン','Hearing Cal: On') : tr('聴力補正: オフ','Hearing Cal: Off'),1800);
+  } else if (actionId === 'abCompareToggle') {
+    $('desktopSound')?.querySelector('.sound-ab-btn')?.click();
+  } else if (actionId === 'soundSubTabCycle') {
+    const btns = Array.from(document.querySelectorAll('#desktopSound .sound-subtabs button'));
+    if (btns.length) {
+      const curIdx = btns.findIndex(b => b.getAttribute('aria-current') === 'true');
+      btns[(curIdx + 1) % btns.length].click();
+    }
+  } else if (actionId === 'gearProfileCycle') {
+    const keys = Object.keys(state.gearSoundProfiles || {});
+    if (!keys.length) { status(tr('保存された機器プロファイルがありません。','No saved gear profiles.'),1800); return; }
+    const sel = $('desktopSound')?.querySelector('.sound-gear-bar select');
+    const curIdx = sel ? keys.indexOf(sel.value) : -1;
+    const nextName = keys[(curIdx + 1) % keys.length];
+    state.sound = OnigiriSound.settings(state.gearSoundProfiles[nextName]?.sound || state.gearSoundProfiles[nextName]);
+    soundPanel.replace(state.sound);
+    soundPanel.setGearProfiles?.(state.gearSoundProfiles, nextName);
+    syncOutputProfile(); updateAudio(); save();
+    status(tr('機器プロファイル: ','Gear profile: ') + nextName, 1800);
+  } else if (actionId === 'varispeedToggle') {
+    const next = value('tuningMode') === 'preserve' ? 'varispeed' : 'preserve';
+    write('tuningMode', next);
+    updateAudio(); save();
+    status(next === 'varispeed' ? tr('調律方式: Varispeed (純粋リサンプリング)','Tuning mode: Varispeed (pure resampling)') : tr('調律方式: 時間維持 (標準)','Tuning mode: Time-stretch'), 2000);
+  } else if (actionId === 'resonatorToggle') {
+    state.sound = OnigiriSound.settings({...state.sound,resonatorEnabled:!state.sound?.resonatorEnabled});
+    soundPanel.replace(state.sound); updateAudio(); save();
+    status(state.sound.resonatorEnabled ? tr('倍音レゾネーター: オン','Harmonic Resonator: On') : tr('倍音レゾネーター: オフ','Harmonic Resonator: Off'), 1800);
+  } else if (actionId === 'imagerToggle') {
+    state.sound = OnigiriSound.settings({...state.sound,imagerEnabled:!state.sound?.imagerEnabled});
+    soundPanel.replace(state.sound); updateAudio(); save();
+    status(state.sound.imagerEnabled ? tr('4帯域イメージャー: オン','4-Band Imager: On') : tr('4帯域イメージャー: オフ','4-Band Imager: Off'), 1800);
+  } else if (actionId === 'targetLufsCycle') {
+    const order = [0, -14, -16, -18, -23];
+    const next = order[(order.indexOf(Number(state.sound?.targetLufs) || 0) + 1) % order.length];
+    state.sound = OnigiriSound.settings({...state.sound,targetLufs:next});
+    soundPanel.replace(state.sound); updateAudio(); save();
+    status(next === 0 ? tr('目標 LUFS: オフ','Target LUFS: Off') : `Target LUFS: ${next} LUFS`, 1800);
+  } else if (actionId === 'panelFullToggle') {
+    state.drawerOpen = true;
+    state.drawerFull = !state.drawerFull;
+    renderMode(); save();
   } else if (actionId === 'effectReset') {
     state.sound = OnigiriSound.settings({...state.sound,...OnigiriSound.effectDefaults});
     soundPanel.replace(state.sound);
@@ -3164,7 +3258,7 @@ function publishHostState(force = false, now = Date.now()) {
       deviceLabel:$('audioOutputDevice')?.selectedOptions?.[0]?.textContent || 'System default'
     }) : null,
     meters:audio ? audio.getMeters() : null,
-    ambience,ambienceVolume:topVolume,sound:state.sound,sleep,
+    ambience,ambienceVolume:topVolume,sound:state.sound,gearSoundProfiles:state.gearSoundProfiles || {},sleep,
     meditation:session ? {active:true,paused:Boolean(session.pausedAt),remaining:medRemaining,phase:session.phase || '',name:session.name} : {active:false},
     workout:workoutSession ? {active:true,paused:Boolean(workoutSession.pausedAt && !workoutSession.announcing),announcing:Boolean(workoutSession.announcing),phase:workoutSession.announcing ? 'announcing' : (workoutSession.pausedAt ? 'paused' : 'exercise'),exercise:workoutEntry?.[0] || $('workoutExercise')?.textContent || '',remaining:workoutRemaining} : {active:false},
     index:state.index,queue:state.queue.map((id,idx) => ({id,index:idx,name:itemName(id)})),
@@ -4027,7 +4121,12 @@ function wire() {
     convertDesktop:() => select(state.index,{converted:true,position:playbackTime()}),
     external:() => api.youtube(current.youtube),browser:() => { $('lanPopover').hidePopover(); return api.browser(); },sharing,
     fullscreen,stageFullscreen:fullscreen,theaterExit:fullscreen,
-    drawerToggle:() => { state.drawerOpen = !state.drawerOpen; renderMode(); save(); },
+    drawerToggle:() => {
+      if (!state.drawerOpen) { state.drawerOpen = true; state.drawerFull = false; }
+      else if (!state.drawerFull) { state.drawerFull = true; }
+      else { state.drawerOpen = false; state.drawerFull = false; }
+      renderMode(); save();
+    },
     exitSimple:() => { chooseLevel('standard'); $('complexity').querySelector('[data-mode=standard]').focus(); },
     expandSimple:() => { chooseLevel('advanced'); $('complexity').querySelector('[data-mode=advanced]').focus(); },
     details:() => {
@@ -4064,8 +4163,8 @@ function wire() {
     },
     resetAudioPlayback,
     presetSave:async () => {
-      const name = await named(tr('再生設定プリセット','Playback preset'),tr('名前','Name'));
-      if (name) {
+      const name = (await named(tr('再生設定プリセット','Playback preset'),tr('名前','Name')) || '').trim().slice(0,60);
+      if (name && !['__proto__','constructor','prototype'].includes(name)) {
         state.presets[name] = {...Object.fromEntries(fields.map(id => [id,value(id)])),sound:state.sound};
         renderLists();
         $('presets').value = name;
@@ -4749,7 +4848,8 @@ function wire() {
   }
   $('group').onchange = renderLists;
   $('presets').onchange = async () => {
-    const preset = state.presets[value('presets')];
+    const key = value('presets');
+    const preset = Object.hasOwn(state.presets || {}, key) ? state.presets[key] : null;
     if (!preset) return;
     useControls(preset);
     state.sound = OnigiriSound.migrate(preset.sound,preset.bass,preset.mid,preset.treble);
@@ -4954,6 +5054,17 @@ function wire() {
       syncVisualizerVisibility();
       if (await awakeAudio()) updateAudio();
       save();
+    } else if (action === 'gearProfile') {
+      state.gearSoundProfiles ||= {};
+      const gName = typeof argument?.name === 'string' ? argument.name.trim().slice(0,60) : '';
+      if (!gName || ['__proto__','constructor','prototype'].includes(gName)) return;
+      if (argument?.op === 'save' && argument.sound) {
+        state.gearSoundProfiles[gName] = {sound: OnigiriSound.settings(argument.sound)};
+      } else if (argument?.op === 'delete' && Object.hasOwn(state.gearSoundProfiles, gName)) {
+        delete state.gearSoundProfiles[gName];
+      }
+      soundPanel.setGearProfiles?.(state.gearSoundProfiles);
+      save();
     } else if (action === 'sleep') {
       if (typeof argument?.finishTrack === 'boolean') write('finishTrack',argument.finishTrack);
       if (argument?.minutes !== undefined) {
@@ -5047,6 +5158,17 @@ function wire() {
   state.sound = OnigiriSound.migrate(state.sound,state.controls?.bass,state.controls?.mid,state.controls?.treble);
   soundPanel = mountSoundControls($('desktopSound'),state.sound,{
     translate:tr,
+    gearProfiles:state.gearSoundProfiles || {},
+    onSaveGearProfile: (name, prof, all) => {
+      state.gearSoundProfiles = {...all};
+      save();
+      status(tr('機器プロファイルを保存しました: ', 'Saved gear profile: ') + name, 2000);
+    },
+    onDeleteGearProfile: (name, all) => {
+      state.gearSoundProfiles = {...all};
+      save();
+      status(tr('機器プロファイルを削除しました: ', 'Deleted gear profile: ') + name, 2000);
+    },
     onChange:profile => { state.sound = profile; syncOutputProfile(); updateAudio(); save(); },
     onLoadIR: async file => {
       try {
@@ -5063,6 +5185,13 @@ function wire() {
       }
     },
     onClearIR: () => { audio?.setCustomIR?.(null); },
+    onApplyA4: (hz) => {
+      if (!Number.isFinite(hz) || hz < 400 || hz > 466) return;
+      write('tuning', 'custom');
+      write('tuningHz', hz.toFixed(1));
+      updateAudio(); save();
+      status(tr('検出された A4 に調律を適用しました: ', 'Applied detected A4 tuning: ') + hz.toFixed(1) + ' Hz', 2200);
+    },
     onABToggle: (isBypass, profile) => {
       if (!audio) return;
       if (!profile.gainMatchAB) { audio.setGainMatchOffset?.(0); return; }

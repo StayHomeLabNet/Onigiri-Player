@@ -379,3 +379,153 @@ test('LAN server /control accepts 16-band PEQ sound payload and custom Hz/semito
   assert.equal(received[1].action,'tuning');
   assert.deepEqual(received[1].value,{preset:'custom',hz:432.5,sourceHz:442,semitones:-1});
 });
+
+
+test('LAN server /control accepts all advanced audio settings and browser.js initializes cleanly with mountSoundControls', async t => {
+  const vm = require('node:vm');
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const OnigiriSound = require('../app/sound-settings.js');
+
+  const received = [];
+  const server = await startServer({
+    address:'127.0.0.1',
+    files:new Map([['a',{id:'a',name:'Track A',path:__filename}]]),
+    shared:() => new Set(['a']),
+    state:() => ({title:'Test', playing:false, sound:OnigiriSound.settings(), lanModes:{relax:true,meditation:true,workout:true}}),
+    control:cmd => received.push(cmd)
+  });
+  t.after(() => server.close());
+
+  const token = server.browserUrl().split('#connect=')[1];
+  const pairRes = await fetch(server.url+'/connect', {
+    method:'POST',
+    headers:{Origin:server.url,'Content-Type':'application/json'},
+    body:JSON.stringify({token})
+  });
+  assert.equal(pairRes.status, 200);
+  const cookie = {Origin:server.url, 'Content-Type':'application/json', Cookie:pairRes.headers.get('set-cookie').split(';')[0]};
+
+  const payload = OnigiriSound.settings({
+    upsampleFactor:'4x',
+    digitalFilter:'min_phase',
+    ditherMode:'shaped',
+    ditherBits:20,
+    multibandEnabled:true,
+    multibandLow:-25,
+    bassMonoEnabled:true,
+    bassMonoFreq:95,
+    hearingCalEnabled:true,
+    hearingLeft:[1, -1, 0, 2, 3, 1],
+    dspChainOrder:['peq', 'dynamics', 'harmonics', 'spatial', 'ir'],
+    irPreset:'concert_hall',
+    headCircumference:58
+  });
+  const ctrlRes = await fetch(server.url+'/control?action=sound', {
+    method:'POST',
+    headers:cookie,
+    body:JSON.stringify({sound:payload})
+  });
+  assert.equal(ctrlRes.status, 200);
+  assert.equal(received[0]?.action, 'sound');
+  assert.equal(received[0]?.value?.upsampleFactor, '4x');
+  assert.equal(received[0]?.value?.irPreset, 'concert_hall');
+  assert.equal(received[0]?.value?.headCircumference, 58);
+
+  // Verify browser.js + sound-controls.js + sound-settings.js load cleanly without ReferenceError
+  const makeEl = (tag = 'div') => {
+    const el = {
+      tagName: tag.toUpperCase(), style: {}, dataset: {}, classList: {toggle(){}, add(){}, remove(){}, contains:()=>false},
+      children: [], options: [], selectedOptions: [], attributes: {}, value: '', checked: false, hidden: false, open: false, textContent: '',
+      setAttribute(k, v) { this.attributes[k] = String(v); },
+      getAttribute(k) { return this.attributes[k] ?? null; },
+      append(...args) { this.children.push(...args); for (const a of args) if (a?.tagName === 'OPTION') this.options.push(a); },
+      replaceChildren(...args) { this.children = [...args]; this.options = args.filter(a => a?.tagName === 'OPTION'); },
+      addEventListener() {}, removeEventListener() {},
+      querySelector: () => null, querySelectorAll: () => [],
+      getContext: () => null
+    };
+    return el;
+  };
+  const elements = {};
+  const getEl = (id) => (elements[id] ||= makeEl('div'));
+  const ctx = vm.createContext({
+    console, setTimeout:()=>0, clearTimeout:()=>{}, setInterval:()=>0, clearInterval:()=>{},
+    Math, Number, String, Array, Object, JSON, Map, Set, Date, Promise, URL,
+    Option: function(t, v) { const o = makeEl('option'); o.textContent = t; o.value = v; return o; },
+    window: {},
+    addEventListener(){}, removeEventListener(){},
+    navigator: {language:'ja-JP', languages:['ja-JP']},
+    location: {protocol:'http:', host:new URL(server.url).host, search:''},
+    localStorage: {getItem:()=>null, setItem:()=>{}},
+    document: {
+      getElementById: getEl,
+      createElement: (tag) => makeEl(tag),
+      querySelector: () => makeEl('div'),
+      querySelectorAll: () => [],
+      documentElement: makeEl('html'),
+      body: makeEl('body'),
+      addEventListener() {}
+    },
+    fetch: async (url) => ({ok:true, headers:{get:()=>null}, json: async () => String(url).includes('/library') ? [] : {queue:[], lists:[], lanModes:{}}}),
+    AudioContext: undefined, webkitAudioContext: undefined
+  });
+  ctx.window = ctx;
+  for (const file of ['dsp-core.js', 'locales.js', 'sound-settings.js', 'sound-controls.js', 'browser-controls.js', 'browser.js']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'app', file), 'utf8'), ctx, {filename: file});
+  }
+  assert.equal(vm.runInContext('typeof OnigiriSound', ctx), 'object');
+  assert.equal(typeof ctx.mountSoundControls, 'function');
+});
+
+test('LAN server blocks prototype-pollution gearProfile names, blocks restricted devices from mutating gearProfiles, and accepts >10KB sound payloads', async t => {
+  const OnigiriSound = require('../app/sound-settings.js');
+  const received = [];
+  const server = await startServer({
+    address:'127.0.0.1',
+    files:new Map([['a',{id:'a',name:'Track A',path:__filename}]]),
+    shared:() => new Set(['a']),
+    state:() => ({title:'Test', playing:false, queue:[], lists:[], sound:OnigiriSound.settings()}),
+    control:cmd => received.push(cmd)
+  });
+  t.after(() => server.close());
+
+  const token = server.browserUrl().split('#connect=')[1];
+  const pairRes = await fetch(server.url+'/connect', {
+    method:'POST',
+    headers:{Origin:server.url,'Content-Type':'application/json'},
+    body:JSON.stringify({token})
+  });
+  const cookie = {Origin:server.url, 'Content-Type':'application/json', Cookie:pairRes.headers.get('set-cookie').split(';')[0]};
+
+  // 1. Prototype-pollution names must be rejected (403)
+  for (const badName of ['__proto__', 'constructor', 'prototype']) {
+    const res = await fetch(server.url+'/control?action=gearProfile', {
+      method:'POST', headers:cookie,
+      body:JSON.stringify({op:'save', name:badName, sound:OnigiriSound.settings()})
+    });
+    assert.equal(res.status, 403, `Expected 403 for ${badName}`);
+  }
+
+  // 2. Payload > 10,000 bytes (5-digit Content-Length <= 32768) must succeed (200)
+  const paddedPayload = {sound: OnigiriSound.settings(), padding: 'x'.repeat(11500)};
+  const bigRes = await fetch(server.url+'/control?action=sound', {
+    method:'POST', headers:cookie,
+    body:JSON.stringify(paddedPayload)
+  });
+  assert.equal(bigRes.status, 200);
+
+  // 3. Restricted device (sharedIds !== null) cannot mutate host gearProfiles, even if addAllToQueue works on empty host queue
+  const devId = server.devices()[0].id;
+  server.configureDevice(devId, {sharedIds:['a']});
+  const restrictedGear = await fetch(server.url+'/control?action=gearProfile', {
+    method:'POST', headers:cookie,
+    body:JSON.stringify({op:'save', name:'HD 650', sound:OnigiriSound.settings()})
+  });
+  assert.equal(restrictedGear.status, 403);
+
+  const addQueueRes = await fetch(server.url+'/control?action=addAllToQueue', {
+    method:'POST', headers:cookie, body:'{}'
+  });
+  assert.equal(addQueueRes.status, 200);
+});

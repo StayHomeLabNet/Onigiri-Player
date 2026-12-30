@@ -480,6 +480,7 @@ app.whenReady().then(async () => {
     return true;
   });
   handle('persist', value => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('Invalid settings payload.');
     const previous = options.integrations?.convert;
     const prevLanSnapshot = JSON.stringify({
       convert:Boolean(config().convert),
@@ -777,8 +778,9 @@ app.whenReady().then(async () => {
 
   handle('browser', () => shell.openExternal(loopback.browserUrl()));
   handle('share', (ids, subtitleIds) => {
-    shared = new Set(ids.filter(id => shareItem(id)));
-    const included = new Set(subtitleIds.filter(id => shared.has(id)));
+    if (!Array.isArray(ids) || !Array.isArray(subtitleIds)) throw Error('Invalid share list.');
+    shared = new Set(ids.filter(id => typeof id === 'string' && shareItem(id)));
+    const included = new Set(subtitleIds.filter(id => typeof id === 'string' && shared.has(id)));
     for (const [id,item] of files) item.subtitles = included.has(id) ? options.subtitles?.[id] || [] : [];
     loopback.refreshShares();
     lan?.refreshShares();
@@ -814,7 +816,7 @@ app.whenReady().then(async () => {
   });
   handle('permission',(id,allowed) => lan?.permission(id,allowed));
   handle('globalPanicKeys', list => syncGlobalPanicShortcuts(list));
-  handle('state', value => { playback = value; updateTrayMenu(); });
+  handle('state', value => { if (value && typeof value === 'object' && !Array.isArray(value)) { playback = value; updateTrayMenu(); } });
   handle('fullscreen', enabled => { if (typeof enabled === 'boolean') window.setFullScreen(enabled); });
   handle('mini', (flag,opts = {}) => {
     if (flag && !oldBounds) {

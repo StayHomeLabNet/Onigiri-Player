@@ -16,7 +16,7 @@ let brBwMode = 'pure', brMusicBwActive = false;
 let preference = {};
 let lastSave = 0;
 let videoControls;
-const soundFields = ['speed','repeatLocal','browserTuning','browserTuningHz','browserTuningSourceHz','browserTuningSemitones','browserAmbience','browserAmbienceVolume'];
+const soundFields = ['speed','repeatLocal','browserTuning','browserTuningMode','browserTuningHz','browserTuningSourceHz','browserTuningSemitones','browserAmbience','browserAmbienceVolume'];
 function speedOption(select,rate) {
   const speed = Math.min(3,Math.max(.25,Number(rate) || 1));
   let option = Array.from(select.options).find(option => Number(option.value) === speed);
@@ -72,6 +72,17 @@ preference.sound = OnigiriSound.migrate(preference.sound,preference.browserBass,
 let brAbLastLufs = null;
 const soundPanel = mountSoundControls($('browserSound'),preference.sound,{
   translate:tr,
+  gearProfiles:preference.gearSoundProfiles || {},
+  onSaveGearProfile: (name, prof, all) => {
+    preference.gearSoundProfiles = {...all};
+    savePreferences();
+    status('機器プロファイルを保存しました: ' + name, 'Saved gear profile: ' + name);
+  },
+  onDeleteGearProfile: (name, all) => {
+    preference.gearSoundProfiles = {...all};
+    savePreferences();
+    status('機器プロファイルを削除しました: ' + name, 'Deleted gear profile: ' + name);
+  },
   onChange:profile => { preference.sound = profile; savePreferences(); enableEffects().then(applyEffects); },
   onLoadIR: async file => {
     try {
@@ -88,6 +99,16 @@ const soundPanel = mountSoundControls($('browserSound'),preference.sound,{
     }
   },
   onClearIR: () => { effects?.setCustomIR?.(null); },
+  onApplyA4: (hz) => {
+    if (!Number.isFinite(hz) || hz < 400 || hz > 466) return;
+    const rounded = Number(hz.toFixed(1));
+    preference.browserTuning = 'custom';
+    preference.browserTuningHz = rounded;
+    if ($('browserTuning')) $('browserTuning').value = 'custom';
+    if ($('browserTuningHz')) $('browserTuningHz').value = String(rounded);
+    savePreferences(); enableEffects().then(applyEffects);
+    status('検出された A4 に調律を適用しました: ' + rounded + ' Hz', 'Applied detected A4: ' + rounded + ' Hz');
+  },
   onABToggle: (isBypass, profile) => {
     if (!effects) return;
     if (!profile.gainMatchAB) { effects.setGainMatchOffset?.(0); return; }
@@ -109,6 +130,13 @@ const soundPanel = mountSoundControls($('browserSound'),preference.sound,{
 let hostSoundLock = 0, hostSoundSnapshot = '', hostSoundThrottle = 0, hostSoundPending = null;
 const hostSoundPanel = mountSoundControls($('hostSound'),OnigiriSound.settings(),{
   translate:tr,
+  isRemote:true,
+  onSaveGearProfile: (name, prof) => { control('gearProfile', 0, {op:'save', name, sound:prof.sound}); },
+  onDeleteGearProfile: (name) => { control('gearProfile', 0, {op:'delete', name}); },
+  onApplyA4: (hz) => {
+    if (!Number.isFinite(hz) || hz < 400 || hz > 466) return;
+    control('tuning', 0, {preset:'custom', hz:Number(hz.toFixed(1))});
+  },
   onChange:profile => {
     hostSoundLock = Date.now() + 1200;
     hostSoundSnapshot = JSON.stringify(profile);
@@ -255,15 +283,25 @@ function effectiveBrowserTuningCents() {
   return (Number(mode) || 0) + sourceComp + semi * 100;
 }
 function applyEffects() {
+  const cents = effectiveBrowserTuningCents();
+  const varispeed = $('browserTuningMode')?.value === 'varispeed' && Math.abs(cents) > 0.001;
+  const baseSpeed = Number($('speed')?.value) || 1;
+  const factor = varispeed ? Math.pow(2, cents / 1200) : 1;
+  if ('preservesPitch' in media) media.preservesPitch = !varispeed;
+  else if ('webkitPreservesPitch' in media) media.webkitPreservesPitch = !varispeed;
+  const nextRate = Math.max(0.25, Math.min(3, baseSpeed * factor));
+  if (Math.abs(media.playbackRate - nextRate) > 0.0002) media.playbackRate = nextRate;
   if (!effects) return;
   effects.setMainVolume?.(media.volume);
-  effects.setPitch(effectiveBrowserTuningCents(),false);
+  effects.setPitch(varispeed ? 0 : cents, false);
   effects.setSound(soundPanel.isABBypass() ? OnigiriSound.settings({...preference.sound, pureDirect:true}) : preference.sound);
   syncBrowserAmbience();
 }
 async function enableEffects() {
   if (!graphPromise) {
-    graphPromise = createAudioEffects(media,{allowLegacy:true}).then(engine => {
+    const up = preference.sound?.upsampleFactor === '4x' ? 4 : preference.sound?.upsampleFactor === '2x' ? 2 : 1;
+    const sampleRate = up > 1 ? Math.min(192000, 48000 * up) : undefined;
+    graphPromise = createAudioEffects(media,{allowLegacy:true, sampleRate}).then(engine => {
       effects = engine;
       if (window.OnigiriBrainwave && !browserBrainwave) {
         browserBrainwave = new OnigiriBrainwave.BrainwaveEngine(engine.context,engine.brainwaveBus);
@@ -585,6 +623,7 @@ $('browserTuning').oninput = () => {
     if (brMusicBwActive && $('brMusicBwFollowTuning')?.checked) syncMusicBw();
   });
 };
+if ($('browserTuningMode')) $('browserTuningMode').oninput = $('browserTuning').oninput;
 const syncLocalAmbienceSelect = () => {
   const mode = $('browserAmbience').value;
   const vol = Number($('browserAmbienceVolume').value);
@@ -746,6 +785,9 @@ function renderHostState() {
     if (hostState.sound && nextSound !== hostSoundSnapshot) {
       hostSoundSnapshot = nextSound;
       hostSoundPanel.replace(hostState.sound);
+    }
+    if (hostState.gearSoundProfiles) {
+      hostSoundPanel.setGearProfiles?.(hostState.gearSoundProfiles);
     }
   }
   if (canControl && (hostState.signalPath || hostState.meters)) {
