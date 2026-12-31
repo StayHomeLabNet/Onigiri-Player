@@ -1356,6 +1356,9 @@ async function openSettings(section = '') {
       const input = field.querySelector('input');
       if (input) { input.checked = true; modeVisibility[input.dataset.mode] = true; }
     }
+    syncAutoModeButton();
+    state.autoModeLibrary = {...defaults.autoModeLibrary};
+    for (const [k,sel] of Object.entries(autoModeLibSelects)) sel.value = defaults.autoModeLibrary[k];
     state.lanModes = {...defaults.lanModes};
     for (const field of lanModeFields) {
       const input = field.querySelector('input');
@@ -1491,10 +1494,13 @@ async function openSettings(section = '') {
       if (purposes.includes(data.purpose)) state.purpose = data.purpose;
       if (complexityLevels.includes(data.complexity)) state.complexity = data.complexity;
       if (data.modeVisibility && typeof data.modeVisibility === 'object' && !Array.isArray(data.modeVisibility)) {
-        state.modeVisibility = Object.fromEntries(['relax','meditation','workout'].map(id => [id,data.modeVisibility[id] !== false]));
+        state.modeVisibility = Object.fromEntries(['video','music','relax','meditation','workout'].map(id => [id,data.modeVisibility[id] !== false]));
+      }
+      if (data.autoModeLibrary && typeof data.autoModeLibrary === 'object' && !Array.isArray(data.autoModeLibrary)) {
+        state.autoModeLibrary = {...defaults.autoModeLibrary, ...data.autoModeLibrary};
       }
       if (data.lanModes && typeof data.lanModes === 'object' && !Array.isArray(data.lanModes)) {
-        state.lanModes = Object.fromEntries(['relax','meditation','workout'].map(id => [id,data.lanModes[id] !== false]));
+        state.lanModes = Object.fromEntries(['video','music','relax','meditation','workout'].map(id => [id,data.lanModes[id] !== false]));
       }
       if (themeOrder.includes(data.theme)) { state.theme = data.theme; theme.value = state.theme; }
       if (OnigiriLocale.supported(data.language)) { state.language = data.language; languagePicker.value = state.language; }
@@ -1560,14 +1566,17 @@ async function openSettings(section = '') {
   const themeField = labelled(tr('カラーテーマ','Color theme'),theme);
   themeField.className = 'settings-field';
   generalGrid.append(langField,themeField);
+  const appearanceCard = element('section',null,'settings-card');
+  appearanceCard.append(element('h3',tr('外観・言語','Appearance & language')),generalGrid);
   const generalPane = element('div',null,'settings-pane');
-  generalPane.append(element('div',null,'settings-card'));
-  generalPane.firstElementChild.append(generalGrid);
+  generalPane.append(appearanceCard);
+
+  const lanPane = element('div',null,'settings-pane');
   const lanProtocol = element('select');
   lanProtocol.id = 'lanProtocol';
   lanProtocol.replaceChildren(option(tr('HTTP（初期設定）','HTTP (default)'),'http'),option('HTTPS','https'));
   lanProtocol.value = state.lanProtocol === 'https' ? 'https' : 'http';
-  const lanCard = element('section',null,'settings-card');
+  const lanSecurityCard = element('section',null,'settings-card');
   const lanHelp = element('p',null,'setup-intro');
   const renderLanHelp = () => {
     lanHelp.textContent = lanProtocol.value === 'https' ?
@@ -1576,7 +1585,13 @@ async function openSettings(section = '') {
   };
   lanProtocol.onchange = renderLanHelp;
   renderLanHelp();
-  lanCard.append(element('h3',tr('LAN共有','LAN sharing')),labelled(tr('通信方式','Protocol'),lanProtocol),lanHelp);
+  const openLanFromSettings = button(tr('📡 LAN共有画面を開く','📡 Open LAN sharing'),() => {
+    $('modal').close('cancel');
+    sharing();
+  });
+  openLanFromSettings.type = 'button';
+  lanSecurityCard.append(element('h3',tr('通信方式・セキュリティ','Protocol & security')),labelled(tr('通信方式','Protocol'),lanProtocol),lanHelp,openLanFromSettings);
+
   const lanSessionMinutes = element('select');
   lanSessionMinutes.id = 'lanSessionMinutes';
   lanSessionMinutes.replaceChildren(...[15,30,120,480,1440].map(minutes => option(tr('{minutes}分','{minutes} minutes',{minutes}),String(minutes))));
@@ -1585,8 +1600,10 @@ async function openSettings(section = '') {
   lanCodeMinutes.id = 'lanCodeMinutes';
   lanCodeMinutes.replaceChildren(...[5,10,30,60].map(minutes => option(tr('{minutes}分','{minutes} minutes',{minutes}),String(minutes))));
   lanCodeMinutes.value = String(state.lanCodeMinutes || 10);
-  const lanModes = Object.fromEntries(['relax','meditation','workout'].map(id => [id,state.lanModes?.[id] !== false]));
+  const lanModes = Object.fromEntries(['video','music','relax','meditation','workout'].map(id => [id,state.lanModes?.[id] !== false]));
   const lanModeFields = [
+    ['video',tr('動画','Video')],
+    ['music',tr('音楽','Music')],
     ['relax',tr('リラクゼーション','Relaxation')],
     ['meditation',tr('瞑想','Meditation')],
     ['workout',tr('筋トレ','Workout')]
@@ -1597,15 +1614,62 @@ async function openSettings(section = '') {
     input.onchange = () => { lanModes[id] = input.checked; };
     return labelled(label,input);
   });
-  lanCard.append(labelled(tr('新規端末の接続期限','New device connection lifetime'),lanSessionMinutes),
+  const makeSelect = (opts, val) => {
+    const sel = element('select');
+    sel.replaceChildren(...opts.map(([v, label]) => option(label, v)));
+    sel.value = opts.some(([v]) => v === val) ? val : opts[0][0];
+    return sel;
+  };
+  const createAutoModeLibFields = rawCfg => {
+    const cfg = {...defaults.autoModeLibrary, ...(rawCfg || {})};
+    const selects = {
+      group: makeSelect([['name',tr('曲','Tracks')],['artist',tr('アーティスト','Artists')],['album',tr('アルバム','Albums')]], cfg.group),
+      sort: makeSelect([['name',tr('名前順','Name')],['added',tr('追加日順','Recently added')],['plays',tr('再生回数順','Most played')],['duration',tr('長さ順','Duration')],['favorite',tr('お気に入り優先','Favorites first')],['ext',tr('形式順','Format')]], cfg.sort),
+      sortDir: makeSelect([['asc',tr('↑ 昇順','↑ Ascending')],['desc',tr('↓ 降順','↓ Descending')]], cfg.sortDir),
+      filterType: makeSelect([['all',tr('すべて','All')],['video',tr('動画','Video')],['audio',tr('音楽','Audio')],['favorites',tr('お気に入り','Favorites')],['unlisted',tr('プレイリスト未所属','Not in playlist')],['missing',tr('リンク切れ','Missing files')]], cfg.filterType),
+      viewMode: makeSelect([['list',tr('リスト','List')],['grid',tr('グリッド','Grid')],['compact',tr('コンパクト','Compact')]], cfg.viewMode),
+      thumbSize: makeSelect([['small',tr('小','Small')],['medium',tr('中','Medium')],['large',tr('大','Large')]], cfg.thumbSize),
+      infoMode: makeSelect([['detailed',tr('詳細表示','Detailed info')],['simple',tr('簡易表示','Simple info')]], cfg.infoMode)
+    };
+    const grid = element('div',null,'settings-grid-2');
+    grid.append(
+      labelled(tr('分類','Group'), selects.group),
+      labelled(tr('並び順','Sort'), selects.sort),
+      labelled(tr('並び方向','Direction'), selects.sortDir),
+      labelled(tr('絞り込み','Filter'), selects.filterType),
+      labelled(tr('表示方法','View mode'), selects.viewMode),
+      labelled(tr('表示サイズ','Size'), selects.thumbSize),
+      labelled(tr('表示情報','Info density'), selects.infoMode)
+    );
+    return {selects, grid};
+  };
+  const lanPolicyCard = element('section',null,'settings-card');
+  lanPolicyCard.append(
+    element('h3',tr('接続期限・利用モード','Connection lifetime & modes')),
+    labelled(tr('新規端末の接続期限','New device connection lifetime'),lanSessionMinutes),
     labelled(tr('ペアリングコードの有効期間','Pairing code lifetime'),lanCodeMinutes),
     element('p',tr('接続期限は新しく接続する端末に適用します。接続中の端末の期限延長・共有範囲の設定、コード再発行はLAN画面で行えます。','Connection lifetime applies to newly paired devices. Extend existing connections, set device share scopes, and reissue codes in the LAN screen.'),'setup-intro'),
     element('h4',tr('LAN・ブラウザで使うモード','Modes available in LAN & browser')),
-    element('p',tr('ブラウザで開いた画面やLAN共有で、リラクゼーション・瞑想・筋トレを使えるようにするか個別に切り替えられます。','Choose whether Relaxation, Meditation, and Workout are enabled in Open in browser and LAN sharing.'),'setup-intro'),
-    ...lanModeFields);
-  generalPane.firstElementChild.append(lanCard);
-  const modeVisibility = Object.fromEntries(['relax','meditation','workout'].map(id => [id,state.modeVisibility?.[id] !== false]));
+    element('p',tr('ブラウザで開いた画面やLAN共有で、各モードを使えるようにするか個別に切り替えられます。','Choose which modes are enabled in Open in browser and LAN sharing.'),'setup-intro'),
+    ...lanModeFields
+  );
+  lanPane.append(lanSecurityCard,lanPolicyCard);
+  const modeVisibility = Object.fromEntries(['video','music','relax','meditation','workout'].map(id => [id,state.modeVisibility?.[id] !== false]));
+  const autoModeButton = button(tr('自動モード','Auto mode'),() => {
+    for (const field of modeVisibilityFields) {
+      const input = field.querySelector('input');
+      if (input) { input.checked = false; modeVisibility[input.dataset.mode] = false; }
+    }
+    syncAutoModeButton();
+  },'auto-mode-btn');
+  autoModeButton.type = 'button';
+  const syncAutoModeButton = () => {
+    const allOff = Object.values(modeVisibility).every(v => !v);
+    autoModeButton.setAttribute('aria-pressed',String(allOff));
+  };
   const modeVisibilityFields = [
+    ['video',tr('動画','Video')],
+    ['music',tr('音楽','Music')],
     ['relax',tr('リラクゼーション','Relaxation')],
     ['meditation',tr('瞑想','Meditation')],
     ['workout',tr('筋トレ','Workout')]
@@ -1613,16 +1677,23 @@ async function openSettings(section = '') {
     const input = document.createElement('input');
     input.type = 'checkbox'; input.checked = modeVisibility[id];
     input.dataset.mode = id;
-    input.onchange = () => { modeVisibility[id] = input.checked; };
+    input.onchange = () => { modeVisibility[id] = input.checked; syncAutoModeButton(); };
     return labelled(label,input);
   });
+  syncAutoModeButton();
+  const modeVisibilityRow = element('div',null,'mode-visibility-row');
+  modeVisibilityRow.append(autoModeButton, ...modeVisibilityFields);
+  const {selects: autoModeLibSelects, grid: autoModeLibGrid} = createAutoModeLibFields(state.autoModeLibrary);
   const modeVisibilityCard = element('section',null,'settings-card mode-visibility-card');
   modeVisibilityCard.append(
     element('h3',tr('モードの表示','Mode visibility')),
-    element('p',tr('使わないモードを非表示にできます。初期状態ではすべて表示されます。動画・音楽モードは常に表示されます。','Hide modes you do not use. All three are shown by default. Video and Music modes are always shown.'),'setup-intro'),
-    ...modeVisibilityFields
+    element('p',tr('使わないモードを非表示にできます。初期状態ではすべて表示されます。すべて非表示にすると自動モードになり、メディアタブが全画面表示され、再生時は動画・音楽画面へ自動で切り替わります。','Hide modes you do not use. All modes are shown by default. Hiding all modes enables Auto mode: Media fills the screen and switches automatically between Video and Music during playback.'),'setup-intro'),
+    modeVisibilityRow,
+    element('h4',tr('自動モード時のライブラリ表示','Library display in Auto mode')),
+    element('p',tr('自動モードに入ったときのライブラリ初期表示を登録できます。','Configure the default library view when Auto mode is active.'),'setup-intro'),
+    autoModeLibGrid
   );
-  generalPane.firstElementChild.append(modeVisibilityCard);
+  generalPane.append(modeVisibilityCard);
   const shortcutsPane = element('div',null,'settings-pane');
   const shortcutsContainer = element('div',null,'settings-card');
   shortcutsPane.append(shortcutsContainer);
@@ -1891,7 +1962,7 @@ async function openSettings(section = '') {
     labelled(tr('ミニプレイヤーを常に最前面に表示','Keep mini player always on top'),miniAlwaysOnTopInput),
     labelled(tr('起動時に前回の続きを自動再生','Auto-resume playback on launch'),autoResumeOnLaunchInput)
   );
-  generalPane.firstElementChild.append(desktopCard);
+  generalPane.append(desktopCard);
   const folderIncludeSubfoldersInput = document.createElement('input');
   folderIncludeSubfoldersInput.type = 'checkbox';
   folderIncludeSubfoldersInput.id = 'folderIncludeSubfolders';
@@ -1908,7 +1979,7 @@ async function openSettings(section = '') {
     labelled(tr('サブフォルダ内のファイルも含める','Include files in subfolders'),folderIncludeSubfoldersInput),
     labelled(tr('追加ファイル数の上限（0で無制限）','Maximum files to add (0 for unlimited)'),folderMaxFilesInput)
   );
-  generalPane.firstElementChild.append(folderCard);
+  generalPane.append(folderCard);
   const watchListEl = element('div',null,'watch-folder-list');
   const watchStatusEl = element('p','','setup-intro');
   let watchFolders = Array.isArray(state.watchFolders) ? [...state.watchFolders] : [];
@@ -1967,7 +2038,7 @@ async function openSettings(section = '') {
     element('p',tr('登録したフォルダ内の新しい動画・音楽ファイルを自動的にライブラリへ追加します。移動したファイルはライブラリ一覧から再リンクできます。','Automatically add new media files from registered folders to your library. Moved files can be relocated directly from the Library list.'),'setup-intro'),
     watchListEl,watchActions,watchStatusEl
   );
-  generalPane.firstElementChild.append(watchCard);
+  generalPane.append(watchCard);
   const systemPane = element('div',null,'settings-pane');
   const systemBody = element('div',null,'system-info-body');
   const refreshSystemBtn = button(tr('更新','Refresh'),() => loadSystemInfo());
@@ -2067,6 +2138,7 @@ async function openSettings(section = '') {
   for (const details of [utilities,ai.box,tts.box,google,dataReset]) details.open = true;
   const tabs = [
     {id:'general',icon:'⚙',label:tr('全般・表示','General & display'),node:generalPane},
+    {id:'lan',icon:'📡',label:tr('LAN共有','LAN sharing'),node:lanPane},
     {id:'shortcuts',icon:'⌨',label:tr('ショートカット・退避','Shortcuts & panic'),node:shortcutsPane},
     {id:'media',icon:'♫',label:tr('メディアツール','Media tools'),node:utilities},
     {id:'ai',icon:'✦',label:tr('AI接続','AI connection'),node:ai.box},
@@ -2079,6 +2151,11 @@ async function openSettings(section = '') {
   const shell = element('div',null,'settings-shell');
   const nav = element('div',null,'settings-nav');
   nav.setAttribute('role','tablist');
+  const searchInput = textInput('search');
+  searchInput.className = 'settings-search';
+  searchInput.placeholder = tr('設定を検索…','Search settings…');
+  searchInput.setAttribute('aria-label',tr('設定を検索','Search settings'));
+  nav.append(searchInput);
   const body = element('div',null,'settings-body');
   const navButtons = new Map();
   const selectTab = target => {
@@ -2096,6 +2173,26 @@ async function openSettings(section = '') {
     nav.append(btn);
     body.append(tab.node);
   }
+  searchInput.oninput = () => {
+    const q = searchInput.value.trim().toLowerCase();
+    let firstMatch = '';
+    for (const tab of tabs) {
+      const btn = navButtons.get(tab.id);
+      const cards = tab.node.querySelectorAll('.settings-card');
+      if (!q) {
+        btn.classList.remove('is-match','is-dim');
+        cards.forEach(c => c.classList.remove('is-search-match'));
+        continue;
+      }
+      const tabText = `${tab.label} ${tab.node.textContent || ''}`.toLowerCase();
+      const hit = tabText.includes(q);
+      btn.classList.toggle('is-match',hit);
+      btn.classList.toggle('is-dim',!hit);
+      if (hit && !firstMatch) firstMatch = tab.id;
+      cards.forEach(c => c.classList.toggle('is-search-match',(c.textContent || '').toLowerCase().includes(q)));
+    }
+    if (firstMatch) selectTab(firstMatch);
+  };
   shell.append(nav,body);
   const initialTab = tabs.some(tab => tab.id === section) ? section : 'general';
   selectTab(initialTab);
@@ -2118,6 +2215,8 @@ async function openSettings(section = '') {
     state.language = languagePicker.value;
     state.theme = theme.value;
     state.modeVisibility = Object.fromEntries(Object.entries(modeVisibility).map(([id,visible]) => [id,Boolean(visible)]));
+    state.autoModeLibrary = Object.fromEntries(Object.entries(autoModeLibSelects).map(([k,sel]) => [k,sel.value]));
+    if (typeof isAutoMediaMode === 'function' && isAutoMediaMode() && typeof applyAutoModeLibrary === 'function') applyAutoModeLibrary();
     state.lanModes = Object.fromEntries(Object.entries(lanModes).map(([id,enabled]) => [id,Boolean(enabled)]));
     state.panicKeys = panicKeysValue.map(item => ({...item}));
     state.panicKey = state.panicKeys[0] ? {...state.panicKeys[0]} : '';

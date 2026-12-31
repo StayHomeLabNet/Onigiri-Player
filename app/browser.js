@@ -6,7 +6,8 @@ const translatePage = OnigiriLocale.bind(document);
 let language = OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language);
 let queue = [], index = -1, revision = 0, fade, polling = false, hostState, accessRevision;
 let effects, graphPromise, conversion = false, prepare, remoteMode = false, paired = false, activeTab = 'local';
-let lanModes = {relax:true,meditation:true,workout:true};
+let lanModes = {video:true,music:true,relax:true,meditation:true,workout:true};
+let browserSortDir = 'asc';
 let localSegment = [], browserBrainwave = null, browserRamping = null;
 const brAmbienceLevels = {music:.75,rain:0,fire:0,wind:0,ocean:0,brown:0,pink:0,forest:0,stream:0,fan:0,white:0,tone:0};
 const brMixerMutes = {};
@@ -495,25 +496,85 @@ async function refresh() {
 }
 function renderLocalLibrary() {
   const filter = $('browserFilter').value.trim().toLowerCase();
-  $('library').replaceChildren(...queue.flatMap((item,i) => {
+  const sortMode = $('browserSort')?.value || 'default';
+  const filterType = $('browserFilterType')?.value || 'all';
+  const viewMode = $('browserViewMode')?.value || 'list';
+  const thumbSize = $('browserThumbSize')?.value || 'medium';
+  const infoMode = $('browserInfoMode')?.value || 'detailed';
+  if ($('browserSortDir')) $('browserSortDir').textContent = browserSortDir === 'desc' ? '↓' : '↑';
+  const libEl = $('library');
+  libEl.classList.remove('view-list','view-grid','view-compact','thumb-small','thumb-medium','thumb-large');
+  libEl.classList.add('view-' + viewMode, 'thumb-' + thumbSize);
+
+  const isVidItem = item => /\.(mp4|m4v|mov|webm|mkv|avi|wmv|ts|mpg|mpeg|ogv)$/i.test(item.name || '');
+  const entries = queue.map((item, i) => ({ item, i })).filter(({ item }) => {
+    if (filterType === 'video' && !isVidItem(item)) return false;
+    if (filterType === 'audio' && isVidItem(item)) return false;
     const hay = `${item.name || ''} ${item.folder || ''} ${item.sourceType || ''}`.toLowerCase();
-    if (filter && !hay.includes(filter)) return [];
-    const li = document.createElement('li'), button = document.createElement('button');
+    return !filter || hay.includes(filter);
+  });
+  const dir = browserSortDir === 'desc' ? -1 : 1;
+  if (sortMode === 'name') {
+    entries.sort((a, b) => dir * (a.item.name || '').localeCompare(b.item.name || ''));
+  } else if (sortMode === 'type') {
+    entries.sort((a, b) => dir * ((a.item.sourceType || '').localeCompare(b.item.sourceType || '') || (a.item.name || '').localeCompare(b.item.name || '')));
+  } else if (dir < 0) {
+    entries.reverse();
+  }
+
+  libEl.replaceChildren(...entries.map(({ item, i }) => {
+    const li = document.createElement('li');
     li.dataset.index = String(i);
+    if (viewMode !== 'compact') {
+      const box = document.createElement('span');
+      box.className = 'media-thumb-box';
+      box.setAttribute('aria-hidden', 'true');
+      const isVid = /\.(mp4|m4v|mov|webm|mkv|avi|wmv|ts|mpg|mpeg|ogv)$/i.test(item.name || '');
+      box.textContent = isVid ? '🎬' : '🎵';
+      if (!item.youtube && !isVid) {
+        const img = document.createElement('img');
+        img.loading = 'lazy';
+        img.alt = '';
+        img.src = '/artwork/' + item.id;
+        img.onerror = () => img.remove();
+        box.append(img);
+      }
+      li.append(box);
+    }
+    const button = document.createElement('button');
     button.className = 'item-name';
-    button.textContent = item.name;
+    const titleSpan = document.createElement('span');
+    titleSpan.className = 'item-title';
+    titleSpan.textContent = item.name;
     if (item.sourceType === 'dlna' || item.sourceType === 'smb') {
       const badge = document.createElement('span');
       badge.className = 'source-badge';
       badge.textContent = item.sourceType.toUpperCase();
-      button.append(badge);
+      titleSpan.append(badge);
+    }
+    button.append(titleSpan);
+    if (infoMode === 'detailed') {
+      const parts = [];
+      const ext = (item.name || '').split('.').pop();
+      if (ext && ext !== item.name && ext.length <= 5) parts.push(ext.toUpperCase());
+      if (item.folder) parts.push(item.folder);
+      if (parts.length) {
+        const metaSpan = document.createElement('span');
+        metaSpan.className = 'item-meta-line';
+        metaSpan.textContent = parts.join(' · ');
+        button.append(metaSpan);
+      }
     }
     button.setAttribute('aria-current',i === index);
     button.onclick = () => select(i);
     li.append(button);
-    return [li];
+    return li;
   }));
 }
+for (const cid of ['browserSort', 'browserFilterType', 'browserViewMode', 'browserThumbSize', 'browserInfoMode']) {
+  if ($(cid)) $(cid).onchange = renderLocalLibrary;
+}
+if ($('browserSortDir')) $('browserSortDir').onclick = () => { browserSortDir = browserSortDir === 'desc' ? 'asc' : 'desc'; renderLocalLibrary(); };
 function advance(step, manual = true) {
   if (!queue.length) return;
   if (localShuffle && queue.length > 1) {
@@ -836,9 +897,12 @@ async function poll() {
   } finally { polling = false; }
 }
 function applyLanModes() {
+  const showVideo = lanModes.video !== false;
+  const showMusic = lanModes.music !== false;
   const showRelax = lanModes.relax !== false;
   const showMed = lanModes.meditation !== false;
   const showWorkout = lanModes.workout !== false;
+  if ($('tabMusic')) $('tabMusic').hidden = !showMusic;
   if ($('tabRelax')) $('tabRelax').hidden = !showRelax;
   if ($('tabMeditation')) $('tabMeditation').hidden = !showMed;
   if ($('tabWorkout')) $('tabWorkout').hidden = !showWorkout;
@@ -846,11 +910,13 @@ function applyLanModes() {
   if ($('hostWorkoutPanel')) $('hostWorkoutPanel').hidden = !showWorkout;
   document.querySelectorAll('[data-host-purpose]').forEach(btn => {
     const p = btn.dataset.hostPurpose;
-    if (p === 'relax') btn.hidden = !showRelax;
+    if (p === 'video') btn.hidden = !showVideo;
+    else if (p === 'music') btn.hidden = !showMusic;
+    else if (p === 'relax') btn.hidden = !showRelax;
     else if (p === 'meditation') btn.hidden = !showMed;
     else if (p === 'workout') btn.hidden = !showWorkout;
   });
-  if ((activeTab === 'relax' && !showRelax) || (activeTab === 'meditation' && !showMed) || (activeTab === 'workout' && !showWorkout)) {
+  if ((activeTab === 'music' && !showMusic) || (activeTab === 'relax' && !showRelax) || (activeTab === 'meditation' && !showMed) || (activeTab === 'workout' && !showWorkout)) {
     changeMode(false);
   }
 }
@@ -2439,11 +2505,43 @@ if ($('brDlnaToggle') && $('brSmbToggle')) {
   let brDlnaStack = [{ id: '0', title: 'Root' }];
   let brDlnaItems = [];
 
+  const renderBrCrumbs = (el, prefix, stack, count, onSelect) => {
+    el.replaceChildren();
+    if (prefix) {
+      const p = document.createElement('span');
+      p.textContent = `${prefix} · `;
+      el.append(p);
+    }
+    stack.forEach((node, idx) => {
+      if (idx > 0) {
+        const sep = document.createElement('span');
+        sep.textContent = '/';
+        el.append(sep);
+      }
+      const isLast = idx === stack.length - 1;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'crumb-btn';
+      btn.textContent = node.title;
+      if (isLast) btn.setAttribute('aria-current', 'location');
+      else btn.onclick = () => onSelect(idx);
+      el.append(btn);
+    });
+    if (Number.isFinite(count)) {
+      const c = document.createElement('span');
+      c.textContent = ` (${count})`;
+      el.append(c);
+    }
+  };
+
   const renderBrDlnaFolder = ({ containers = [], items = [] }) => {
     brDlnaItems = items;
     $('brDlnaUp').disabled = brDlnaStack.length <= 1;
     $('brDlnaAddAll').disabled = !items.length;
-    $('brDlnaStatus').textContent = `${brDlnaActive?.name || 'DLNA'} · ${brDlnaStack.map(s => s.title).join(' / ')}`;
+    renderBrCrumbs($('brDlnaStatus'), brDlnaActive?.name || 'DLNA', brDlnaStack, containers.length + items.length, idx => {
+      brDlnaStack = brDlnaStack.slice(0, idx + 1);
+      loadBrDlnaFolder(brDlnaStack[idx]);
+    });
     const nodes = [];
     for (const c of containers) {
       const li = document.createElement('li');
@@ -2570,6 +2668,103 @@ if ($('brDlnaToggle') && $('brSmbToggle')) {
     }
   };
 
+  let brSmbRoot = '';
+  let brSmbDir = '';
+  let brSmbStack = [];
+  let brSmbFiles = [];
+
+  const loadBrSmbDir = async dirPath => {
+    $('brSmbUp').disabled = brSmbStack.length <= 1;
+    $('brSmbAddAll').disabled = true;
+    $('brSmbList').replaceChildren();
+    $('brSmbStatus').textContent = tr('読み込み中…', 'Loading…');
+    const res = await request('/smb/browse', null, 'POST', undefined, { rootPath: brSmbRoot, dirPath });
+    if (!res?.ok) {
+      $('brSmbStatus').textContent = tr('読み込みに失敗しました。', 'Failed to load folder.');
+      return;
+    }
+    const data = await res.json();
+    brSmbDir = data.path;
+    brSmbFiles = data.files || [];
+    $('brSmbAddAll').disabled = !brSmbFiles.length;
+    $('brSmbStatus').textContent = '';
+    renderBrCrumbs($('brSmbCrumbs'), '', brSmbStack, (data.folders?.length || 0) + brSmbFiles.length, idx => {
+      brSmbStack = brSmbStack.slice(0, idx + 1);
+      loadBrSmbDir(brSmbStack[idx].path);
+    });
+    const nodes = [];
+    for (const f of data.folders || []) {
+      const li = document.createElement('li');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'item-name';
+      btn.textContent = `📁 ${f.name}`;
+      btn.onclick = () => {
+        brSmbStack.push({ path: f.path, title: f.name });
+        loadBrSmbDir(f.path);
+      };
+      li.append(btn);
+      nodes.push(li);
+    }
+    for (const file of brSmbFiles) {
+      const li = document.createElement('li');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'item-name';
+      btn.textContent = `${file.mediaType === 'video' ? '🎬' : '🎵'} ${file.name}`;
+      btn.onclick = async () => {
+        const addRes = await request('/smb/add', null, 'POST', undefined, {
+          paths: [file.path],
+          rootPath: brSmbRoot,
+          shareToLan: true
+        });
+        if (!addRes?.ok) return;
+        const addData = await addRes.json();
+        await refresh();
+        const addedId = addData.added?.[0]?.id;
+        if (addedId) {
+          const slot = queue.findIndex(entry => entry.id === addedId);
+          if (slot >= 0) select(slot);
+        }
+      };
+      li.append(btn);
+      nodes.push(li);
+    }
+    if (!nodes.length) {
+      const li = document.createElement('li');
+      li.textContent = tr('表示できるフォルダやメディアがありません。', 'No folders or media files found.');
+      nodes.push(li);
+    }
+    $('brSmbList').replaceChildren(...nodes);
+  };
+
+  const connectBrSmb = async () => {
+    const target = $('brSmbTarget').value.trim();
+    if (!target) return;
+    $('brSmbConnect').disabled = true;
+    $('brSmbStatus').textContent = tr('SMB共有に接続中…', 'Connecting to SMB share…');
+    try {
+      const res = await request('/smb/connect', null, 'POST', undefined, {
+        target,
+        username: $('brSmbUser').value.trim(),
+        password: $('brSmbPass').value,
+        browseOnly: true
+      });
+      const data = res ? await res.json().catch(() => ({})) : {};
+      if (!res?.ok) {
+        $('brSmbStatus').textContent = data.error || tr('接続に失敗しました。', 'Connection failed.');
+        return;
+      }
+      brSmbRoot = data.mountPath;
+      brSmbStack = [{ path: brSmbRoot, title: data.label || target }];
+      if ($('brSmbConnectPane')) $('brSmbConnectPane').hidden = true;
+      if ($('brSmbBrowsePane')) $('brSmbBrowsePane').hidden = false;
+      await loadBrSmbDir(brSmbRoot);
+    } finally {
+      $('brSmbConnect').disabled = false;
+    }
+  };
+
   const loadBrSmbMounts = async () => {
     const res = await request('/smb/mounts');
     if (!res?.ok) return;
@@ -2578,7 +2773,10 @@ if ($('brDlnaToggle') && $('brSmbToggle')) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.textContent = `${m.host}/${m.share}`;
-      btn.onclick = () => { $('brSmbTarget').value = `smb://${m.host}/${m.share}`; };
+      btn.onclick = () => {
+        $('brSmbTarget').value = `smb://${m.host}/${m.share}`;
+        connectBrSmb();
+      };
       return btn;
     }));
   };
@@ -2590,33 +2788,36 @@ if ($('brDlnaToggle') && $('brSmbToggle')) {
       loadBrSmbMounts();
     }
   };
-  $('brSmbConnect').onclick = async () => {
-    const target = $('brSmbTarget').value.trim();
-    if (!target) return;
-    $('brSmbConnect').disabled = true;
-    $('brSmbStatus').textContent = tr('SMB共有に接続中…', 'Connecting to SMB share…');
-    try {
-      const res = await request('/smb/connect', null, 'POST', undefined, {
-        target,
-        username: $('brSmbUser').value.trim(),
-        password: $('brSmbPass').value,
-        watch: true,
+  $('brSmbConnect').onclick = connectBrSmb;
+  if ($('brSmbBack')) {
+    $('brSmbBack').onclick = () => {
+      if ($('brSmbBrowsePane')) $('brSmbBrowsePane').hidden = true;
+      if ($('brSmbConnectPane')) $('brSmbConnectPane').hidden = false;
+    };
+  }
+  if ($('brSmbUp')) {
+    $('brSmbUp').onclick = () => {
+      if (brSmbStack.length > 1) {
+        brSmbStack.pop();
+        loadBrSmbDir(brSmbStack[brSmbStack.length - 1].path);
+      }
+    };
+  }
+  if ($('brSmbAddAll')) {
+    $('brSmbAddAll').onclick = async () => {
+      if (!brSmbDir) return;
+      const res = await request('/smb/add', null, 'POST', undefined, {
+        folderPath: brSmbDir,
+        rootPath: brSmbRoot,
         shareToLan: true
       });
-      const data = res ? await res.json().catch(() => ({})) : {};
-      if (!res?.ok) {
-        $('brSmbStatus').textContent = data.error || tr('接続に失敗しました。', 'Connection failed.');
-        return;
+      if (res?.ok) {
+        const data = await res.json();
+        await refresh();
+        $('brSmbStatus').textContent = tr('{count} 件を共有ライブラリに追加しました。', 'Added {count} items.', { count: data.added?.length || 0 });
       }
-      await refresh();
-      $('brSmbStatus').textContent = tr('{label} から {count} 件を追加しました。', 'Added {count} items from {label}.', {
-        label: data.label || target,
-        count: data.added?.length || 0
-      });
-    } finally {
-      $('brSmbConnect').disabled = false;
-    }
-  };
+    };
+  }
 }
 async function connect() {
   if (sameComputer && location.hash.startsWith('#connect=')) {

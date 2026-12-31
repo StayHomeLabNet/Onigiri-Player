@@ -17,11 +17,16 @@
     <button data-purpose="meditation" type="button"><span class="view-symbol" aria-hidden="true">◎</span><span data-en="Meditation">瞑想</span></button>
     <button data-purpose="workout" type="button"><span class="view-symbol" aria-hidden="true">⚡</span><span data-en="Workout">筋トレ</span></button>
   </nav>
+  <div class="auto-header-tools" id="autoHeaderTools" hidden>
+    <button id="autoMediaTab" class="chrome-button" type="button" aria-pressed="false" data-en="Media">メディア</button>
+    <button id="autoAiTab" class="chrome-button" type="button" aria-pressed="false" data-en="AI and search">AI・検索</button>
+    <button id="autoAudioTab" class="chrome-button" type="button" aria-pressed="false" data-en="Sound and tuning">音響・調律</button>
+  </div>
   <div class="desktop-header-actions">
     <div class="open-menu">
       <button id="open" class="chrome-button" type="button" aria-label="ファイルを開く" data-en-aria="Open files" title="ファイルを開く" data-en-title="Open files"><span aria-hidden="true">＋</span><span class="open-label" data-en="Open files">開く</span></button>
       <details id="fileMenu">
-        <summary class="chrome-button" aria-label="ファイル" data-en-aria="File"><span aria-hidden="true">⌄</span></summary>
+        <summary class="chrome-button" aria-label="ファイル" data-en-aria="File"><svg class="menu-chevron" viewBox="0 0 12 8" width="11" height="7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 1.5L6 6l4.5-4.5"/></svg></summary>
         <div class="chrome-popover">
           <button id="openFiles" data-en="Open files">ファイルを開く</button>
           <button id="openFolder" data-en="Open folder">フォルダを開く</button>
@@ -417,8 +422,12 @@
         <section id="libraryPage" hidden>
           <div class="library-toolbar">
             <select id="group" aria-label="ライブラリを分類" data-en-aria="Group library"><option value="name" data-en="Tracks">曲</option><option value="artist" data-en="Artists">アーティスト</option><option value="album" data-en="Albums">アルバム</option></select>
-            <select id="librarySort" aria-label="並び順" data-en-aria="Sort order"><option value="name" data-en="Name">名前順</option><option value="added" data-en="Recently added">追加日順</option><option value="plays" data-en="Most played">再生回数順</option><option value="duration" data-en="Duration">長さ順</option><option value="favorite" data-en="Favorites first">お気に入り優先</option></select>
+            <select id="librarySort" aria-label="並び順" data-en-aria="Sort order"><option value="name" data-en="Name">名前順</option><option value="added" data-en="Recently added">追加日順</option><option value="plays" data-en="Most played">再生回数順</option><option value="duration" data-en="Duration">長さ順</option><option value="favorite" data-en="Favorites first">お気に入り優先</option><option value="ext" data-en="Format">形式順</option></select>
+            <button id="librarySortDir" type="button" aria-label="並び順を反転" data-en-aria="Toggle sort direction" title="昇順 / 降順" data-en-title="Ascending / Descending">↑</button>
             <select id="libraryFilterType" aria-label="種類で絞り込み" data-en-aria="Filter by type"><option value="all" data-en="All">すべて</option><option value="video" data-en="Video">動画</option><option value="audio" data-en="Audio">音楽</option><option value="favorites" data-en="Favorites">お気に入り</option><option value="unlisted" data-en="Not in playlist">プレイリスト未所属</option><option value="missing" data-en="Missing files">リンク切れ</option></select>
+            <select id="libraryViewMode" aria-label="表示方法" data-en-aria="View mode"><option value="list" data-en="List">リスト</option><option value="grid" data-en="Grid">グリッド</option><option value="compact" data-en="Compact">コンパクト</option></select>
+            <select id="libraryThumbSize" aria-label="表示サイズ" data-en-aria="Thumbnail size"><option value="small" data-en="Small">小</option><option value="medium" data-en="Medium" selected>中</option><option value="large" data-en="Large">大</option></select>
+            <select id="libraryInfoMode" aria-label="表示情報" data-en-aria="Info density"><option value="detailed" data-en="Detailed info">詳細表示</option><option value="simple" data-en="Simple info">簡易表示</option></select>
             <button id="libraryAddFiles" type="button" data-en="Open files">ファイルを追加</button>
           </div>
           <input id="libraryFilter" type="search" class="list-filter" placeholder="ライブラリを絞り込み…" data-en-placeholder="Filter library…" aria-label="ライブラリを絞り込み" data-en-aria="Filter library">
@@ -439,6 +448,10 @@
             <button id="shuffleQueue" data-en="Shuffle">シャッフル</button>
             <button id="clearQueue" data-en="Clear queue">消去</button>
             <label><span data-en="Repeat">リピート</span> <select id="repeat"><option value="off" data-en="Off">オフ</option><option value="one" data-en="Track">1曲</option><option value="all" data-en="Queue">全曲</option></select></label>
+            <select id="queueSort" aria-label="キューを並び替え" data-en-aria="Sort queue"><option value="" data-en="Sort queue…">並び替え…</option><option value="name" data-en="Name">名前順</option><option value="added" data-en="Recently added">追加日順</option><option value="duration" data-en="Duration">長さ順</option><option value="ext" data-en="Format">形式順</option></select>
+            <select id="queueViewMode" aria-label="表示方法" data-en-aria="View mode"><option value="list" data-en="List">リスト</option><option value="grid" data-en="Grid">グリッド</option><option value="compact" data-en="Compact">コンパクト</option></select>
+            <select id="queueThumbSize" aria-label="表示サイズ" data-en-aria="Thumbnail size"><option value="small" data-en="Small">小</option><option value="medium" data-en="Medium" selected>中</option><option value="large" data-en="Large">大</option></select>
+            <select id="queueInfoMode" aria-label="表示情報" data-en-aria="Info density"><option value="detailed" data-en="Detailed info">詳細表示</option><option value="simple" data-en="Simple info">簡易表示</option></select>
           </div>
           <input id="queueFilter" type="search" class="list-filter" placeholder="キューを絞り込み…" data-en-placeholder="Filter queue…" aria-label="キューを絞り込み" data-en-aria="Filter queue">
           <ul id="queueItems" class="items"></ul>

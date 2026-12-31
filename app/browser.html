@@ -103,19 +103,34 @@
           <div class="row"><button id="brDlnaToggle" type="button">📡 DLNA / UPnP</button><button id="brSmbToggle" type="button" data-en="🖧 SMB share">🖧 SMB 共有</button></div>
           <div id="brDlnaPanel" class="browser-net-panel" hidden>
             <div class="row"><select id="brDlnaServer" aria-label="DLNAサーバー" data-en-aria="DLNA server"></select><button id="brDlnaScan" type="button" data-en="Scan">検索</button><button id="brDlnaUp" type="button" data-en="Up">上へ</button><button id="brDlnaAddAll" type="button" data-en="Add all">すべて追加</button></div>
-            <p id="brDlnaStatus" class="browser-muted"></p>
+            <div id="brDlnaStatus" class="path-breadcrumbs"></div>
             <ul id="brDlnaList" class="items"></ul>
           </div>
           <div id="brSmbPanel" class="browser-net-panel" hidden>
-            <div id="brSmbMounts" class="row"></div>
-            <div class="browser-net-form">
-              <input id="brSmbTarget" type="text" placeholder="smb://192.168.1.10/media / \\\\nas\\media">
-              <input id="brSmbUser" type="text" placeholder="ユーザー名（任意）" data-en-placeholder="Username (optional)">
-              <input id="brSmbPass" type="password" placeholder="パスワード（任意）" data-en-placeholder="Password (optional)">
-              <button id="brSmbConnect" type="button" class="primary" data-en="Connect and Add">接続して追加</button>
+            <div id="brSmbConnectPane">
+              <div id="brSmbMounts" class="row"></div>
+              <div class="browser-net-form">
+                <input id="brSmbTarget" type="text" placeholder="smb://192.168.1.10/media / \\\\nas\\media">
+                <input id="brSmbUser" type="text" placeholder="ユーザー名（任意）" data-en-placeholder="Username (optional)">
+                <input id="brSmbPass" type="password" placeholder="パスワード（任意）" data-en-placeholder="Password (optional)">
+                <button id="brSmbConnect" type="button" class="primary" data-en="Connect and Browse">接続してブラウズ</button>
+              </div>
+            </div>
+            <div id="brSmbBrowsePane" hidden>
+              <div class="row"><button id="brSmbBack" type="button" data-en="Change share">接続先を変更</button><button id="brSmbUp" type="button" data-en="Up">上へ</button><button id="brSmbAddAll" type="button" data-en="Add all">すべて追加</button></div>
+              <div id="brSmbCrumbs" class="path-breadcrumbs"></div>
+              <ul id="brSmbList" class="items"></ul>
             </div>
             <p id="brSmbStatus" class="browser-muted"></p>
           </div>
+        </div>
+        <div class="row browser-lib-controls">
+          <select id="browserSort" aria-label="並び順" data-en-aria="Sort order"><option value="default" data-en="Default order">既定順</option><option value="name" data-en="Name">名前順</option><option value="type" data-en="Type">種類順</option></select>
+          <button id="browserSortDir" type="button" aria-label="並び順を反転" data-en-aria="Toggle sort direction" title="昇順 / 降順" data-en-title="Ascending / Descending">↑</button>
+          <select id="browserFilterType" aria-label="種類で絞り込み" data-en-aria="Filter by type"><option value="all" data-en="All">すべて</option><option value="video" data-en="Video">動画</option><option value="audio" data-en="Audio">音楽</option></select>
+          <select id="browserViewMode" aria-label="表示方法" data-en-aria="View mode"><option value="list" data-en="List">リスト</option><option value="grid" data-en="Grid">グリッド</option><option value="compact" data-en="Compact">コンパクト</option></select>
+          <select id="browserThumbSize" aria-label="表示サイズ" data-en-aria="Thumbnail size"><option value="small" data-en="Small">小</option><option value="medium" data-en="Medium" selected>中</option><option value="large" data-en="Large">大</option></select>
+          <select id="browserInfoMode" aria-label="表示情報" data-en-aria="Info density"><option value="detailed" data-en="Detailed info">詳細表示</option><option value="simple" data-en="Simple info">簡易表示</option></select>
         </div>
         <input id="browserFilter" type="search" class="list-filter" placeholder="ライブラリを絞り込み…" data-en-placeholder="Filter library…" aria-label="ライブラリを絞り込み" data-en-aria="Filter library"><ul id="library" class="items"></ul></section>
     </section>

@@ -353,8 +353,11 @@ async function registerDlnaItems({ items = [], serverName = 'DLNA', shareToLan =
   }
   return result;
 }
-async function connectSmbAndRegister({ target, username = '', password = '', watch = true, shareToLan = false } = {}) {
+async function connectSmbAndRegister({ target, username = '', password = '', watch = true, shareToLan = false, browseOnly = false } = {}) {
   const mounted = await smb.connectSmb({ target, username, password });
+  if (browseOnly) {
+    return { mountPath: mounted.mountPath, label: mounted.label, host: mounted.host, share: mounted.share, added: [] };
+  }
   const added = await registerFolder(mounted.mountPath, { includeSubfolders: true, maxFiles: 2000 });
   if (watch) {
     options.watchFolders = [...new Set([...(options.watchFolders || []), mounted.mountPath])];
@@ -370,7 +373,32 @@ async function connectSmbAndRegister({ target, username = '', password = '', wat
   if (window && !window.isDestroyed()) {
     window.webContents.send('libraryUpdated', {added, files: allFiles});
   }
-  return { mountPath: mounted.mountPath, label: mounted.label, added, files: allFiles };
+  return { mountPath: mounted.mountPath, label: mounted.label, host: mounted.host, share: mounted.share, added, files: allFiles };
+}
+async function registerSmbSelection({ paths = [], folderPath = '', rootPath = '', shareToLan = false, watch = false } = {}) {
+  let added = [];
+  if (folderPath) {
+    if (rootPath && !smb.isWithinRoot(rootPath, folderPath)) throw Error('Folder is outside SMB share.');
+    added = await registerFolder(folderPath, { includeSubfolders: false, maxFiles: 2000 });
+    if (watch) {
+      options.watchFolders = [...new Set([...(options.watchFolders || []), folderPath])];
+      syncWatchers();
+    }
+  } else if (Array.isArray(paths) && paths.length) {
+    const safePaths = rootPath ? paths.filter(p => smb.isWithinRoot(rootPath, p)) : paths;
+    added = await register(safePaths);
+  }
+  if (shareToLan && added.length) {
+    for (const item of added) shared.add(item.id);
+    loopback?.refreshShares();
+    lan?.refreshShares();
+  }
+  await persist();
+  const allFiles = [...files.values()].map(publicItem);
+  if (added.length && window && !window.isDestroyed()) {
+    window.webContents.send('libraryUpdated', {added, files: allFiles});
+  }
+  return { added, files: allFiles };
 }
 function handle(name, callback) {
   ipcMain.handle(name, (event,...args) => {
@@ -384,8 +412,8 @@ const start = async (address,protocol = options.lanProtocol === 'https' ? 'https
   const tls = protocol === 'https' ? await lanCertificate(app.getPath('userData'),address) : null;
   const server = await startServer({address,files,shared:() => shared,shareItem,state:() => playback,converter,tls,protocol,
     sessionMinutes:options.lanSessionMinutes ?? 120,codeMinutes:options.lanCodeMinutes ?? 10,conversion:() => Boolean(config().convert),
-    lanModes:() => ({relax:options.lanModes?.relax !== false,meditation:options.lanModes?.meditation !== false,workout:options.lanModes?.workout !== false}),
-    onDlnaAdd:registerDlnaItems,onSmbConnect:connectSmbAndRegister,
+    lanModes:() => ({video:options.lanModes?.video !== false,music:options.lanModes?.music !== false,relax:options.lanModes?.relax !== false,meditation:options.lanModes?.meditation !== false,workout:options.lanModes?.workout !== false}),
+    onDlnaAdd:registerDlnaItems,onSmbConnect:connectSmbAndRegister,onSmbAdd:registerSmbSelection,
     control:command => window?.webContents.send('control', command)});
   return Object.assign(server,{protocol,fingerprint:tls?.fingerprint,trustFingerprint:tls?.trustFingerprint,certificate:tls?.trust});
 };
@@ -943,6 +971,8 @@ app.whenReady().then(async () => {
   handle('dlnaAdd', payload => registerDlnaItems(payload));
   handle('smbMounts', () => smb.listMountedSmb());
   handle('smbConnect', payload => connectSmbAndRegister(payload));
+  handle('smbBrowse', ({rootPath, dirPath} = {}) => smb.browseSmbDirectory({rootPath, dirPath, extensions: mediaExtensions}));
+  handle('smbAdd', payload => registerSmbSelection(payload));
   handle('systemInfo', async () => {
     const cpus = os.cpus() || [];
     const totalMem = os.totalmem();

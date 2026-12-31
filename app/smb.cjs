@@ -220,10 +220,53 @@ async function connectSmb({ target, username = '', password = '', platform = pro
   }
 }
 
+const VIDEO_EXTS = new Set(['mp4', 'm4v', 'mov', 'webm', 'ogv', 'avi', 'wmv', 'ts', 'mpg', 'mpeg', 'mkv']);
+
+function isWithinRoot(rootPath, targetPath) {
+  const root = path.resolve(String(rootPath || ''));
+  const target = path.resolve(String(targetPath || ''));
+  if (!root || !target) return false;
+  const rel = path.relative(root, target);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+async function browseSmbDirectory({ rootPath, dirPath = '', extensions = [], fsImpl = fs } = {}) {
+  const root = path.resolve(String(rootPath || ''));
+  const target = dirPath ? path.resolve(String(dirPath)) : root;
+  if (!root || !isWithinRoot(root, target)) {
+    throw new Error('Folder path is outside the connected SMB share.');
+  }
+  const allowedExts = new Set((Array.isArray(extensions) ? extensions : []).map(e => String(e).toLowerCase()));
+  const entries = await fsImpl.readdir(target, { withFileTypes: true });
+  const folders = [];
+  const files = [];
+  for (const entry of entries) {
+    if (!entry.name || entry.name.startsWith('.')) continue;
+    const full = path.join(target, entry.name);
+    if (entry.isDirectory()) {
+      folders.push({ name: entry.name, path: full });
+    } else if (entry.isFile()) {
+      const ext = path.extname(entry.name).slice(1).toLowerCase();
+      if (allowedExts.size && !allowedExts.has(ext)) continue;
+      files.push({
+        name: entry.name,
+        path: full,
+        ext,
+        mediaType: VIDEO_EXTS.has(ext) ? 'video' : 'audio'
+      });
+    }
+  }
+  folders.sort((a, b) => a.name.localeCompare(b.name));
+  files.sort((a, b) => a.name.localeCompare(b.name));
+  return { path: target, rootPath: root, folders, files };
+}
+
 module.exports = {
   parseSmbTarget,
   parseMacMounts,
   listMountedSmb,
   connectSmb,
+  browseSmbDirectory,
+  isWithinRoot,
   isNetworkUncPath
 };

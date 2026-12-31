@@ -7,6 +7,7 @@ const path = require('node:path');
 const OnigiriSound = require('./sound-settings.js');
 const dlnaLib = require('./dlna.cjs');
 const smbLib = require('./smb.cjs');
+const { parseMetadata } = require('./metadata-parser.cjs');
 const types = {
   mp4:'video/mp4', m4v:'video/mp4', mov:'video/quicktime', webm:'video/webm', ogv:'video/ogg',
   mp3:'audio/mpeg', wav:'audio/wav', ogg:'audio/ogg', opus:'audio/ogg', flac:'audio/flac',
@@ -121,7 +122,7 @@ async function readJsonBody(req, maxBytes = 512) {
     return null;
   }
 }
-async function startServer({address, files, shared, state, control:dispatchControl, converter, tls, protocol = 'http', sessionMinutes = 120, codeMinutes = 10, now = Date.now, conversion = () => false, lanModes = () => ({relax:true,meditation:true,workout:true}), shareItem = id => files.get(id), onDlnaAdd, onSmbConnect}) {
+async function startServer({address, files, shared, state, control:dispatchControl, converter, tls, protocol = 'http', sessionMinutes = 120, codeMinutes = 10, now = Date.now, conversion = () => false, lanModes = () => ({video:true,music:true,relax:true,meditation:true,workout:true}), shareItem = id => files.get(id), onDlnaAdd, onSmbConnect, onSmbAdd}) {
   const desktopKey = randomBytes(32).toString('hex');
   const local = address === '127.0.0.1';
   if (!['http','https'].includes(protocol)) throw Error('Invalid LAN protocol.');
@@ -368,7 +369,7 @@ async function startServer({address, files, shared, state, control:dispatchContr
           const p = body?.purpose;
           const modes = lanModes();
           if (['video','music','relax','meditation','workout'].includes(p)) {
-            if (['relax','meditation','workout'].includes(p) && modes[p] === false) return send(403,{});
+            if (modes[p] === false) return send(403,{});
             if (!control({action,value:p})) return send(403,{});
             return send(200,{});
           }
@@ -438,7 +439,37 @@ async function startServer({address, files, shared, state, control:dispatchContr
             username:String(body.username || ''),
             password:String(body.password || ''),
             watch:Boolean(body.watch),
-            shareToLan:body.shareToLan !== false
+            shareToLan:body.shareToLan !== false,
+            browseOnly:Boolean(body.browseOnly)
+          });
+          return send(200,result);
+        } catch (error) {
+          return send(400,{error:error.message});
+        }
+      }
+      if (url.pathname === '/smb/browse' && sessions.get(session)?.control) {
+        const body = await readJsonBody(req, 4096);
+        if (!body?.rootPath) return send(400,{error:'Missing rootPath'});
+        try {
+          const result = await smbLib.browseSmbDirectory({
+            rootPath:String(body.rootPath),
+            dirPath:String(body.dirPath || ''),
+            extensions:Object.keys(types).filter(ext => ext !== 'vtt')
+          });
+          return send(200,result);
+        } catch (error) {
+          return send(400,{error:error.message});
+        }
+      }
+      if (url.pathname === '/smb/add' && sessions.get(session)?.control && onSmbAdd) {
+        const body = await readJsonBody(req, 65536);
+        try {
+          const result = await onSmbAdd({
+            paths:Array.isArray(body?.paths) ? body.paths.map(String) : [],
+            folderPath:String(body?.folderPath || ''),
+            rootPath:String(body?.rootPath || ''),
+            watch:Boolean(body?.watch),
+            shareToLan:body?.shareToLan !== false
           });
           return send(200,result);
         } catch (error) {
@@ -524,6 +555,21 @@ async function startServer({address, files, shared, state, control:dispatchContr
     if (url.pathname.startsWith('/media/')) {
       const id = url.pathname.slice(7);
       return allowed(session,id) ? media(files.get(id),id) : send(404,{});
+    }
+    if (url.pathname.startsWith('/artwork/')) {
+      const id = url.pathname.slice(9);
+      const item = files.get(id);
+      if (!allowed(session, id) || !item?.path) return send(404, {});
+      try {
+        const meta = await parseMetadata(item.path);
+        const match = /^data:(image\/[a-z0-9+.-]+);base64,(.+)$/i.exec(meta?.artworkDataUrl || '');
+        if (!match) return send(404, {});
+        const buf = Buffer.from(match[2], 'base64');
+        res.writeHead(200, { 'Content-Type': match[1], 'Content-Length': buf.length, 'Cache-Control': 'private, max-age=3600' });
+        return res.end(req.method === 'HEAD' ? undefined : buf);
+      } catch {
+        return send(404, {});
+      }
     }
     if (url.pathname.startsWith('/subtitles/')) {
       const id = url.pathname.slice(11);

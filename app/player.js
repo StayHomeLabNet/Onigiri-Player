@@ -17,7 +17,7 @@ const outputProfiles = {
   headphones:{crossfeed:35,width:100,compressor:0,reverb:8,lowCut:0},
   night:{crossfeed:40,width:95,compressor:45,reverb:0,lowCut:60}
 };
-const defaults = {purpose:'video',complexity:'standard',drawerOpen:true,drawerFull:false,drawerWidth:0,musicBrowseTab:'queue',tab:'queue',queueView:'queue',librarySort:'name',libraryFilterType:'all',language:OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language),theme:'dark',queue:[],index:-1,shuffle:false,history:[],positions:{},trackSettings:{},trackSoundMemory:{},albumSoundMemory:{},favorites:[],playCounts:{},visualizer:true,visualizerStyle:'spectrum',meditationStats:{sessions:0,minutes:0},meditationPresets:[],meditationHistory:[],workoutHistory:[],modeVisibility:{relax:true,meditation:true,workout:true},lanModes:{relax:true,meditation:true,workout:true},rampingPresets:[],panicKey:'',panicKeys:[],globalPanicKeys:[],customShortcuts:{},lastNonOneSpeed:1.5,panicDisplay:'black',panicText:'',panicImage:'',skippedVersion:'',lists:[],notes:[],metadata:{},presets:{},gearSoundProfiles:{},relaxScenes:[],mixerMutes:{},aiPromptHistory:[],audioDeviceId:'',deviceProfiles:{},deviceSoundProfiles:{},crossfadeSeconds:0,shadowingMode:false,watchFolders:[],folderIncludeSubfolders:false,folderMaxFiles:2000,trayOnClose:false,miniAlwaysOnTop:false,miniOpacity:1};
+const defaults = {purpose:'video',complexity:'standard',drawerOpen:true,drawerFull:false,drawerWidth:0,musicBrowseTab:'queue',tab:'queue',queueView:'queue',librarySort:'name',librarySortDir:'asc',libraryFilterType:'all',libraryView:'list',libraryThumbSize:'medium',libraryInfoMode:'detailed',queueViewMode:'list',queueThumbSize:'medium',queueInfoMode:'detailed',language:OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language),theme:'dark',queue:[],index:-1,shuffle:false,history:[],positions:{},trackSettings:{},trackSoundMemory:{},albumSoundMemory:{},favorites:[],playCounts:{},visualizer:true,visualizerStyle:'spectrum',meditationStats:{sessions:0,minutes:0},meditationPresets:[],meditationHistory:[],workoutHistory:[],modeVisibility:{video:true,music:true,relax:true,meditation:true,workout:true},autoModeLibrary:{group:'name',sort:'name',sortDir:'asc',filterType:'all',viewMode:'grid',thumbSize:'medium',infoMode:'detailed'},lanModes:{video:true,music:true,relax:true,meditation:true,workout:true},rampingPresets:[],panicKey:'',panicKeys:[],globalPanicKeys:[],customShortcuts:{},lastNonOneSpeed:1.5,panicDisplay:'black',panicText:'',panicImage:'',skippedVersion:'',lists:[],notes:[],metadata:{},presets:{},gearSoundProfiles:{},relaxScenes:[],mixerMutes:{},aiPromptHistory:[],audioDeviceId:'',deviceProfiles:{},deviceSoundProfiles:{},crossfadeSeconds:0,shadowingMode:false,watchFolders:[],folderIncludeSubfolders:false,folderMaxFiles:2000,trayOnClose:false,miniAlwaysOnTop:false,miniOpacity:1};
 const workoutPlans = {
   core:{name:'体幹を作る',nameEn:'Core stability',entries:[
     ['デッドバグ',30,'仰向けで腰を床に近づけ、呼吸を止めずに手足をゆっくり動かします。','Dead Bug','Lie on your back, keep your lower back pressed down, and move opposite arm and leg slowly while breathing.'],
@@ -88,6 +88,29 @@ const isVideoItem = item => {
   if (state?.metadata?.[item.id]?.hasVideo !== undefined) return Boolean(state.metadata[item.id].hasVideo);
   const ext = (item.ext || (item.name || '').split('.').pop() || '').toLowerCase();
   return VIDEO_FILE_EXTS.has(ext);
+};
+const isAutoMediaMode = () => purposes.every(p => state?.modeVisibility?.[p] === false);
+function applyAutoModeLibrary() {
+  const cfg = {...defaults.autoModeLibrary, ...(state?.autoModeLibrary || {})};
+  if ($('group')) $('group').value = cfg.group;
+  if ($('librarySort')) $('librarySort').value = cfg.sort;
+  if ($('libraryFilterType')) $('libraryFilterType').value = cfg.filterType;
+  if ($('libraryViewMode')) $('libraryViewMode').value = cfg.viewMode;
+  if ($('libraryThumbSize')) $('libraryThumbSize').value = cfg.thumbSize;
+  if ($('libraryInfoMode')) $('libraryInfoMode').value = cfg.infoMode;
+  state.librarySort = cfg.sort;
+  state.librarySortDir = cfg.sortDir === 'desc' ? 'desc' : 'asc';
+  state.libraryFilterType = cfg.filterType;
+  state.libraryView = cfg.viewMode;
+  state.libraryThumbSize = cfg.thumbSize;
+  state.libraryInfoMode = cfg.infoMode;
+  state.queueView = 'library';
+}
+const autoPurposeForItem = item => {
+  if (!item) return 'video';
+  if (item.youtube) return 'video';
+  if (current?.id === item.id && media && media.readyState >= 1) return media.videoWidth > 0 ? 'video' : 'music';
+  return isVideoItem(item) ? 'video' : 'music';
 };
 let soundPanel, audio, audioPending, fadePromise, timer, session, workoutSession, segment = [], sleepFactor = 1, replayRate, activeLan, guideAudio, guideAudioContext, guideAudioSource, subtitleToggleSelection = '';
 let breathAnimFrame = 0, sessionStarting = false, workoutStarting = false, lastWorkoutCacheProgress = null;
@@ -400,9 +423,180 @@ function mediaViewMenuItems(view) {
   return [];
 }
 function option(label,val) { return new Option(label,val); }
-function row(target,label,action,controls = []) {
+const thumbPending = new Set();
+const thumbFailed = new Set();
+const thumbQueue = [];
+let thumbRunning = false;
+
+function applyThumbToDom(id, dataUrl) {
+  if (!dataUrl) return;
+  for (const box of document.querySelectorAll(`.media-thumb-box[data-thumb-id="${CSS.escape(id)}"]`)) {
+    let img = box.querySelector('img');
+    if (!img) {
+      img = document.createElement('img');
+      img.alt = '';
+      box.append(img);
+    }
+    img.src = dataUrl;
+  }
+}
+
+function captureVideoThumb(item) {
+  return new Promise(resolve => {
+    if (!item || item.youtube || item.missing) return resolve('');
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'metadata';
+    let settled = false;
+    const finish = url => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timerId);
+      video.onloadeddata = null;
+      video.onseeked = null;
+      video.onerror = null;
+      video.removeAttribute('src');
+      video.load();
+      resolve(url || '');
+    };
+    const timerId = setTimeout(() => finish(''), 6000);
+    video.onerror = () => finish('');
+    video.onloadeddata = () => {
+      const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 10;
+      const target = Math.min(dur * 0.12, 8);
+      if (target <= 0.1) {
+        try {
+          const w = 240;
+          const h = Math.max(90, Math.round(w * (video.videoHeight || 9) / (video.videoWidth || 16)));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          canvas.getContext('2d').drawImage(video, 0, 0, w, h);
+          return finish(canvas.toDataURL('image/jpeg', 0.78));
+        } catch {
+          return finish('');
+        }
+      }
+      video.currentTime = target;
+    };
+    video.onseeked = () => {
+      try {
+        const w = 240;
+        const h = Math.max(90, Math.round(w * (video.videoHeight || 9) / (video.videoWidth || 16)));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        canvas.getContext('2d').drawImage(video, 0, 0, w, h);
+        finish(canvas.toDataURL('image/jpeg', 0.78));
+      } catch {
+        finish('');
+      }
+    };
+    video.src = item.url || localSource(item.id);
+  });
+}
+
+async function pumpThumbQueue() {
+  if (thumbRunning) return;
+  thumbRunning = true;
+  try {
+    while (thumbQueue.length) {
+      const id = thumbQueue.shift();
+      thumbPending.delete(id);
+      if (art.has(id) || thumbFailed.has(id)) continue;
+      const item = items.get(id);
+      if (!item || item.youtube || item.missing) continue;
+      try {
+        if (isVideoItem(item)) {
+          const dataUrl = await captureVideoThumb(item);
+          if (dataUrl) {
+            art.set(id, dataUrl);
+            applyThumbToDom(id, dataUrl);
+          } else {
+            thumbFailed.add(id);
+          }
+        } else {
+          await inspectItem(item, true);
+          if (art.has(id)) applyThumbToDom(id, art.get(id));
+          else thumbFailed.add(id);
+        }
+      } catch {
+        thumbFailed.add(id);
+      }
+      await new Promise(r => setTimeout(r, 35));
+    }
+  } finally {
+    thumbRunning = false;
+  }
+}
+
+function createThumbBox(item) {
+  const box = document.createElement('span');
+  box.className = 'media-thumb-box';
+  box.dataset.thumbId = item.id;
+  box.setAttribute('aria-hidden', 'true');
+  box.textContent = isVideoItem(item) ? '🎬' : '🎵';
+  if (art.has(item.id)) {
+    const img = document.createElement('img');
+    img.src = art.get(item.id);
+    img.alt = '';
+    box.append(img);
+  } else if (!item.youtube && !item.missing && !thumbPending.has(item.id) && !thumbFailed.has(item.id) && thumbQueue.length < 160) {
+    thumbPending.add(item.id);
+    thumbQueue.push(item.id);
+    pumpThumbQueue();
+  }
+  return box;
+}
+
+function formatItemMeta(item, infoMode = 'detailed') {
+  if (!item) return '';
+  const meta = state?.metadata?.[item.id];
+  const durText = Number.isFinite(meta?.duration) && meta.duration > 0 ? clock(meta.duration) : '';
+  if (infoMode === 'simple') return durText;
+  const parts = [];
+  if (durText) parts.push(durText);
+  if (meta?.artist) parts.push(meta.artist);
+  if (meta?.album) parts.push(meta.album);
+  const ext = (item.ext || (item.name || '').split('.').pop() || '').toUpperCase();
+  if (ext && ext.length <= 5) parts.push(ext);
+  const plays = state?.playCounts?.[item.id] || 0;
+  if (plays > 0) parts.push(tr('{count}回再生', '{count} plays', { count: plays }));
+  if (item.sourceType === 'dlna' || item.sourceType === 'smb') parts.push(item.sourceType.toUpperCase());
+  return parts.join(' · ');
+}
+
+function applyMetaToDom(id) {
+  const item = items.get(id);
+  if (!item) return;
+  for (const el of document.querySelectorAll(`.item-meta-line[data-meta-id="${CSS.escape(id)}"]`)) {
+    el.textContent = formatItemMeta(item, el.dataset.infoMode || 'detailed');
+  }
+}
+
+function row(target,label,action,controls = [],item = null,infoMode = 'detailed') {
   const li = document.createElement('li');
-  li.append(button(label,action,'item-name'),...controls);
+  if (item) li.append(createThumbBox(item));
+  const btn = button(item ? '' : label, action, 'item-name');
+  if (item) {
+    const titleSpan = document.createElement('span');
+    titleSpan.className = 'item-title';
+    titleSpan.textContent = label;
+    const metaSpan = document.createElement('span');
+    metaSpan.className = 'item-meta-line';
+    metaSpan.dataset.metaId = item.id;
+    metaSpan.dataset.infoMode = infoMode;
+    metaSpan.textContent = formatItemMeta(item, infoMode);
+    btn.append(titleSpan, metaSpan);
+  }
+  li.append(btn);
+  if (controls.length) {
+    const actionsRow = document.createElement('span');
+    actionsRow.className = 'item-actions-row';
+    actionsRow.append(...controls);
+    li.append(actionsRow);
+  }
   target.append(li);
   return li;
 }
@@ -748,9 +942,13 @@ function pollWorkout() {
   if (now >= currentWorkout.end) skipWorkout();
 }
 function renderMode() {
+  const autoMode = isAutoMediaMode();
   const simple = state.complexity === 'simple';
-  const drawer = !simple && !mini && state.drawerOpen;
-  const drawerFull = drawer && Boolean(state.drawerFull);
+  const drawer = autoMode ? !mini : (!simple && !mini && state.drawerOpen);
+  const drawerFull = autoMode
+    ? (drawer && (!current || Boolean(state.drawerFull)))
+    : (drawer && Boolean(state.drawerFull));
+  document.body.classList.toggle('auto-media-mode',autoMode);
   document.body.classList.toggle('simple',simple);
   document.body.classList.toggle('drawer-full',drawerFull);
   document.body.classList.toggle('advanced-controls',state.complexity === 'advanced');
@@ -781,13 +979,28 @@ function renderMode() {
   $('queueView').value = state.queueView;
   $('quickLanguage').value = state.language;
   renderFullscreen(fullScreen);
-  const isVisible = purpose => purpose === 'video' || purpose === 'music' || state.modeVisibility?.[purpose] !== false;
+  const isVisible = purpose => state.modeVisibility?.[purpose] !== false;
+  $('modes').hidden = autoMode;
+  if ($('autoHeaderTools')) $('autoHeaderTools').hidden = !autoMode;
   document.querySelectorAll('[data-purpose]').forEach(button => {
-    const visible = isVisible(button.dataset.purpose);
+    const visible = !autoMode && isVisible(button.dataset.purpose);
     button.hidden = !visible;
     button.setAttribute('aria-hidden',String(!visible));
   });
-  if (!isVisible(state.purpose)) state.purpose = purposes.find(isVisible) || 'video';
+  if (autoMode) {
+    if (!['queue','ai','audio'].includes(state.tab)) state.tab = 'queue';
+    if (!['video','music'].includes(state.purpose)) state.purpose = current ? autoPurposeForItem(current) : 'video';
+  } else if (!isVisible(state.purpose)) {
+    state.purpose = purposes.find(isVisible) || 'video';
+  }
+  $('autoMediaTab')?.setAttribute('aria-pressed',String(drawer && state.tab === 'queue'));
+  $('autoAiTab')?.setAttribute('aria-pressed',String(drawer && state.tab === 'ai'));
+  $('autoAudioTab')?.setAttribute('aria-pressed',String(drawer && state.tab === 'audio'));
+  document.querySelectorAll('#tabs [data-tab]').forEach(btn => {
+    const hideTab = autoMode && btn.dataset.tab !== 'queue';
+    btn.hidden = hideTab;
+    btn.setAttribute('aria-hidden',String(hideTab));
+  });
   for (const purpose of purposes) $(purpose === 'video' ? 'stage' : purpose).hidden = state.purpose !== purpose;
   for (const name of drawerPages) $(name).hidden = state.tab !== name;
   for (const name of queueViews) $(name === 'queue' ? 'queuePage' : name === 'library' ? 'libraryPage' : name).hidden = state.queueView !== name;
@@ -1044,6 +1257,20 @@ function renderLists() {
   if (favIds.length) $('smartLists').append(button(tr('★ お気に入り','★ Favorites')+` (${favIds.length})`,() => loadList(favIds)));
   const topIds = Object.entries(state.playCounts || {}).filter(([id,count]) => count > 0 && items.has(id)).sort((a,b) => b[1]-a[1]).slice(0,25).map(([id]) => id);
   if (topIds.length) $('smartLists').append(button(tr('よく再生する曲','Most played')+` (${topIds.length})`,() => loadList(topIds)));
+  const queueMode = state.queueViewMode || 'list';
+  const queueSize = state.queueThumbSize || 'medium';
+  const libMode = state.libraryView || 'list';
+  const libSize = state.libraryThumbSize || 'medium';
+  for (const [el, mode, size] of [
+    [$('queueItems'), queueMode, queueSize],
+    [$('historyItems'), queueMode, queueSize],
+    [$('library'), libMode, libSize]
+  ]) {
+    if (!el) continue;
+    el.classList.remove('view-list','view-grid','view-compact','thumb-small','thumb-medium','thumb-large');
+    el.classList.add('view-' + mode, 'thumb-' + size);
+  }
+  if ($('librarySortDir')) $('librarySortDir').textContent = state.librarySortDir === 'desc' ? '↓' : '↑';
   const queueFilter = value('queueFilter').trim().toLowerCase();
   state.queue.forEach((id,index) => {
     if (!matchesFilter(id,queueFilter)) return;
@@ -1051,7 +1278,7 @@ function renderLists() {
       ...(index !== state.index && state.index >= 0 ? [controlHint(button('⤵',() => playNext(id,index)),'次に再生','Play next')] : []),
       button('↑',() => move(index,index-1)),button('↓',() => move(index,index+1)),button('×',() => remove(index))
     ];
-    const li = row($('queueItems'),itemName(id),() => select(index),controls);
+    const li = row($('queueItems'),itemName(id),() => select(index),controls,items.get(id) || null,state.queueInfoMode || 'detailed');
     li.firstElementChild.setAttribute('aria-current',index === state.index);
     li.draggable = !queueFilter;
     li.ondragstart = event => { draggedIndex = index; event.dataTransfer.setData('text/plain',String(index)); };
@@ -1086,9 +1313,10 @@ function renderLists() {
     button('×',() => { if (confirm(tr('プレイリストを削除しますか？','Delete this playlist?'))) { state.lists.splice(index,1); if (editingPlaylistIndex === index) editingPlaylistIndex = -1; else if (editingPlaylistIndex > index) editingPlaylistIndex--; save(); renderLists(); } })
   ]));
   renderPlaylistEditor();
-  state.history.forEach(id => row($('historyItems'),itemName(id),() => enqueue([items.get(id)],true)));
+  state.history.forEach(id => row($('historyItems'),itemName(id),() => enqueue([items.get(id)],true),[],items.get(id) || null,state.queueInfoMode || 'detailed'));
   const group = value('group');
   const sortMode = $('librarySort') ? value('librarySort') : 'name';
+  const sortDir = state.librarySortDir === 'desc' ? -1 : 1;
   const filterType = $('libraryFilterType') ? value('libraryFilterType') : 'all';
   const libraryFilter = value('libraryFilter').trim().toLowerCase();
   const groupName = id => state.metadata[id]?.[group] || tr('未設定','Unknown');
@@ -1104,11 +1332,15 @@ function renderLists() {
       const g = groupName(a.id).localeCompare(groupName(b.id));
       if (g !== 0) return g;
     }
-    if (sortMode === 'added') return (b.addedAt || 0) - (a.addedAt || 0) || itemName(a.id).localeCompare(itemName(b.id));
-    if (sortMode === 'plays') return (state.playCounts?.[b.id] || 0) - (state.playCounts?.[a.id] || 0) || itemName(a.id).localeCompare(itemName(b.id));
-    if (sortMode === 'duration') return (state.metadata[b.id]?.duration || 0) - (state.metadata[a.id]?.duration || 0) || itemName(a.id).localeCompare(itemName(b.id));
-    if (sortMode === 'favorite') return Number(isFavorite(b.id)) - Number(isFavorite(a.id)) || itemName(a.id).localeCompare(itemName(b.id));
-    return itemName(a.id).localeCompare(itemName(b.id));
+    let cmp = 0;
+    if (sortMode === 'added') cmp = (b.addedAt || 0) - (a.addedAt || 0);
+    else if (sortMode === 'plays') cmp = (state.playCounts?.[b.id] || 0) - (state.playCounts?.[a.id] || 0);
+    else if (sortMode === 'duration') cmp = (state.metadata[b.id]?.duration || 0) - (state.metadata[a.id]?.duration || 0);
+    else if (sortMode === 'favorite') cmp = Number(isFavorite(b.id)) - Number(isFavorite(a.id));
+    else if (sortMode === 'ext') cmp = (a.ext || '').localeCompare(b.ext || '');
+    else cmp = itemName(a.id).localeCompare(itemName(b.id));
+    if (cmp === 0) cmp = itemName(a.id).localeCompare(itemName(b.id));
+    return cmp * sortDir;
   };
   const matchesType = item => {
     if (filterType === 'video') return isVideoItem(item);
@@ -1152,7 +1384,7 @@ function renderLists() {
       }
       if (item.missing) relocateLibraryItem(item.id);
       else enqueue([item],true);
-    },actions);
+    },actions,item,state.libraryInfoMode || 'detailed');
     const check = document.createElement('input');
     check.type = 'checkbox';
     check.className = 'library-check';
@@ -1982,6 +2214,13 @@ async function select(index,{reset = false,manual = true,position,autoplay = tru
     audio.fade.gain.setValueAtTime(1,time);
   }
   state.history = [item.id,...state.history.filter(id => id !== item.id)].slice(0,100);
+  if (isAutoMediaMode()) {
+    state.purpose = autoPurposeForItem(item);
+    state.tab = 'queue';
+    state.drawerOpen = true;
+    state.drawerFull = false;
+    renderMode();
+  }
   renderLists();
   refreshArt();
   save();
@@ -2016,6 +2255,10 @@ async function select(index,{reset = false,manual = true,position,autoplay = tru
     setSourceRate();
     if (!gapless?.active) seek(position ?? state.positions[item.id] ?? 0);
     state.metadata[item.id] = {...state.metadata[item.id], duration:Number.isFinite(media.duration) ? media.duration : (state.metadata[item.id]?.duration || 0)};
+    if (isAutoMediaMode() && !item.youtube) {
+      const nextPurpose = media.videoWidth > 0 ? 'video' : 'music';
+      if (state.purpose !== nextPurpose) { state.purpose = nextPurpose; renderMode(); }
+    }
     trackControls();
     refreshArt();
     updateTime();
@@ -2094,6 +2337,7 @@ function clearCurrent() {
   $('external').hidden = true;
   refreshArt();
   syncFavoriteButton();
+  if (isAutoMediaMode()) renderMode();
   renderLists();
   trackControls();
   updateTime();
@@ -2281,6 +2525,7 @@ async function inspectItem(item, cover = false) {
     updateAudio();
   }
   renderMusicBrowser();
+  applyMetaToDom(item.id);
   save();
   if (cover && info.artwork !== undefined && !art.has(item.id)) {
     const image = await api.extract(item.id,info.artwork,true);
@@ -3903,7 +4148,8 @@ async function openDlna() {
   upBtn.disabled = true;
   topRow.append(serverSelect, rescanBtn, upBtn);
 
-  const info = element('p', tr('LAN内のDLNA / UPnPサーバーを検索中…', 'Searching for DLNA / UPnP servers on LAN…'), 'hint');
+  const info = element('div', null, 'path-breadcrumbs');
+  info.textContent = tr('LAN内のDLNA / UPnPサーバーを検索中…', 'Searching for DLNA / UPnP servers on LAN…');
   const listEl = document.createElement('ul');
   listEl.className = 'items';
   listEl.style.maxHeight = '280px';
@@ -3926,12 +4172,31 @@ async function openDlna() {
   let currentItems = [];
   const selectedUrls = new Set();
 
+  const renderBreadcrumbs = (container, prefix, stackList, count, onSelect) => {
+    container.replaceChildren();
+    if (prefix) container.append(element('span', `${prefix} · `));
+    stackList.forEach((node, idx) => {
+      if (idx > 0) container.append(element('span', '/'));
+      const isLast = idx === stackList.length - 1;
+      const crumb = button(node.title, () => {
+        if (!isLast) onSelect(idx);
+      }, 'crumb-btn');
+      crumb.type = 'button';
+      if (isLast) crumb.setAttribute('aria-current', 'location');
+      container.append(crumb);
+    });
+    if (Number.isFinite(count)) container.append(element('span', ` (${count})`));
+  };
+
   const renderFolder = ({ containers = [], items = [] }) => {
     currentItems = items;
     upBtn.disabled = stack.length <= 1;
     addAllBtn.disabled = !items.length;
     listEl.replaceChildren();
-    info.textContent = `${activeServer?.name || 'DLNA'} · ${stack.map(s => s.title).join(' / ')} (${containers.length + items.length})`;
+    renderBreadcrumbs(info, activeServer?.name || 'DLNA', stack, containers.length + items.length, idx => {
+      stack = stack.slice(0, idx + 1);
+      loadFolder(stack[idx]);
+    });
     for (const c of containers) {
       const li = document.createElement('li');
       const btn = button(`📁 ${c.title}`, () => {
@@ -4038,16 +4303,18 @@ async function openDlna() {
 }
 async function openSmb() {
   const wrap = element('div', null, 'settings-pane');
+
+  // Step 1: Connect form
+  const connectPane = element('div', null, 'settings-pane');
   const targetInput = textInput('text');
-  targetInput.required = true;
   targetInput.placeholder = api.platform === 'win32' ? '\\\\192.168.1.10\\media / smb://nas/media' : 'smb://192.168.1.10/media';
   const userInput = textInput('text');
   userInput.placeholder = tr('ゲスト接続時は空欄', 'Leave blank for guest');
   const passInput = textInput('password');
   passInput.placeholder = tr('パスワード（任意）', 'Password (optional)');
-  const watchCb = document.createElement('input');
-  watchCb.type = 'checkbox';
-  watchCb.checked = true;
+  const connectMsg = element('p', '', 'hint');
+  const connectBtn = button(tr('接続してブラウズ', 'Connect & Browse'), () => connectAndBrowse(), 'primary');
+  connectBtn.type = 'button';
 
   const mountsBox = element('div', null, 'settings-pane');
   api.smbMounts?.().then(list => {
@@ -4055,39 +4322,219 @@ async function openSmb() {
     mountsBox.append(element('p', tr('接続済みのSMB共有:', 'Mounted SMB shares:'), 'hint'));
     const row = element('div', null, 'row');
     for (const m of list) {
-      row.append(button(`${m.host}/${m.share}`, () => {
+      const mb = button(`${m.host}/${m.share}`, () => {
         targetInput.value = `smb://${m.host}/${m.share}`;
-      }));
+        connectAndBrowse();
+      });
+      mb.type = 'button';
+      row.append(mb);
     }
     mountsBox.append(row);
   }).catch(() => {});
 
-  wrap.append(
+  connectPane.append(
     labelled(tr('共有パスまたはURL (smb:// または \\\\host\\share)', 'Share URL or UNC path (smb:// or \\\\host\\share)'), targetInput),
     labelled(tr('ユーザー名（任意）', 'Username (optional)'), userInput),
     labelled(tr('パスワード（任意）', 'Password (optional)'), passInput),
-    labelled(tr('監視フォルダに登録して再起動後も読み込む', 'Add as watched folder'), watchCb),
+    connectBtn,
+    connectMsg,
     mountsBox
   );
-  if (!await modal(tr('SMB 共有フォルダを接続', 'Connect SMB share'), wrap)) return;
-  status(tr('SMB共有に接続中…', 'Connecting to SMB share…'));
-  try {
-    const res = await api.smbConnect({
-      target: targetInput.value.trim(),
-      username: userInput.value.trim(),
-      password: passInput.value,
-      watch: watchCb.checked
-    });
-    if (res?.files) await syncLibraryFiles(res.files);
-    if (res?.added?.length) {
-      addFilesToLibrary(res.added);
-      status(tr('{label} から {count} 件を追加しました。', 'Added {count} items from {label}.', { label: res.label, count: res.added.length }), 3500);
-    } else {
-      status(tr('{label} に接続しました（メディアファイルは見つかりませんでした）。', 'Connected to {label} (no media files found).', { label: res?.label || '' }), 3500);
+
+  // Step 2: Folder browser
+  const browsePane = element('div', null, 'settings-pane');
+  browsePane.hidden = true;
+  const navRow = element('div', null, 'row');
+  const backConnectBtn = button(tr('接続先を変更', 'Change share'), () => {
+    browsePane.hidden = true;
+    connectPane.hidden = false;
+  });
+  backConnectBtn.type = 'button';
+  const upBtn = button(tr('上へ', 'Up'), () => {
+    if (stack.length > 1) {
+      stack.pop();
+      loadSmbDir(stack[stack.length - 1].path);
     }
-  } catch (error) {
-    status(tr('SMB接続に失敗しました: ', 'SMB connection failed: ') + error.message, 5000);
+  });
+  upBtn.type = 'button';
+  navRow.append(backConnectBtn, upBtn);
+
+  const crumbsEl = element('div', null, 'path-breadcrumbs');
+  const listEl = document.createElement('ul');
+  listEl.className = 'items';
+  listEl.style.maxHeight = '280px';
+  listEl.style.overflow = 'auto';
+
+  const watchCb = document.createElement('input');
+  watchCb.type = 'checkbox';
+  watchCb.checked = false;
+  const addAllBtn = button(tr('このフォルダをすべて追加', 'Add all in folder'), async () => {
+    if (!currentDirPath) return;
+    addAllBtn.disabled = true;
+    try {
+      const res = await api.smbAdd({ folderPath: currentDirPath, rootPath, watch: watchCb.checked });
+      if (res?.files) await syncLibraryFiles(res.files);
+      if (res?.added?.length) addFilesToLibrary(res.added);
+      $('modal').close('cancel');
+    } finally {
+      addAllBtn.disabled = false;
+    }
+  });
+  addAllBtn.type = 'button';
+  const actionRow = element('div', null, 'row');
+  actionRow.append(addAllBtn, labelled(tr('監視フォルダにも登録', 'Also watch folder'), watchCb));
+  browsePane.append(navRow, crumbsEl, listEl, actionRow);
+  wrap.append(connectPane, browsePane);
+
+  let rootPath = '';
+  let rootLabel = '';
+  let currentDirPath = '';
+  let currentFiles = [];
+  let stack = [];
+  const selectedPaths = new Set();
+
+  const renderCrumbs = count => {
+    crumbsEl.replaceChildren();
+    stack.forEach((node, idx) => {
+      if (idx > 0) crumbsEl.append(element('span', '/'));
+      const isLast = idx === stack.length - 1;
+      const crumb = button(node.title, () => {
+        if (!isLast) {
+          stack = stack.slice(0, idx + 1);
+          loadSmbDir(stack[idx].path);
+        }
+      }, 'crumb-btn');
+      crumb.type = 'button';
+      if (isLast) crumb.setAttribute('aria-current', 'location');
+      crumbsEl.append(crumb);
+    });
+    crumbsEl.append(element('span', ` (${count})`));
+  };
+
+  const loadSmbDir = async dirPath => {
+    upBtn.disabled = stack.length <= 1;
+    addAllBtn.disabled = true;
+    listEl.replaceChildren(element('li', tr('読み込み中…', 'Loading…')));
+    try {
+      const data = await api.smbBrowse({ rootPath, dirPath });
+      currentDirPath = data.path;
+      currentFiles = data.files || [];
+      addAllBtn.disabled = !currentFiles.length;
+      renderCrumbs((data.folders?.length || 0) + currentFiles.length);
+      listEl.replaceChildren();
+      for (const f of data.folders || []) {
+        const li = document.createElement('li');
+        const btn = button(`📁 ${f.name}`, () => {
+          stack.push({ path: f.path, title: f.name });
+          loadSmbDir(f.path);
+        });
+        btn.type = 'button';
+        btn.style.width = '100%';
+        btn.style.textAlign = 'left';
+        li.append(btn);
+        listEl.append(li);
+      }
+      for (const file of currentFiles) {
+        const li = document.createElement('li');
+        const row = element('div', null, 'row');
+        row.style.width = '100%';
+        row.style.justifyContent = 'space-between';
+        const checkLabel = element('label', null, 'row');
+        checkLabel.style.flex = '1';
+        checkLabel.style.minWidth = '0';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = selectedPaths.has(file.path);
+        cb.onchange = () => {
+          if (cb.checked) selectedPaths.add(file.path);
+          else selectedPaths.delete(file.path);
+        };
+        const nameSpan = element('span', `${file.mediaType === 'video' ? '🎬' : '🎵'} ${file.name}`);
+        nameSpan.style.flex = '1';
+        checkLabel.append(cb, nameSpan);
+        const playNow = button(tr('再生', 'Play'), async e => {
+          e.preventDefault();
+          e.stopPropagation();
+          playNow.disabled = true;
+          try {
+            const res = await api.smbAdd({ paths: [file.path], rootPath });
+            if (res?.files) await syncLibraryFiles(res.files);
+            $('modal').close('cancel');
+            if (res?.added?.length) await enqueue(res.added, true);
+          } finally {
+            playNow.disabled = false;
+          }
+        });
+        playNow.type = 'button';
+        row.append(checkLabel, playNow);
+        li.append(row);
+        listEl.append(li);
+      }
+      if (!data.folders?.length && !currentFiles.length) {
+        listEl.append(element('li', tr('表示できるフォルダやメディアがありません。', 'No folders or media files found here.')));
+      }
+    } catch (error) {
+      listEl.replaceChildren(element('li', tr('読み込みエラー: ', 'Load error: ') + error.message));
+    }
+  };
+
+  const connectAndBrowse = async () => {
+    const target = targetInput.value.trim();
+    if (!target) {
+      connectMsg.textContent = tr('共有パスまたはURLを入力してください。', 'Enter an SMB URL or UNC path.');
+      return false;
+    }
+    connectBtn.disabled = true;
+    connectMsg.textContent = tr('SMB共有に接続中…', 'Connecting to SMB share…');
+    try {
+      const res = await api.smbConnect({
+        target,
+        username: userInput.value.trim(),
+        password: passInput.value,
+        browseOnly: true
+      });
+      rootPath = res.mountPath;
+      rootLabel = res.label || `${res.host}/${res.share}`;
+      stack = [{ path: rootPath, title: rootLabel }];
+      connectMsg.textContent = '';
+      connectPane.hidden = true;
+      browsePane.hidden = false;
+      await loadSmbDir(rootPath);
+      return true;
+    } catch (error) {
+      connectMsg.textContent = tr('接続に失敗しました: ', 'Connection failed: ') + error.message;
+      return false;
+    } finally {
+      connectBtn.disabled = false;
+    }
+  };
+
+  if (!await modal(tr('SMB 共有フォルダを接続', 'Connect SMB share'), wrap)) return;
+  if (browsePane.hidden) {
+    if (!targetInput.value.trim()) return;
+    status(tr('SMB共有に接続中…', 'Connecting to SMB share…'));
+    try {
+      const res = await api.smbConnect({
+        target: targetInput.value.trim(),
+        username: userInput.value.trim(),
+        password: passInput.value,
+        watch: watchCb.checked
+      });
+      if (res?.files) await syncLibraryFiles(res.files);
+      if (res?.added?.length) {
+        addFilesToLibrary(res.added);
+        status(tr('{label} から {count} 件を追加しました。', 'Added {count} items from {label}.', { label: res.label, count: res.added.length }), 3500);
+      }
+    } catch (error) {
+      status(tr('SMB接続に失敗しました: ', 'SMB connection failed: ') + error.message, 5000);
+    }
+    return;
   }
+  const chosen = [...selectedPaths];
+  if (!chosen.length) return;
+  const res = await api.smbAdd({ paths: chosen, rootPath });
+  if (res?.files) await syncLibraryFiles(res.files);
+  if (res?.added?.length) addFilesToLibrary(res.added);
 }
 function qrImage(text) {
   const qr = qrcode(0,'M');
@@ -4332,10 +4779,15 @@ async function sharing() {
     updateDevices().catch(error => status(error.message));
     updateConnectionInfo().catch(error => status(error.message));
   },1000) : null;
+  const lanSettingsBtn = button(tr('⚙ LAN設定を開く','⚙ LAN settings'),() => {
+    $('modal').close('cancel');
+    openSettings('lan');
+  });
+  lanSettingsBtn.type = 'button';
   const secureLan = (activeLan?.protocol || state.lanProtocol) === 'https';
-  const accepted = await modal(tr('ブラウザ・LAN共有','Browser and LAN sharing'),labelled(tr('ネットワーク','Network'),network),
+  const accepted = await modal(tr('ブラウザ・LAN共有','Browser and LAN sharing'),labelled(tr('ネットワーク','Network'),network),lanSettingsBtn,
       element('p',secureLan ? tr('LAN共有はHTTPSで暗号化されます。初回はホストの証明書を確認してください。証明書が一致しない場合は接続しないでください。','LAN sharing is encrypted with HTTPS. Verify the host certificate on first connection. Do not connect if the certificate does not match.') :
-        tr('LAN共有はHTTP通信です。証明書なしで接続できますが、通信は暗号化されません。設定の「全般・表示」でHTTPSに変更できます。','LAN sharing uses HTTP. No certificate is needed, but traffic is not encrypted. Select HTTPS in Settings → General & display to encrypt traffic.'),'lan-security-warning'),
+        tr('LAN共有はHTTP通信です。証明書なしで接続できますが、通信は暗号化されません。設定の「LAN共有」でHTTPSに変更できます。','LAN sharing uses HTTP. No certificate is needed, but traffic is not encrypted. Select HTTPS in Settings → LAN sharing to encrypt traffic.'),'lan-security-warning'),
       connection,devices,labelled(tr('表示する項目','Show items'),picker),selectionHint,selectShown,clearSelection,shareList);
   if (deviceTimer) clearInterval(deviceTimer);
   clearTimeout(urlCopyTimer);
@@ -4643,9 +5095,33 @@ function wire() {
     external:() => api.youtube(current.youtube),browser:() => { $('lanPopover').hidePopover(); return api.browser(); },sharing,
     fullscreen,stageFullscreen:fullscreen,theaterExit:fullscreen,
     drawerToggle:() => {
-      if (!state.drawerOpen) { state.drawerOpen = true; state.drawerFull = false; }
-      else if (!state.drawerFull) { state.drawerFull = true; }
-      else { state.drawerOpen = false; state.drawerFull = false; }
+      if (isAutoMediaMode()) {
+        state.drawerOpen = true;
+        state.drawerFull = !state.drawerFull;
+      } else {
+        if (!state.drawerOpen) { state.drawerOpen = true; state.drawerFull = false; }
+        else if (!state.drawerFull) { state.drawerFull = true; }
+        else { state.drawerOpen = false; state.drawerFull = false; }
+      }
+      renderMode(); save();
+    },
+    autoMediaTab:() => {
+      if (state.tab !== 'queue') {
+        state.tab = 'queue';
+      } else if (current) {
+        state.drawerFull = !state.drawerFull;
+      }
+      state.drawerOpen = true;
+      renderMode(); save();
+    },
+    autoAiTab:() => {
+      state.tab = 'ai';
+      state.drawerOpen = true;
+      renderMode(); save();
+    },
+    autoAudioTab:() => {
+      state.tab = 'audio';
+      state.drawerOpen = true;
       renderMode(); save();
     },
     exitSimple:() => { chooseLevel('standard'); $('complexity').querySelector('[data-mode=standard]').focus(); },
@@ -4963,7 +5439,7 @@ function wire() {
   };
   $('tabs').onclick = event => {
     const tab = event.target.closest('[data-tab]')?.dataset.tab;
-    if (tab) { state.tab = tab; renderMode(); save(); }
+    if (tab && (!isAutoMediaMode() || tab === 'queue')) { state.tab = tab; renderMode(); save(); }
   };
   $('queueView').onchange = () => { state.queueView = value('queueView'); renderMode(); save(); };
   for (const control of document.querySelectorAll('[data-media-view]')) {
@@ -5061,7 +5537,30 @@ function wire() {
   }
   $('libraryAddFiles').onclick = () => open().catch(error => status(error.message));
   if ($('librarySort')) $('librarySort').onchange = () => { state.librarySort = value('librarySort'); renderLists(); save(); };
+  if ($('librarySortDir')) $('librarySortDir').onclick = () => { state.librarySortDir = state.librarySortDir === 'desc' ? 'asc' : 'desc'; renderLists(); save(); };
   if ($('libraryFilterType')) $('libraryFilterType').onchange = () => { state.libraryFilterType = value('libraryFilterType'); renderLists(); save(); };
+  if ($('libraryViewMode')) $('libraryViewMode').onchange = () => { state.libraryView = value('libraryViewMode'); renderLists(); save(); };
+  if ($('libraryThumbSize')) $('libraryThumbSize').onchange = () => { state.libraryThumbSize = value('libraryThumbSize'); renderLists(); save(); };
+  if ($('libraryInfoMode')) $('libraryInfoMode').onchange = () => { state.libraryInfoMode = value('libraryInfoMode'); renderLists(); save(); };
+  if ($('queueViewMode')) $('queueViewMode').onchange = () => { state.queueViewMode = value('queueViewMode'); renderLists(); save(); };
+  if ($('queueThumbSize')) $('queueThumbSize').onchange = () => { state.queueThumbSize = value('queueThumbSize'); renderLists(); save(); };
+  if ($('queueInfoMode')) $('queueInfoMode').onchange = () => { state.queueInfoMode = value('queueInfoMode'); renderLists(); save(); };
+  if ($('queueSort')) $('queueSort').onchange = () => {
+    const mode = value('queueSort');
+    if (!mode || state.queue.length < 2) { $('queueSort').value = ''; return; }
+    const activeId = current?.id || state.queue[state.index];
+    state.queue.sort((aId, bId) => {
+      const a = items.get(aId), b = items.get(bId);
+      if (mode === 'added') return ((b?.addedAt || 0) - (a?.addedAt || 0)) || itemName(aId).localeCompare(itemName(bId));
+      if (mode === 'duration') return ((state.metadata[bId]?.duration || 0) - (state.metadata[aId]?.duration || 0)) || itemName(aId).localeCompare(itemName(bId));
+      if (mode === 'ext') return (a?.ext || '').localeCompare(b?.ext || '') || itemName(aId).localeCompare(itemName(bId));
+      return itemName(aId).localeCompare(itemName(bId));
+    });
+    if (activeId) state.index = state.queue.indexOf(activeId);
+    $('queueSort').value = '';
+    renderLists();
+    save();
+  };
   if ($('bulkSelectAll')) $('bulkSelectAll').onclick = () => { lastCatalogIds.forEach(id => selectedLibraryIds.add(id)); renderLists(); };
   if ($('bulkClear')) $('bulkClear').onclick = () => { selectedLibraryIds.clear(); renderLists(); };
   if ($('bulkAddQueue')) $('bulkAddQueue').onclick = () => { appendToQueue([...selectedLibraryIds]); selectedLibraryIds.clear(); renderLists(); };
@@ -5932,6 +6431,13 @@ function wire() {
   syncVisualizerVisibility();
   if ($('librarySort') && state.librarySort) $('librarySort').value = state.librarySort;
   if ($('libraryFilterType') && state.libraryFilterType) $('libraryFilterType').value = state.libraryFilterType;
+  if ($('libraryViewMode') && state.libraryView) $('libraryViewMode').value = state.libraryView;
+  if ($('libraryThumbSize') && state.libraryThumbSize) $('libraryThumbSize').value = state.libraryThumbSize;
+  if ($('libraryInfoMode') && state.libraryInfoMode) $('libraryInfoMode').value = state.libraryInfoMode;
+  if ($('queueViewMode') && state.queueViewMode) $('queueViewMode').value = state.queueViewMode;
+  if ($('queueThumbSize') && state.queueThumbSize) $('queueThumbSize').value = state.queueThumbSize;
+  if ($('queueInfoMode') && state.queueInfoMode) $('queueInfoMode').value = state.queueInfoMode;
+  if (isAutoMediaMode()) applyAutoModeLibrary();
   if ($('crossfadeSeconds')) $('crossfadeSeconds').value = String(state.crossfadeSeconds || 0);
   if ($('shadowingMode')) $('shadowingMode').checked = Boolean(state.shadowingMode);
   if ($('autoDeviceProfile')) $('autoDeviceProfile').checked = Boolean(state.autoDeviceProfile);

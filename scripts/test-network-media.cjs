@@ -302,3 +302,33 @@ test('LAN SSE /events and /state?mirror=1 stream host state and respect share sc
     server.close();
   }
 });
+
+test('SMB browseSmbDirectory lists folders and media files and blocks traversal outside root', async () => {
+  const fs = require('node:fs/promises');
+  const os = require('node:os');
+  const path = require('node:path');
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'onigiri-smb-browse-'));
+  try {
+    await fs.mkdir(path.join(root, 'Anime'));
+    await fs.mkdir(path.join(root, '.hidden'));
+    await fs.writeFile(path.join(root, 'song.flac'), '');
+    await fs.writeFile(path.join(root, 'notes.txt'), '');
+    await fs.writeFile(path.join(root, 'Anime', 'ep01.mp4'), '');
+
+    const top = await smb.browseSmbDirectory({ rootPath: root, extensions: ['mp4', 'flac'] });
+    assert.deepEqual(top.folders.map(f => f.name), ['Anime']);
+    assert.deepEqual(top.files.map(f => ({ name: f.name, mediaType: f.mediaType })), [{ name: 'song.flac', mediaType: 'audio' }]);
+
+    const sub = await smb.browseSmbDirectory({ rootPath: root, dirPath: path.join(root, 'Anime'), extensions: ['mp4', 'flac'] });
+    assert.equal(sub.files.length, 1);
+    assert.equal(sub.files[0].name, 'ep01.mp4');
+    assert.equal(sub.files[0].mediaType, 'video');
+
+    await assert.rejects(
+      () => smb.browseSmbDirectory({ rootPath: root, dirPath: path.dirname(root), extensions: ['mp4'] }),
+      /outside/
+    );
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
