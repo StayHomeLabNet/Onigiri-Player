@@ -384,6 +384,12 @@ html:has(.browser-app),.browser-app {width:100%;max-width:100%;overflow-x:clip}
 .sound-rack .sound-effects input[type=range] {width:100%;min-width:0;max-width:none;margin:0}
 .sound-effects output {color:var(--muted);font-size:.82rem;min-width:3rem;text-align:right}
 .sound-tool-actions {display:flex;flex-wrap:wrap;align-items:center;gap:.45rem}
+.browser-net-tools {margin:.55rem 0 .2rem;display:grid;gap:.5rem}
+.browser-net-panel {padding:.65rem;background:var(--bg);border:1px solid var(--line);border-radius:10px;display:grid;gap:.5rem}
+.browser-net-panel .items {max-height:220px;overflow:auto}
+.browser-net-form {display:grid;gap:.42rem}
+.browser-net-form input {width:100%}
+.source-badge {display:inline-block;margin-left:.45rem;padding:.05rem .38rem;border-radius:6px;font-size:.72rem;font-weight:700;background:var(--soft);border:1px solid var(--line);color:var(--accent);vertical-align:middle}
 .sound-action-btn {padding:.22rem .55rem;font-size:.78rem}
 .sound-action-btn[aria-pressed="true"] {border-color:var(--accent);background:color-mix(in srgb,var(--accent) 18%,var(--surface));color:var(--accent);font-weight:700}
 .sound-fx-preset-row {display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}

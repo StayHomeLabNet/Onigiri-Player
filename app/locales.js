@@ -690,6 +690,16 @@ const OnigiriLocale = (() => {
     "Fireplace calm": ["壁炉休憩", "壁爐休憩", "벽난로 휴식", "Calma junto al fuego", "Calme au coin du feu", "Kaminruhe"],
     "Ocean drift": ["海浪深呼吸", "海浪深呼吸", "파도 깊은 호흡", "Brisa marina", "Dérive océanique", "Meeresrauschen"],
     "Deep forest": ["深林静谧", "深林靜謐", "깊은 숲", "Bosque profundo", "Forêt profonde", "Tiefer Wald"],
+    "Open DLNA / UPnP": ["打开 DLNA / UPnP", "開啟 DLNA / UPnP", "DLNA / UPnP 열기", "Abrir DLNA / UPnP", "Ouvrir DLNA / UPnP", "DLNA / UPnP öffnen"],
+    "Connect SMB share": ["连接 SMB 共享", "連線 SMB 共用", "SMB 공유 연결", "Conectar recurso SMB", "Connecter un partage SMB", "SMB-Freigabe verbinden"],
+    "🖧 SMB share": ["🖧 SMB 共享", "🖧 SMB 共用", "🖧 SMB 공유", "🖧 Recurso SMB", "🖧 Partage SMB", "🖧 SMB-Freigabe"],
+    "DLNA server": ["DLNA 服务器", "DLNA 伺服器", "DLNA 서버", "Servidor DLNA", "Serveur DLNA", "DLNA-Server"],
+    "Scan": ["扫描", "掃描", "검색", "Buscar", "Rechercher", "Suchen"],
+    "Up": ["上一级", "上一層", "위로", "Subir", "Remonter", "Nach oben"],
+    "Add all": ["全部添加", "全部加入", "모두 추가", "Añadir todo", "Tout ajouter", "Alle hinzufügen"],
+    "Username (optional)": ["用户名（可选）", "使用者名稱（選填）", "사용자 이름(선택)", "Usuario (opcional)", "Nom d’utilisateur (facultatif)", "Benutzername (optional)"],
+    "Password (optional)": ["密码（可选）", "密碼（選填）", "비밀번호(선택)", "Contraseña (opcional)", "Mot de passe (facultatif)", "Passwort (optional)"],
+    "Connect and Add": ["连接并添加", "連線並加入", "연결 및 추가", "Conectar y añadir", "Connecter et ajouter", "Verbinden & hinzufügen"],
   });
 
   function supported(locale) { return typeof locale === 'string' && Object.hasOwn(names,locale); }

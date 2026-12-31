@@ -92,7 +92,26 @@
           </details>
         </div>
       </div>
-      <section class="panel browser-library"><div class="section-heading"><h2 data-en="Shared library">共有ライブラリ</h2><div class="row"><button id="playAllLocal" type="button" data-en="Play all">すべて再生</button><button id="refresh" data-en="Refresh">更新</button></div></div><input id="browserFilter" type="search" class="list-filter" placeholder="ライブラリを絞り込み…" data-en-placeholder="Filter library…" aria-label="ライブラリを絞り込み" data-en-aria="Filter library"><ul id="library" class="items"></ul></section>
+      <section class="panel browser-library"><div class="section-heading"><h2 data-en="Shared library">共有ライブラリ</h2><div class="row"><button id="playAllLocal" type="button" data-en="Play all">すべて再生</button><button id="refresh" data-en="Refresh">更新</button></div></div>
+        <div id="browserNetworkTools" class="browser-net-tools" hidden>
+          <div class="row"><button id="brDlnaToggle" type="button">📡 DLNA / UPnP</button><button id="brSmbToggle" type="button" data-en="🖧 SMB share">🖧 SMB 共有</button></div>
+          <div id="brDlnaPanel" class="browser-net-panel" hidden>
+            <div class="row"><select id="brDlnaServer" aria-label="DLNAサーバー" data-en-aria="DLNA server"></select><button id="brDlnaScan" type="button" data-en="Scan">検索</button><button id="brDlnaUp" type="button" data-en="Up">上へ</button><button id="brDlnaAddAll" type="button" data-en="Add all">すべて追加</button></div>
+            <p id="brDlnaStatus" class="browser-muted"></p>
+            <ul id="brDlnaList" class="items"></ul>
+          </div>
+          <div id="brSmbPanel" class="browser-net-panel" hidden>
+            <div id="brSmbMounts" class="row"></div>
+            <div class="browser-net-form">
+              <input id="brSmbTarget" type="text" placeholder="smb://192.168.1.10/media / \\\\nas\\media">
+              <input id="brSmbUser" type="text" placeholder="ユーザー名（任意）" data-en-placeholder="Username (optional)">
+              <input id="brSmbPass" type="password" placeholder="パスワード（任意）" data-en-placeholder="Password (optional)">
+              <button id="brSmbConnect" type="button" class="primary" data-en="Connect and Add">接続して追加</button>
+            </div>
+            <p id="brSmbStatus" class="browser-muted"></p>
+          </div>
+        </div>
+        <input id="browserFilter" type="search" class="list-filter" placeholder="ライブラリを絞り込み…" data-en-placeholder="Filter library…" aria-label="ライブラリを絞り込み" data-en-aria="Filter library"><ul id="library" class="items"></ul></section>
     </section>
     <section id="host" class="panel host-card" hidden>
       <img class="mark hero-mark" src="/icon.png" width="64" height="64" alt=""><h2 id="title">—</h2>

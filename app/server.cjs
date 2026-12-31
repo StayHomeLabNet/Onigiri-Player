@@ -5,6 +5,8 @@ const { pipeline } = require('node:stream');
 const { randomBytes, randomInt } = require('node:crypto');
 const path = require('node:path');
 const OnigiriSound = require('./sound-settings.js');
+const dlnaLib = require('./dlna.cjs');
+const smbLib = require('./smb.cjs');
 const types = {
   mp4:'video/mp4', m4v:'video/mp4', mov:'video/quicktime', webm:'video/webm', ogv:'video/ogg',
   mp3:'audio/mpeg', wav:'audio/wav', ogg:'audio/ogg', opus:'audio/ogg', flac:'audio/flac',
@@ -47,6 +49,52 @@ async function serveMedia(req, res, file) {
   }
   pipeline(handle.createReadStream({start, end}), res, () => {});
 }
+async function proxyDlnaMedia(req, res, targetUrl, fallbackMime = '', fallbackExt = '') {
+  if (!(await dlnaLib.isAllowedDlnaUrl(targetUrl))) {
+    return res.writeHead(403).end();
+  }
+  const parsed = new URL(targetUrl);
+  const client = parsed.protocol === 'https:' ? https : http;
+  const forwardHeaders = {};
+  if (req.headers.range) forwardHeaders.range = req.headers.range;
+
+  const sendUpstream = method => new Promise((resolve, reject) => {
+    const upReq = client.request(parsed, { method, headers: forwardHeaders, timeout: 15000 }, upRes => {
+      resolve({ upReq, upRes });
+    });
+    upReq.on('timeout', () => upReq.destroy(new Error('DLNA stream timeout')));
+    upReq.on('error', reject);
+    res.once('close', () => upReq.destroy());
+    upReq.end();
+  });
+
+  try {
+    let { upRes } = await sendUpstream(req.method === 'HEAD' ? 'HEAD' : 'GET');
+    if (req.method === 'HEAD' && [405, 501].includes(upRes.statusCode)) {
+      upRes.resume();
+      ({ upRes } = await sendUpstream('GET'));
+    }
+    if (res.destroyed || res.writableEnded) {
+      upRes.destroy();
+      return;
+    }
+    const headers = {
+      'Content-Type': upRes.headers['content-type'] || fallbackMime || types[String(fallbackExt || '').toLowerCase()] || 'application/octet-stream',
+      'Accept-Ranges': upRes.headers['accept-ranges'] || 'bytes'
+    };
+    if (upRes.headers['content-length']) headers['Content-Length'] = upRes.headers['content-length'];
+    if (upRes.headers['content-range']) headers['Content-Range'] = upRes.headers['content-range'];
+    res.writeHead(upRes.statusCode || 200, headers);
+    if (req.method === 'HEAD') {
+      upRes.destroy();
+      return res.end();
+    }
+    pipeline(upRes, res, () => {});
+  } catch {
+    if (!res.headersSent) res.writeHead(502).end();
+    else if (!res.destroyed) res.destroy();
+  }
+}
 function deviceLabel(ua = '') {
   const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' :
     /Macintosh|Mac OS X/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : '';
@@ -73,7 +121,7 @@ async function readJsonBody(req, maxBytes = 512) {
     return null;
   }
 }
-async function startServer({address, files, shared, state, control:dispatchControl, converter, tls, protocol = 'http', sessionMinutes = 120, codeMinutes = 10, now = Date.now, conversion = () => false, lanModes = () => ({relax:true,meditation:true,workout:true}), shareItem = id => files.get(id)}) {
+async function startServer({address, files, shared, state, control:dispatchControl, converter, tls, protocol = 'http', sessionMinutes = 120, codeMinutes = 10, now = Date.now, conversion = () => false, lanModes = () => ({relax:true,meditation:true,workout:true}), shareItem = id => files.get(id), onDlnaAdd, onSmbConnect}) {
   const desktopKey = randomBytes(32).toString('hex');
   const local = address === '127.0.0.1';
   if (!['http','https'].includes(protocol)) throw Error('Invalid LAN protocol.');
@@ -134,20 +182,25 @@ async function startServer({address, files, shared, state, control:dispatchContr
       return true;
     };
     async function media(item, id, desktop = false) {
-      if (!item?.path) return send(404,{});
+      const localPath = item?.path || '';
+      const dlnaUrl = item?.dlna?.url || '';
+      if (!localPath && !dlnaUrl) return send(404,{});
       if (!desktop) {
         streamedBy.set(res,{session,id});
         res.once('close', () => streamedBy.delete(res));
       }
       const useConversion = url.searchParams.get('converted') === '1';
-      if (!useConversion) return serveMedia(req,res,item.path);
+      if (!useConversion) {
+        if (dlnaUrl) return proxyDlnaMedia(req, res, dlnaUrl, item.dlna.mime, item.dlna.ext);
+        return serveMedia(req,res,localPath);
+      }
       if (!converter || !conversion()) return send(503,{});
       const audio = url.searchParams.get('audio');
       if (audio !== null && !/^\d{1,4}$/.test(audio)) return send(400,{});
       const abort = new AbortController();
       res.once('close', () => abort.abort());
       let output;
-      try { output = await converter.prepare(item.path,audio === null ? null : Number(audio),abort.signal); }
+      try { output = await converter.prepare(dlnaUrl || localPath,audio === null ? null : Number(audio),abort.signal); }
       catch (error) {
         if (!res.destroyed) send(error.status || 422,{conversion:false});
         return;
@@ -320,6 +373,42 @@ async function startServer({address, files, shared, state, control:dispatchContr
           }
         }
       }
+      if (url.pathname === '/dlna/browse' && sessions.get(session)?.control) {
+        const body = await readJsonBody(req, 2048);
+        if (!body?.controlUrl) return send(400,{error:'Missing controlUrl'});
+        try {
+          const result = await dlnaLib.browse({controlUrl:String(body.controlUrl),objectId:String(body.objectId ?? '0')});
+          return send(200,result);
+        } catch (error) {
+          return send(400,{error:error.message});
+        }
+      }
+      if (url.pathname === '/dlna/add' && sessions.get(session)?.control && onDlnaAdd) {
+        const body = await readJsonBody(req, 65536);
+        if (!Array.isArray(body?.items) || !body.items.length) return send(400,{error:'No items'});
+        try {
+          const added = await onDlnaAdd({items:body.items,serverName:String(body.serverName || ''),shareToLan:body.shareToLan !== false});
+          return send(200,{added});
+        } catch (error) {
+          return send(400,{error:error.message});
+        }
+      }
+      if (url.pathname === '/smb/connect' && sessions.get(session)?.control && onSmbConnect) {
+        const body = await readJsonBody(req, 4096);
+        if (!body?.target) return send(400,{error:'Missing target'});
+        try {
+          const result = await onSmbConnect({
+            target:String(body.target),
+            username:String(body.username || ''),
+            password:String(body.password || ''),
+            watch:Boolean(body.watch),
+            shareToLan:body.shareToLan !== false
+          });
+          return send(200,result);
+        } catch (error) {
+          return send(400,{error:error.message});
+        }
+      }
       return send(403, {});
     }
     if (!['GET','HEAD'].includes(req.method)) return send(405, {});
@@ -349,9 +438,30 @@ async function startServer({address, files, shared, state, control:dispatchContr
     res.setHeader('X-Onigiri-Library-Revision',String(sessions.get(session).revision));
     if (url.pathname === '/library') return send(200, [...shared()].filter(id => allowed(session,id)).flatMap(id => {
       const item = shareItem(id);
-      return item ? [{id,name:item.name,...(item.youtube ? {youtube:item.youtube,embeddable:item.embeddable} : {})}] : [];
+      if (!item) return [];
+      const sourceType = item.dlna ? 'dlna' : (smbLib.isNetworkUncPath(item.path) ? 'smb' : '');
+      const folder = item.dlna ? (item.dlna.serverName || 'DLNA') : (sourceType === 'smb' ? (item.importRoot ? path.basename(item.importRoot) : path.basename(path.dirname(item.path || ''))) : '');
+      return [{id,name:item.name,...(sourceType ? {sourceType,folder} : {}),...(item.youtube ? {youtube:item.youtube,embeddable:item.embeddable} : {})}];
     }));
-    if (url.pathname === '/capabilities') return send(200,{conversion:conversion(),lanModes:lanModes()});
+    if (url.pathname === '/dlna/servers') {
+      if (!sessions.get(session)?.control) return send(403,{});
+      try {
+        const servers = await dlnaLib.discover();
+        return send(200,{servers});
+      } catch (error) {
+        return send(500,{error:error.message});
+      }
+    }
+    if (url.pathname === '/smb/mounts') {
+      if (!sessions.get(session)?.control) return send(403,{});
+      try {
+        const mounts = await smbLib.listMountedSmb();
+        return send(200,{mounts});
+      } catch (error) {
+        return send(500,{error:error.message});
+      }
+    }
+    if (url.pathname === '/capabilities') return send(200,{conversion:conversion(),lanModes:lanModes(),control:Boolean(sessions.get(session)?.control)});
     if (url.pathname === '/state') {
       res.setHeader('X-Onigiri-Library-Revision',String(sessions.get(session).revision));
       const control = Boolean(sessions.get(session)?.control);

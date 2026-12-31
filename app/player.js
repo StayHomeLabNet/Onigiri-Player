@@ -3891,6 +3891,204 @@ async function openUrl() {
   if (!await modal(tr('URLを開く','Open URL'),wrap)) return;
   if (!await playUrlSmart(input.value)) status(tr('有効なHTTPSメディアURLまたはYouTube・短縮URLを入力してください。','Enter a valid HTTPS media, YouTube, or shortened URL.'));
 }
+async function openDlna() {
+  const wrap = element('div', null, 'settings-pane');
+  const topRow = element('div', null, 'row');
+  const serverSelect = document.createElement('select');
+  serverSelect.style.flex = '1';
+  const rescanBtn = button(tr('再検索', 'Rescan'), () => scanServers());
+  const upBtn = button(tr('上へ', 'Up'), () => {
+    if (stack.length > 1) { stack.pop(); loadFolder(stack[stack.length - 1]); }
+  });
+  upBtn.disabled = true;
+  topRow.append(serverSelect, rescanBtn, upBtn);
+
+  const info = element('p', tr('LAN内のDLNA / UPnPサーバーを検索中…', 'Searching for DLNA / UPnP servers on LAN…'), 'hint');
+  const listEl = document.createElement('ul');
+  listEl.className = 'items';
+  listEl.style.maxHeight = '280px';
+  listEl.style.overflow = 'auto';
+
+  const actionRow = element('div', null, 'row');
+  const addAllBtn = button(tr('このフォルダをすべて追加', 'Add all in folder'), async () => {
+    if (!currentItems.length || !activeServer) return;
+    const added = await api.dlnaAdd({ items: currentItems, serverName: activeServer.name });
+    if (added?.length) addFilesToLibrary(added);
+    $('modal').close('cancel');
+  });
+  addAllBtn.disabled = true;
+  actionRow.append(addAllBtn);
+  wrap.append(topRow, info, listEl, actionRow);
+
+  let servers = [];
+  let activeServer = null;
+  let stack = [{ id: '0', title: 'Root' }];
+  let currentItems = [];
+  const selectedUrls = new Set();
+
+  const renderFolder = ({ containers = [], items = [] }) => {
+    currentItems = items;
+    upBtn.disabled = stack.length <= 1;
+    addAllBtn.disabled = !items.length;
+    listEl.replaceChildren();
+    info.textContent = `${activeServer?.name || 'DLNA'} · ${stack.map(s => s.title).join(' / ')} (${containers.length + items.length})`;
+    for (const c of containers) {
+      const li = document.createElement('li');
+      const btn = button(`📁 ${c.title}`, () => {
+        stack.push({ id: c.id, title: c.title });
+        loadFolder(stack[stack.length - 1]);
+      });
+      btn.style.width = '100%';
+      btn.style.textAlign = 'left';
+      li.append(btn);
+      listEl.append(li);
+    }
+    for (const item of items) {
+      const li = document.createElement('li');
+      const row = element('div', null, 'row');
+      row.style.width = '100%';
+      row.style.justifyContent = 'space-between';
+      const checkLabel = element('label', null, 'row');
+      checkLabel.style.flex = '1';
+      checkLabel.style.minWidth = '0';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = selectedUrls.has(item.url);
+      cb.onchange = () => {
+        if (cb.checked) selectedUrls.add(item.url);
+        else selectedUrls.delete(item.url);
+      };
+      const labelSpan = element('span', `${item.mediaType === 'video' ? '🎬' : '🎵'} ${item.title}`);
+      labelSpan.style.flex = '1';
+      checkLabel.append(cb, labelSpan);
+      const playNow = button(tr('再生', 'Play'), async e => {
+        e.preventDefault();
+        e.stopPropagation();
+        playNow.disabled = true;
+        try {
+          const added = await api.dlnaAdd({ items: [item], serverName: activeServer?.name || 'DLNA' });
+          $('modal').close('cancel');
+          if (added?.length) await enqueue(added, true);
+        } finally {
+          playNow.disabled = false;
+        }
+      });
+      playNow.type = 'button';
+      row.append(checkLabel, playNow);
+      li.append(row);
+      listEl.append(li);
+    }
+    if (!containers.length && !items.length) {
+      listEl.append(element('li', tr('表示できるメディアがありません。', 'No media items found here.')));
+    }
+  };
+
+  const loadFolder = async node => {
+    if (!activeServer) return;
+    info.textContent = tr('読み込み中…', 'Loading…');
+    listEl.replaceChildren();
+    addAllBtn.disabled = true;
+    try {
+      const data = await api.dlnaBrowse({ controlUrl: activeServer.controlUrl, objectId: node.id });
+      renderFolder(data);
+    } catch (error) {
+      info.textContent = tr('読み込みエラー: ', 'Load error: ') + error.message;
+    }
+  };
+
+  const scanServers = async () => {
+    info.textContent = tr('LAN内のDLNA / UPnPサーバーを検索中…', 'Searching for DLNA / UPnP servers on LAN…');
+    serverSelect.replaceChildren();
+    listEl.replaceChildren();
+    rescanBtn.disabled = true;
+    try {
+      servers = await api.dlnaDiscover();
+      if (!servers.length) {
+        info.textContent = tr('DLNA / UPnPサーバーが見つかりませんでした。NASやPCのメディアサーバーが有効か確認してください。', 'No DLNA / UPnP servers found on your LAN.');
+        return;
+      }
+      for (const srv of servers) {
+        const opt = document.createElement('option');
+        opt.value = srv.id;
+        opt.textContent = srv.manufacturer ? `${srv.name} (${srv.manufacturer})` : srv.name;
+        serverSelect.append(opt);
+      }
+      activeServer = servers[0];
+      stack = [{ id: '0', title: 'Root' }];
+      await loadFolder(stack[0]);
+    } catch (error) {
+      info.textContent = error.message;
+    } finally {
+      rescanBtn.disabled = false;
+    }
+  };
+
+  serverSelect.onchange = () => {
+    activeServer = servers.find(s => s.id === serverSelect.value) || null;
+    stack = [{ id: '0', title: 'Root' }];
+    if (activeServer) loadFolder(stack[0]);
+  };
+
+  scanServers();
+  if (!await modal(tr('DLNA / UPnP サーバーを開く', 'Open DLNA / UPnP server'), wrap)) return;
+  const chosen = currentItems.filter(item => selectedUrls.has(item.url));
+  if (!chosen.length) return;
+  const added = await api.dlnaAdd({ items: chosen, serverName: activeServer?.name || 'DLNA' });
+  if (added?.length) addFilesToLibrary(added);
+}
+async function openSmb() {
+  const wrap = element('div', null, 'settings-pane');
+  const targetInput = textInput('text');
+  targetInput.required = true;
+  targetInput.placeholder = api.platform === 'win32' ? '\\\\192.168.1.10\\media / smb://nas/media' : 'smb://192.168.1.10/media';
+  const userInput = textInput('text');
+  userInput.placeholder = tr('ゲスト接続時は空欄', 'Leave blank for guest');
+  const passInput = textInput('password');
+  passInput.placeholder = tr('パスワード（任意）', 'Password (optional)');
+  const watchCb = document.createElement('input');
+  watchCb.type = 'checkbox';
+  watchCb.checked = true;
+
+  const mountsBox = element('div', null, 'settings-pane');
+  api.smbMounts?.().then(list => {
+    if (!list?.length) return;
+    mountsBox.append(element('p', tr('接続済みのSMB共有:', 'Mounted SMB shares:'), 'hint'));
+    const row = element('div', null, 'row');
+    for (const m of list) {
+      row.append(button(`${m.host}/${m.share}`, () => {
+        targetInput.value = `smb://${m.host}/${m.share}`;
+      }));
+    }
+    mountsBox.append(row);
+  }).catch(() => {});
+
+  wrap.append(
+    labelled(tr('共有パスまたはURL (smb:// または \\\\host\\share)', 'Share URL or UNC path (smb:// or \\\\host\\share)'), targetInput),
+    labelled(tr('ユーザー名（任意）', 'Username (optional)'), userInput),
+    labelled(tr('パスワード（任意）', 'Password (optional)'), passInput),
+    labelled(tr('監視フォルダに登録して再起動後も読み込む', 'Add as watched folder'), watchCb),
+    mountsBox
+  );
+  if (!await modal(tr('SMB 共有フォルダを接続', 'Connect SMB share'), wrap)) return;
+  status(tr('SMB共有に接続中…', 'Connecting to SMB share…'));
+  try {
+    const res = await api.smbConnect({
+      target: targetInput.value.trim(),
+      username: userInput.value.trim(),
+      password: passInput.value,
+      watch: watchCb.checked
+    });
+    if (res?.files) await syncLibraryFiles(res.files);
+    if (res?.added?.length) {
+      addFilesToLibrary(res.added);
+      status(tr('{label} から {count} 件を追加しました。', 'Added {count} items from {label}.', { label: res.label, count: res.added.length }), 3500);
+    } else {
+      status(tr('{label} に接続しました（メディアファイルは見つかりませんでした）。', 'Connected to {label} (no media files found).', { label: res?.label || '' }), 3500);
+    }
+  } catch (error) {
+    status(tr('SMB接続に失敗しました: ', 'SMB connection failed: ') + error.message, 5000);
+  }
+}
 function qrImage(text) {
   const qr = qrcode(0,'M');
   qr.addData(text);
@@ -4223,6 +4421,8 @@ function openCommandPalette() {
       {group:tr('調律・音響','Sound & tuning'),icon:'🌙',title:tr('出力プロファイル: 夜間・小音量','Output profile: Night'),run:() => applyOutputProfile('night')},
       {group:tr('操作','Actions'),icon:'＋',title:tr('ファイルを開く','Open files'),run:() => open()},
       {group:tr('操作','Actions'),icon:'📁',title:tr('フォルダを開く','Open folder'),run:() => $('openFolder').click()},
+      {group:tr('操作','Actions'),icon:'📡',title:tr('DLNA / UPnP サーバーを開く','Open DLNA / UPnP server'),run:() => openDlna()},
+      {group:tr('操作','Actions'),icon:'🖧',title:tr('SMB 共有フォルダを接続','Connect SMB share'),run:() => openSmb()},
       {group:tr('操作','Actions'),icon:'🔗',title:tr('URLを開く','Open URL'),run:() => openUrl()},
       {group:tr('操作','Actions'),icon:'▣',title:tr('ミニプレイヤーを切り替え','Toggle mini player'),run:() => $('mini').click()},
       {group:tr('操作','Actions'),icon:'✨',title:tr('ビジュアライザーを全画面表示','Fullscreen visualizer'),run:() => toggleVisualizerFullscreen(true)},
@@ -4438,7 +4638,7 @@ function wire() {
       });
       if (!entries.length) return;
       addFilesToLibrary(entries);
-    },url:openUrl,stageUrl:openUrl,playClipboard:() => { $('fileMenu').open = false; playClipboardUrl(); },play:toggle,stop,clearCurrent,previous:() => jump(-1),next:() => jump(1),retry:() => select(state.index,{manual:false}),
+    },openDlna:() => { $('fileMenu').open = false; return openDlna(); },openSmb:() => { $('fileMenu').open = false; return openSmb(); },url:openUrl,stageUrl:openUrl,playClipboard:() => { $('fileMenu').open = false; playClipboardUrl(); },play:toggle,stop,clearCurrent,previous:() => jump(-1),next:() => jump(1),retry:() => select(state.index,{manual:false}),
     convertDesktop:() => select(state.index,{converted:true,position:playbackTime()}),
     external:() => api.youtube(current.youtube),browser:() => { $('lanPopover').hidePopover(); return api.browser(); },sharing,
     fullscreen,stageFullscreen:fullscreen,theaterExit:fullscreen,

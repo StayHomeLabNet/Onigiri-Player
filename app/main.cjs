@@ -16,6 +16,8 @@ const { createUpdater } = require('./updater.cjs');
 const { createCredentialStore } = require('./credential-store.cjs');
 const {lanCertificate} = require('./lan-tls.cjs');
 const {matchPlaylist,playlistText} = require('./playlists.cjs');
+const dlna = require('./dlna.cjs');
+const smb = require('./smb.cjs');
 const mainPage = path.join(__dirname,'index.html');
 const mainPageUrl = pathToFileURL(mainPage).href;
 app.commandLine.appendSwitch('autoplay-policy','no-user-gesture-required');
@@ -113,18 +115,27 @@ const localFile = id => {
   if (!file) throw Error('Select a local media file.');
   return file;
 };
+const mediaTarget = id => {
+  const item = files.get(id);
+  if (item?.dlna?.url) return item.dlna.url;
+  if (item?.path) return item.path;
+  throw Error('Select a media file.');
+};
 let oldBounds;
 let shared = new Set();
 let playback = {};
 let writes = Promise.resolve();
 const files = new Map();
 const mediaExtensions = Object.keys(types).filter(ext => ext !== 'vtt');
-const publicItem = ({id,name,path:file,importRoot,addedAt,missing}) => {
-  const location = importRoot || path.dirname(file);
+const publicItem = ({id,name,path:file,dlna:dlnaInfo,importRoot,addedAt,missing}) => {
+  const location = dlnaInfo ? (dlnaInfo.serverName || 'DLNA') : (importRoot || path.dirname(file || ''));
+  const sourceType = dlnaInfo ? 'dlna' : (smb.isNetworkUncPath(file) ? 'smb' : 'local');
   return {
-    id,name,folder:path.basename(location) || location,
-    folderId:createHash('sha256').update(location).digest('hex').slice(0,20),
-    ext:path.extname(file || name || '').slice(1).toLowerCase(),
+    id,name,
+    folder:dlnaInfo ? location : (path.basename(location) || location),
+    folderId:createHash('sha256').update(dlnaInfo ? `dlna:${dlnaInfo.serverId || location}` : location).digest('hex').slice(0,20),
+    ext:dlnaInfo?.ext || path.extname(file || name || '').slice(1).toLowerCase(),
+    sourceType,
     addedAt:addedAt || 0,
     missing:Boolean(missing)
   };
@@ -300,6 +311,67 @@ async function register(paths,importRoot) {
   await persist();
   return result;
 }
+async function registerDlnaItems({ items = [], serverName = 'DLNA', shareToLan = false } = {}) {
+  const result = [];
+  for (const raw of Array.isArray(items) ? items : []) {
+    const url = String(raw?.url || '').trim();
+    if (!url || !(await dlna.isAllowedDlnaUrl(url))) continue;
+    let item = [...files.values()].find(candidate => candidate.dlna?.url === url);
+    if (!item) {
+      const ext = String(raw?.ext || dlna.inferExtension(url, raw?.mime, raw?.mediaClass) || '').toLowerCase();
+      item = {
+        id: randomUUID(),
+        name: String(raw?.title || raw?.name || path.basename(new URL(url).pathname) || 'DLNA Media'),
+        path: '',
+        dlna: {
+          url,
+          serverName: String(serverName || raw?.serverName || 'DLNA'),
+          serverId: String(raw?.serverId || ''),
+          objectId: String(raw?.objectId || raw?.id || ''),
+          mime: String(raw?.mime || ''),
+          ext,
+          mediaType: raw?.mediaType === 'video' ? 'video' : 'audio',
+          artUrl: /^https?:\/\//i.test(String(raw?.artUrl || '')) ? String(raw.artUrl) : ''
+        },
+        addedAt: Date.now(),
+        missing: false
+      };
+      files.set(item.id, item);
+    } else {
+      item.missing = false;
+    }
+    if (shareToLan) shared.add(item.id);
+    result.push(publicItem(item));
+  }
+  await persist();
+  if (shareToLan) {
+    loopback?.refreshShares();
+    lan?.refreshShares();
+  }
+  if (result.length && window && !window.isDestroyed()) {
+    window.webContents.send('libraryUpdated', {added: result, files: [...files.values()].map(publicItem)});
+  }
+  return result;
+}
+async function connectSmbAndRegister({ target, username = '', password = '', watch = true, shareToLan = false } = {}) {
+  const mounted = await smb.connectSmb({ target, username, password });
+  const added = await registerFolder(mounted.mountPath, { includeSubfolders: true, maxFiles: 2000 });
+  if (watch) {
+    options.watchFolders = [...new Set([...(options.watchFolders || []), mounted.mountPath])];
+    syncWatchers();
+  }
+  if (shareToLan && added.length) {
+    for (const item of added) shared.add(item.id);
+    loopback?.refreshShares();
+    lan?.refreshShares();
+  }
+  await persist();
+  const allFiles = [...files.values()].map(publicItem);
+  if (window && !window.isDestroyed()) {
+    window.webContents.send('libraryUpdated', {added, files: allFiles});
+  }
+  return { mountPath: mounted.mountPath, label: mounted.label, added, files: allFiles };
+}
 function handle(name, callback) {
   ipcMain.handle(name, (event,...args) => {
     if (!window || window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||
@@ -313,6 +385,7 @@ const start = async (address,protocol = options.lanProtocol === 'https' ? 'https
   const server = await startServer({address,files,shared:() => shared,shareItem,state:() => playback,converter,tls,protocol,
     sessionMinutes:options.lanSessionMinutes ?? 120,codeMinutes:options.lanCodeMinutes ?? 10,conversion:() => Boolean(config().convert),
     lanModes:() => ({relax:options.lanModes?.relax !== false,meditation:options.lanModes?.meditation !== false,workout:options.lanModes?.workout !== false}),
+    onDlnaAdd:registerDlnaItems,onSmbConnect:connectSmbAndRegister,
     control:command => window?.webContents.send('control', command)});
   return Object.assign(server,{protocol,fingerprint:tls?.fingerprint,trustFingerprint:tls?.trustFingerprint,certificate:tls?.trust});
 };
@@ -537,6 +610,14 @@ app.whenReady().then(async () => {
     return result;
   });
   handle('inspect', async id => {
+    const item = files.get(id);
+    if (item?.dlna?.url) {
+      const old = inspections.get(id);
+      if (old?.stamp === item.dlna.url) return old.promise;
+      const promise = tools.probe(item.dlna.url,config()).catch(error => { inspections.delete(id); throw error; });
+      inspections.set(id,{stamp:item.dlna.url,promise});
+      return promise;
+    }
     const file = localFile(id);
     const info = await fs.stat(file);
     const old = inspections.get(id);
@@ -545,7 +626,7 @@ app.whenReady().then(async () => {
     inspections.set(id,{stamp:info.mtimeMs,promise});
     return promise;
   });
-  handle('extract', (id,stream,artwork) => tools.extract(localFile(id),config(),stream,artwork));
+  handle('extract', (id,stream,artwork) => tools.extract(mediaTarget(id),config(),stream,artwork));
   handle('transcribe', async (id,language) => {
     if (transcript) throw Error('A transcription is already in progress.');
     if (!/^(auto|[a-z]{2,3})$/.test(String(language || '').toLowerCase())) throw Error('Invalid ISO language code.');
@@ -850,6 +931,11 @@ app.whenReady().then(async () => {
     if (/^[\w-]{11}$/.test(id)) return shell.openExternal('https://www.youtube.com/watch?v=' + id);
   });
   handle('resolveUrl', url => services.resolveShortUrl(String(url || '').slice(0,2048)));
+  handle('dlnaDiscover', () => dlna.discover());
+  handle('dlnaBrowse', ({controlUrl, objectId} = {}) => dlna.browse({controlUrl, objectId}));
+  handle('dlnaAdd', payload => registerDlnaItems(payload));
+  handle('smbMounts', () => smb.listMountedSmb());
+  handle('smbConnect', payload => connectSmbAndRegister(payload));
   handle('systemInfo', async () => {
     const cpus = os.cpus() || [];
     const totalMem = os.totalmem();

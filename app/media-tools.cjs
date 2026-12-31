@@ -7,6 +7,8 @@ const {randomUUID} = require('node:crypto');
 const {parseMetadata,parseGainDb,parseR128GainDb} = require('./metadata-parser.cjs');
 const exec = promisify(execFile);
 const localInput = ['-protocol_whitelist','file,pipe'];
+const httpInput = ['-protocol_whitelist','http,https,tcp,tls,file,pipe'];
+const isHttpInput = file => /^https?:\/\//i.test(String(file || ''));
 const quiet = ['-nostdin','-hide_banner','-loglevel','error'];
 function executable(name, override) {
   if (override) return override;
@@ -21,9 +23,10 @@ async function run(name, override, args, options = {}) {
   throw Error(name + ' is unavailable. Set its full path in Settings.');
 }
 async function probe(file, config = {}) {
+  const inputFlags = isHttpInput(file) ? httpInput : localInput;
   try {
     const {stdout} = await run('ffprobe',config.ffprobe,[
-      '-v','error',...localInput,'-show_format','-show_streams','-show_chapters','-of','json',file
+      '-v','error',...inputFlags,'-show_format','-show_streams','-show_chapters','-of','json',file
     ],{timeout:20000});
     const {format,streams,chapters} = JSON.parse(stdout);
     const tags = Object.fromEntries(Object.entries(format?.tags || {}).map(([key,value]) => [key.toLowerCase(),value]));
@@ -186,9 +189,11 @@ function createConverter(directory, configuration) {
     signal.throwIfAborted();
     const config = configuration();
     if (!config.convert) throw Object.assign(Error('Conversion disabled on host'),{status:503});
-    const source = await fs.stat(file);
+    const remoteHttp = isHttpInput(file);
+    const source = remoteHttp ? {size:0,mtimeMs:0} : await fs.stat(file);
+    const inputFlags = remoteHttp ? httpInput : localInput;
     const lossless = Boolean(config.losslessConvert);
-    const audioOnly = lossless && /\.(flac|wav|aiff?|alac|m4a|mp3|aac|ogg|opus|wma|dsf|dff|wv|ape|mka)$/i.test(file);
+    const audioOnly = lossless && /\.(flac|wav|aiff?|alac|m4a|mp3|aac|ogg|opus|wma|dsf|dff|wv|ape|mka)(\?|$)/i.test(file);
     const key = JSON.stringify([file,source.size,source.mtimeMs,stream,lossless]);
     if (completed.has(key)) {
       const output = completed.get(key);
@@ -202,8 +207,8 @@ function createConverter(directory, configuration) {
       job = {abort,clients:0};
       jobs.set(key,job);
       const args = audioOnly
-        ? [...quiet,...localInput,'-i',file,'-vn','-map',stream === null ? '0:a:0?' : '0:'+stream,'-c:a','flac','-compression_level','5',output]
-        : [...quiet,...localInput,'-i',file,'-map','0:V:0?','-map',stream === null ? '0:a:0?' : '0:'+stream,
+        ? [...quiet,...inputFlags,'-i',file,'-vn','-map',stream === null ? '0:a:0?' : '0:'+stream,'-c:a','flac','-compression_level','5',output]
+        : [...quiet,...inputFlags,'-i',file,'-map','0:V:0?','-map',stream === null ? '0:a:0?' : '0:'+stream,
            '-vf',"scale='min(1280,iw)':-2",'-c:v','libx264','-threads','2','-preset','veryfast','-pix_fmt','yuv420p',
            '-c:a','aac','-b:a',lossless ? '320k' : '160k','-movflags','+faststart','-fs','1073741824',output];
       job.promise = run('ffmpeg',config.ffmpeg,args,{timeout:900000,signal:abort.signal}).then(async () => {

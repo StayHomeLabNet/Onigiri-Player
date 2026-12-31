@@ -466,6 +466,7 @@ async function refresh() {
     const caps = await capabilities.json();
     conversion = caps.conversion;
     if (caps.lanModes) { lanModes = caps.lanModes; applyLanModes(); }
+    if ($('browserNetworkTools')) $('browserNetworkTools').hidden = !caps.control;
   }
   paired = true;
   connected(true);
@@ -493,11 +494,18 @@ async function refresh() {
 function renderLocalLibrary() {
   const filter = $('browserFilter').value.trim().toLowerCase();
   $('library').replaceChildren(...queue.flatMap((item,i) => {
-    if (filter && !item.name.toLowerCase().includes(filter)) return [];
+    const hay = `${item.name || ''} ${item.folder || ''} ${item.sourceType || ''}`.toLowerCase();
+    if (filter && !hay.includes(filter)) return [];
     const li = document.createElement('li'), button = document.createElement('button');
     li.dataset.index = String(i);
     button.className = 'item-name';
     button.textContent = item.name;
+    if (item.sourceType === 'dlna' || item.sourceType === 'smb') {
+      const badge = document.createElement('span');
+      badge.className = 'source-badge';
+      badge.textContent = item.sourceType.toUpperCase();
+      button.append(badge);
+    }
     button.setAttribute('aria-current',i === index);
     button.onclick = () => select(i);
     li.append(button);
@@ -2211,6 +2219,191 @@ if ('mediaSession' in navigator) {
   }
 }
 renderLanguage();
+if ($('brDlnaToggle') && $('brSmbToggle')) {
+  let brDlnaServers = [];
+  let brDlnaActive = null;
+  let brDlnaStack = [{ id: '0', title: 'Root' }];
+  let brDlnaItems = [];
+
+  const renderBrDlnaFolder = ({ containers = [], items = [] }) => {
+    brDlnaItems = items;
+    $('brDlnaUp').disabled = brDlnaStack.length <= 1;
+    $('brDlnaAddAll').disabled = !items.length;
+    $('brDlnaStatus').textContent = `${brDlnaActive?.name || 'DLNA'} · ${brDlnaStack.map(s => s.title).join(' / ')}`;
+    const nodes = [];
+    for (const c of containers) {
+      const li = document.createElement('li');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'item-name';
+      btn.textContent = `📁 ${c.title}`;
+      btn.onclick = () => {
+        brDlnaStack.push({ id: c.id, title: c.title });
+        loadBrDlnaFolder(brDlnaStack[brDlnaStack.length - 1]);
+      };
+      li.append(btn);
+      nodes.push(li);
+    }
+    for (const item of items) {
+      const li = document.createElement('li');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'item-name';
+      btn.textContent = `${item.mediaType === 'video' ? '🎬' : '🎵'} ${item.title}`;
+      btn.onclick = async () => {
+        const res = await request('/dlna/add', null, 'POST', undefined, {
+          items: [item],
+          serverName: brDlnaActive?.name || 'DLNA',
+          shareToLan: true
+        });
+        if (!res?.ok) return;
+        const data = await res.json();
+        await refresh();
+        const addedId = data.added?.[0]?.id;
+        if (addedId) {
+          const slot = queue.findIndex(entry => entry.id === addedId);
+          if (slot >= 0) select(slot);
+        }
+      };
+      li.append(btn);
+      nodes.push(li);
+    }
+    if (!nodes.length) {
+      const li = document.createElement('li');
+      li.textContent = tr('表示できるメディアがありません。', 'No media items found.');
+      nodes.push(li);
+    }
+    $('brDlnaList').replaceChildren(...nodes);
+  };
+
+  const loadBrDlnaFolder = async node => {
+    if (!brDlnaActive) return;
+    $('brDlnaStatus').textContent = tr('読み込み中…', 'Loading…');
+    $('brDlnaList').replaceChildren();
+    $('brDlnaAddAll').disabled = true;
+    const res = await request('/dlna/browse', null, 'POST', undefined, {
+      controlUrl: brDlnaActive.controlUrl,
+      objectId: node.id
+    });
+    if (!res?.ok) {
+      $('brDlnaStatus').textContent = tr('読み込みに失敗しました。', 'Failed to load folder.');
+      return;
+    }
+    renderBrDlnaFolder(await res.json());
+  };
+
+  const scanBrDlna = async () => {
+    $('brDlnaStatus').textContent = tr('DLNAサーバーを検索中…', 'Searching DLNA servers…');
+    $('brDlnaServer').replaceChildren();
+    $('brDlnaList').replaceChildren();
+    $('brDlnaScan').disabled = true;
+    try {
+      const res = await request('/dlna/servers');
+      if (!res?.ok) {
+        $('brDlnaStatus').textContent = tr('検索に失敗しました。', 'Discovery failed.');
+        return;
+      }
+      const data = await res.json();
+      brDlnaServers = data.servers || [];
+      if (!brDlnaServers.length) {
+        $('brDlnaStatus').textContent = tr('DLNAサーバーが見つかりませんでした。', 'No DLNA servers found.');
+        return;
+      }
+      for (const srv of brDlnaServers) {
+        const opt = document.createElement('option');
+        opt.value = srv.id;
+        opt.textContent = srv.name;
+        $('brDlnaServer').append(opt);
+      }
+      brDlnaActive = brDlnaServers[0];
+      brDlnaStack = [{ id: '0', title: 'Root' }];
+      await loadBrDlnaFolder(brDlnaStack[0]);
+    } finally {
+      $('brDlnaScan').disabled = false;
+    }
+  };
+
+  $('brDlnaToggle').onclick = () => {
+    const show = $('brDlnaPanel').hidden;
+    $('brDlnaPanel').hidden = !show;
+    if (show) {
+      $('brSmbPanel').hidden = true;
+      if (!brDlnaServers.length) scanBrDlna();
+    }
+  };
+  $('brDlnaScan').onclick = scanBrDlna;
+  $('brDlnaUp').onclick = () => {
+    if (brDlnaStack.length > 1) {
+      brDlnaStack.pop();
+      loadBrDlnaFolder(brDlnaStack[brDlnaStack.length - 1]);
+    }
+  };
+  $('brDlnaServer').onchange = () => {
+    brDlnaActive = brDlnaServers.find(s => s.id === $('brDlnaServer').value) || null;
+    brDlnaStack = [{ id: '0', title: 'Root' }];
+    if (brDlnaActive) loadBrDlnaFolder(brDlnaStack[0]);
+  };
+  $('brDlnaAddAll').onclick = async () => {
+    if (!brDlnaItems.length || !brDlnaActive) return;
+    const res = await request('/dlna/add', null, 'POST', undefined, {
+      items: brDlnaItems,
+      serverName: brDlnaActive.name,
+      shareToLan: true
+    });
+    if (res?.ok) {
+      await refresh();
+      $('brDlnaStatus').textContent = tr('{count} 件を共有ライブラリに追加しました。', 'Added {count} items.', { count: brDlnaItems.length });
+    }
+  };
+
+  const loadBrSmbMounts = async () => {
+    const res = await request('/smb/mounts');
+    if (!res?.ok) return;
+    const data = await res.json();
+    $('brSmbMounts').replaceChildren(...(data.mounts || []).map(m => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = `${m.host}/${m.share}`;
+      btn.onclick = () => { $('brSmbTarget').value = `smb://${m.host}/${m.share}`; };
+      return btn;
+    }));
+  };
+  $('brSmbToggle').onclick = () => {
+    const show = $('brSmbPanel').hidden;
+    $('brSmbPanel').hidden = !show;
+    if (show) {
+      $('brDlnaPanel').hidden = true;
+      loadBrSmbMounts();
+    }
+  };
+  $('brSmbConnect').onclick = async () => {
+    const target = $('brSmbTarget').value.trim();
+    if (!target) return;
+    $('brSmbConnect').disabled = true;
+    $('brSmbStatus').textContent = tr('SMB共有に接続中…', 'Connecting to SMB share…');
+    try {
+      const res = await request('/smb/connect', null, 'POST', undefined, {
+        target,
+        username: $('brSmbUser').value.trim(),
+        password: $('brSmbPass').value,
+        watch: true,
+        shareToLan: true
+      });
+      const data = res ? await res.json().catch(() => ({})) : {};
+      if (!res?.ok) {
+        $('brSmbStatus').textContent = data.error || tr('接続に失敗しました。', 'Connection failed.');
+        return;
+      }
+      await refresh();
+      $('brSmbStatus').textContent = tr('{label} から {count} 件を追加しました。', 'Added {count} items from {label}.', {
+        label: data.label || target,
+        count: data.added?.length || 0
+      });
+    } finally {
+      $('brSmbConnect').disabled = false;
+    }
+  };
+}
 async function connect() {
   if (sameComputer && location.hash.startsWith('#connect=')) {
     const token = new URLSearchParams(location.hash.slice(1)).get('connect');
