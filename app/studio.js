@@ -20,6 +20,19 @@ function optionGroup(title,...nodes) {
   details.append(element('summary',title),...nodes);
   return details;
 }
+function createRequirementGuide(title,items) {
+  const box = element('div',null,'media-tool-help');
+  const heading = element('p');
+  heading.append(element('strong',title));
+  const list = element('ul');
+  for (const [feature,req] of items) {
+    const li = element('li');
+    li.append(element('strong',feature),document.createTextNode(': ' + req));
+    list.append(li);
+  }
+  box.append(heading,list);
+  return box;
+}
 function setupStatus(label, status, tone = 'pending', detail = '') {
   const row = element('div',null,'setup-overview-row');
   const text = element('div',null,'setup-status-label');
@@ -620,8 +633,13 @@ function aiSettings(saved,onConnected) {
   localEndpoint.oninput = stash;
   executable.oninput = renderStatus;
   render();
+  const aiGuide = createRequirementGuide(tr('機能と必要な設定の目安','What each feature needs'),[
+    [tr('通常の再生・字幕検索・ローカル文字起こし・音響調律','Normal playback, keyword subtitle search, local transcription & Sound/Tuning'),tr('AI接続は不要です（そのまま利用できます）。','No AI connection needed.')],
+    [tr('AI場面検索（意味検索）・AI要約と目次生成・AI字幕翻訳','AI semantic scene search, AI summaries & chapters, AI subtitle translation'),tr('下の1〜3を設定し、接続テストが成功している必要があります（APIキー / Ollama / Google Cloud ADC / CLI のいずれか1つ）。','Complete steps 1–3 below and pass a connection test (API key, Ollama, Google Cloud ADC, or CLI).')]
+  ]);
   const box = optionGroup(tr('AIプロバイダー','AI provider'),element('h2',tr('AI接続','AI connection'),'setup-title'),
     element('p',tr('使いたい接続方法と接続先を選び、接続テストを行います。','Choose a connection method and provider, then test the connection.'),'setup-intro'),
+    aiGuide,
     activeConnection,labelled(tr('1. 接続方法','1. Connection method'),method),
     methodGuide,labelled(tr('2. 接続先','2. Provider'),provider),selectedStatus,
     element('h3',tr('3. モデル・認証を設定して接続する','3. Set model and authentication, then connect'),'setup-title'),
@@ -1007,9 +1025,16 @@ function ttsSettings(saved = {}) {
   refreshCache();
   selected.onchange = () => { const found = detected.providers?.[selected.value] || {}; executable.value = found.executable || ''; modelPath.value = found.model || ''; syncSelection(); };
   syncSelection();
+  const ttsGuide = createRequirementGuide(tr('機能と必要な準備の目安','What each voice option needs'),[
+    [tr('筋トレ・瞑想の音声ガイドをすぐ使う','Quickly start Workout & Meditation voice guidance'),tr('「OS標準音声」を選べば追加導入・APIキー不要ですぐ使えます。','Choose OS native voice to use immediately with no extra installs or API keys.')],
+    [tr('ローカル高品質音声（VOICEVOX / AivisSpeech / COEIROINK / Kokoro / Piper / Qwen3-TTS）','Local neural / character voices'),tr('各アプリの起動（VOICEVOX等）または下の一覧からの導入・検出が必要です。','Requires the local app running (VOICEVOX, etc.) or installing/detecting the engine below.')],
+    [tr('クラウド音声（Google Cloud TTS / OpenAI TTS）','Cloud voices (Google Cloud / OpenAI TTS)'),tr('各サービスのAPIキーまたは認証設定が必要です。','Requires an API key or credentials for that service.')],
+    [tr('通常の動画・音楽再生のみ使う場合','Video & music playback only'),tr('設定は不要です。','No setup needed.')]
+  ]);
   const box = optionGroup(tr('音声ガイド・TTS','Voice guidance · TTS'),
     element('h2',tr('音声ガイドのエンジン','Voice guidance engine'),'setup-title'),
     element('p',tr('筋トレや瞑想の案内に使う音声エンジンを選べます。モデルの導入状況と、このPCへのおすすめを一目で確認できます。','Choose the voice engine for workout and meditation guidance. See installation status and the recommendation for this PC at a glance.'),'setup-intro'),
+    ttsGuide,
     quickStart,progressPanel,
     element('h3',tr('② 導入・検出・動作確認を行う','② Install, detect, and test')),
     providerGuide,overview,
@@ -1219,9 +1244,16 @@ async function openSettings(section = '') {
   });
   accountAction(accountButtons,tr('連携を解除','Disconnect'),() => api.googleDisconnect());
   refresh().catch(error => reportError(keyFeedback,error));
+  const toolsGuide = createRequirementGuide(tr('機能と必要なツールの目安','Which tools are needed for each feature'),[
+    [tr('通常の動画・音楽再生、音響・調律、ライブラリ管理','Normal video/music playback, Sound & Tuning & Library'),tr('追加ツールは不要です（内蔵パーサーにより曲情報・ジャケットも取得できます）。','No extra tools needed (built-in parser reads tags and cover art).')],
+    [tr('ローカル文字起こし（Whisper）','Local transcription (Whisper)'),tr('下の4つすべて（FFmpeg / ffprobe / whisper-cli / Whisperモデル）が必要です。','Requires all four items below (FFmpeg, ffprobe, whisper-cli, and a Whisper model).')],
+    [tr('A–B区間の切り出し（MP3 / WAV / FLAC / MP4）','Export A–B clip'),tr('FFmpeg が必要です。','Requires FFmpeg.')],
+    [tr('非対応形式の変換再生（デスクトップ / LAN共有 / DLNA）','Compatibility conversion (Desktop / LAN / DLNA)'),tr('FFmpeg（および音声・字幕トラック判別に ffprobe）が必要です。','Requires FFmpeg (and ffprobe for stream/track detection).')]
+  ]);
   const utilities = optionGroup(tr('メディアツール','Media tools'),
-    element('h2',tr('文字起こしの準備','Transcription setup'),'setup-title'),
-    element('p',tr('文字起こしには次の4つが必要です。状態を確認し、必要なものを導入してください。','Transcription needs the four items below. Check their status and install what is missing.'),'setup-intro'),
+    element('h2',tr('メディアツール・文字起こしの準備','Media tools & transcription setup'),'setup-title'),
+    element('p',tr('外部ツールがどの機能に必要かを確認し、使いたい機能に合わせて導入・指定してください。','Check which external tools each feature requires, then install or locate only what you need.'),'setup-intro'),
+    toolsGuide,
     toolOverview,toolStatus,toolActions,toolHelp,
     element('h3',tr('変換の設定','Conversion settings'),'setup-title'),
     labelled(tr('ホストでの変換を許可','Allow host conversion'),convert),
@@ -1253,8 +1285,14 @@ async function openSettings(section = '') {
     element('p',tr('両方必要です。OAuthクライアントはアプリを識別する設定ファイル、Google連携は保存先のアカウントへの許可です。','Both are required. The OAuth client is the app configuration; Google connection authorizes the account that receives the playlist.')),
     exportAccount,element('p',tr('Google Cloudで「デスクトップアプリ」用のOAuthクライアントを作成し、JSONファイルを読み込んでからGoogleに接続します。','Create a Desktop app OAuth client in Google Cloud, import its JSON file, then connect Google.')),
     accountButtons,element('p',tr('アプリ内で動画を探してから作成する場合は、上のAPIキーも必要です。','If you search for videos in the app before creating a playlist, the API key above is also needed.')));
+  const youtubeGuide = createRequirementGuide(tr('目的別の必要な設定','What you need by goal'),[
+    [tr('YouTubeのURLを直接開く・クリップボードから再生する','Play a YouTube URL directly or from clipboard'),tr('設定は不要です。','No setup needed.')],
+    [tr('アプリ内でYouTube動画を検索する','Search YouTube videos inside the app'),tr('①「YouTube Data APIキー」のみ必要です（Googleアカウント連携は不要）。','Only ① YouTube Data API key is needed (Google account link not required).')],
+    [tr('自分のアカウントに非公開プレイリストを作成する','Create a private playlist in your YouTube account'),tr('②「OAuthクライアントJSON」と「Google連携」の両方が必要です（アプリ内検索も行う場合は①のAPIキーも必要）。','Both ② OAuth client JSON and Google connection are required (plus ① API key if searching in-app).')]
+  ]);
   const google = optionGroup('YouTube',element('h2',tr('YouTubeの設定','YouTube setup'),'setup-title'),
     element('p',tr('使いたい機能だけ設定してください。YouTubeのURLを直接開いて再生するだけなら、以下の設定は不要です。','Set up only the features you use. No settings below are needed to play a YouTube URL directly.'),'setup-intro'),
+    youtubeGuide,
     searchSection,exportSection,keyFeedback,element('p',tr('検索時は検索語をYouTubeに送信します。プレイリストの作成時は動画IDを送信します。','Search terms are sent to YouTube when searching. Video IDs are sent when creating a playlist.')));
   const update = createUpdatePanel({onClose:() => $('modal').close()});
   const resetResult = element('p');

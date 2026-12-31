@@ -675,8 +675,9 @@ dialog.settings-modal #dialogFields .settings-field>.row {align-items:stretch; f
 dialog.settings-modal #dialogFields .settings-field>.row input {min-width:0; flex:1}
 .media-tool-help {margin:.1rem 0 .35rem; padding:.7rem .8rem; border:1px solid var(--line); border-radius:10px; background:var(--panel); color:var(--muted); font-size:.84rem}
 .media-tool-help p {margin:.2rem 0 .45rem}
-.media-tool-help ol {margin:.2rem 0 .45rem; padding-left:1.35rem}
+.media-tool-help ol,.media-tool-help ul {margin:.2rem 0 .45rem; padding-left:1.35rem}
 .media-tool-help li+li {margin-top:.25rem}
+.media-tool-help strong {color:var(--ink)}
 .media-tool-help select {width:100%; margin:.2rem 0 .5rem}
 .setup-command {white-space:pre-wrap; overflow-wrap:anywhere; padding:.6rem; background:var(--surface); border:1px solid var(--line); border-radius:8px; user-select:text}
 .setup-guide {padding:.7rem .8rem; border:1px solid var(--line); border-radius:10px; background:var(--panel); color:var(--muted); font-size:.84rem}

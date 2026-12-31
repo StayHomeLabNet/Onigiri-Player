@@ -202,6 +202,6 @@ Switch between **Browse**, **Subtitles & transcripts**, and **Scene search & not
 ## 8. Settings, Shortcuts, Panic Hide, Backup, and Updates
 
 - **Two-Pane Searchable Settings (`⚙`)**: Use **Search settings…** to jump to any setting card across General & display, LAN sharing, Shortcuts & panic, Media tools, AI connections, YouTube, Voice guidance, Data & backup (JSON export/import), System info, and App updates.
-- **Panic Hide & 42 Custom Shortcuts**: Assign **Panic keys** and **Global panic keys** (active even when unfocused) to pause and cover the screen (black, white, clock, live system monitor, custom text/image), and map custom keys to 42 actions.
+- **Panic Hide & 74 Custom Shortcuts**: Assign **Panic keys** and **Global panic keys** (active even when unfocused) to pause and cover the screen (black, white, clock, live system monitor, custom text/image), and map custom keys to 74 actions (including video flip/rotate, tab/view switching, crossfeed/crossfade/gapless toggles, and A4 auto-detection).
 - **Built-in Keyboard Shortcuts (`?`)**: `Space` (Play/Pause), `Cmd/Ctrl + K` (Command Palette), `←`/`→` (`±5s`), `↑`/`↓` (Volume), `M` (Mute), `F` (Fullscreen), `[`/`]` (Speed `±0.1×`), `,`/`.` (Frame step), `R` (Replay line), `B` (Bookmark), `P` (PiP), `S` (Screenshot), `?` (Help).
 - **In-App Updates & Reinstall**: Check `Help → Check for updates` (or Settings → App updates) to view release notes, update in-place, or reinstall the current version.

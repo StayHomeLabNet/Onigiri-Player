@@ -536,6 +536,7 @@ const OnigiriLocale = (() => {
     "Save key": ["保存密钥", "儲存金鑰", "키 저장", "Guardar clave", "Enregistrer la clé", "Schlüssel speichern"],
     "Save playlist": ["保存播放列表", "儲存播放清單", "재생목록 저장", "Guardar lista de reproducción", "Enregistrer la playlist", "Playlist speichern"],
     "Save preset": ["保存预设", "儲存預設", "프리셋 저장", "Guardar preajuste", "Enregistrer le préréglage", "Voreinstellung speichern"],
+    "Overwrite preset": ["覆盖预设", "覆蓋預設", "프리셋 덮어쓰기", "Sobrescribir preajuste", "Écraser le préréglage", "Voreinstellung überschreiben"],
     "Save queue as playlist": ["将队列保存为播放列表", "將佇列儲存為播放清單", "대기열을 재생목록으로 저장", "Guardar cola como lista", "Enregistrer la file comme playlist", "Warteschlange als Playlist speichern"],
     "Save search key": ["保存搜索密钥", "儲存搜尋金鑰", "검색 키 저장", "Guardar clave de búsqueda", "Enregistrer la clé de recherche", "Suchschlüssel speichern"],
     "Saved playlist": ["已保存的播放列表", "已儲存的播放清單", "저장된 재생목록", "Lista guardada", "Playlist enregistrée", "Gespeicherte Playlist"],

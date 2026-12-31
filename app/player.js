@@ -1455,7 +1455,10 @@ function renderLists() {
     listItems:tr('保存済みのプレイリストはありません。','No saved playlists.'),
     historyItems:tr('再生履歴はまだありません。','No playback history yet.'),library:tr('ライブラリに曲がありません。','Your library is empty.')};
   for (const [id,label] of Object.entries(empty)) if (!$(id).children.length) $(id).append(element('li',label,'empty-list'));
+  const prevPreset = $('presets').value;
   $('presets').replaceChildren(option(tr('設定プリセット','Presets'),''),...Object.keys(state.presets).map(key => option(key,key)));
+  if (prevPreset && Object.hasOwn(state.presets, prevPreset)) $('presets').value = prevPreset;
+  if ($('presetOverwrite')) $('presetOverwrite').disabled = !Object.keys(state.presets).length;
   if ($('presetDelete')) $('presetDelete').disabled = !Object.keys(state.presets).length;
   renderMusicBrowser();
 }
@@ -2974,6 +2977,11 @@ const customShortcutActions = [
   {id:'muteToggle',group:'playback',ja:'ミュート切替',en:'Toggle mute'},
   {id:'abShortcut',group:'playback',ja:'A–Bリピート（A設定 → B設定 → 解除）',en:'A–B repeat (Set A → Set B → Clear)'},
   {id:'favoriteToggle',group:'playback',ja:'お気に入り登録 / 解除',en:'Toggle favorite'},
+  {id:'clearCurrent',group:'playback',ja:'再生中の曲をクリア',en:'Clear current track'},
+  {id:'bookmarkAdd',group:'playback',ja:'時刻付きメモ・しおりを追加',en:'Add timestamped bookmark'},
+  {id:'replayLine',group:'playback',ja:'直前の字幕をスロー再生',en:'Replay previous subtitle line'},
+  {id:'frameBack',group:'playback',ja:'コマ戻し（一時停止中）',en:'Step backward 1 frame (paused)'},
+  {id:'frameForward',group:'playback',ja:'コマ送り（一時停止中）',en:'Step forward 1 frame (paused)'},
   {id:'tuningCycle',group:'sound',ja:'調律切替（オリジナル → 432Hz → 528Hz）',en:'Cycle tuning (Original → 432Hz → 528Hz)'},
   {id:'tuning432',group:'sound',ja:'調律 A4 = 432 Hz（再押下でオリジナル）',en:'Tuning A4 = 432 Hz (toggle)'},
   {id:'tuning528',group:'sound',ja:'調律 C5 = 528 Hz（再押下でオリジナル）',en:'Tuning C5 = 528 Hz (toggle)'},
@@ -2999,7 +3007,13 @@ const customShortcutActions = [
   {id:'brainwaveToggle',group:'sound',ja:'脳波トーン オン / オフ',en:'Toggle brainwave tone'},
   {id:'smartSpeedToggle',group:'sound',ja:'無音を早送り（スマートスピード）切替',en:'Toggle Smart Speed'},
   {id:'normalizeToggle',group:'sound',ja:'音量正規化（ラウドネス）切替',en:'Toggle loudness normalization'},
+  {id:'nightModeToggle',group:'sound',ja:'ナイトモード（音響）オン / オフ',en:'Toggle Night mode (sound)'},
+  {id:'crossfeedToggle',group:'sound',ja:'クロスフィード オン / オフ',en:'Toggle Crossfeed'},
+  {id:'crossfadeToggle',group:'sound',ja:'クロスフェード オン / オフ',en:'Toggle crossfade'},
+  {id:'gaplessToggle',group:'sound',ja:'1× ギャップレス再生 オン / オフ',en:'Toggle 1× gapless playback'},
+  {id:'autoDetectA4',group:'sound',ja:'音源ピッチ自動検出 (A4)',en:'Auto-detect track A4 pitch'},
   {id:'visualizerToggle',group:'sound',ja:'ビジュアライザー表示オン / オフ',en:'Toggle audio visualizer'},
+  {id:'visualizerStyleCycle',group:'sound',ja:'ビジュアライザー種類を切替',en:'Cycle visualizer style'},
   {id:'subtitleToggle',group:'view',ja:'字幕の表示オン / オフ',en:'Toggle subtitles'},
   {id:'shadowingToggle',group:'view',ja:'シャドーイングモード切替',en:'Toggle shadowing mode'},
   {id:'miniToggle',group:'view',ja:'ミニプレイヤー切替',en:'Toggle mini player'},
@@ -3008,6 +3022,13 @@ const customShortcutActions = [
   {id:'fullscreenToggle',group:'view',ja:'全画面切替',en:'Toggle fullscreen'},
   {id:'pipToggle',group:'view',ja:'ピクチャー・イン・ピクチャー切替',en:'Toggle Picture-in-Picture'},
   {id:'screenshot',group:'view',ja:'スクリーンショット保存',en:'Save screenshot'},
+  {id:'videoMirrorToggle',group:'view',ja:'映像の左右反転（ミラー）切替',en:'Toggle video mirror (flip)'},
+  {id:'videoRotate90',group:'view',ja:'映像を90°回転',en:'Rotate video 90°'},
+  {id:'videoReset',group:'view',ja:'映像補正をリセット',en:'Reset video adjustments'},
+  {id:'mediaViewCycle',group:'view',ja:'メディア表示切替（ライブラリ / キュー / プレイリスト / 履歴）',en:'Cycle media view (Library / Queue / Playlists / History)'},
+  {id:'tabMedia',group:'view',ja:'右パネル: メディアタブを開く',en:'Open Media tab'},
+  {id:'tabAi',group:'view',ja:'右パネル: AI・検索タブを開く',en:'Open AI & Search tab'},
+  {id:'tabAudio',group:'view',ja:'右パネル: 音響・調律タブを開く',en:'Open Sound & Tuning tab'},
   {id:'commandPalette',group:'view',ja:'コマンドパレットを開く',en:'Open command palette'},
   {id:'sleepQuick',group:'view',ja:'スリープタイマー開始 / 解除',en:'Start / cancel sleep timer'},
   {id:'modeVideo',group:'view',ja:'モード切替: 動画',en:'Switch mode: Video'},
@@ -3232,6 +3253,65 @@ function runCustomShortcut(actionId) {
     save();
   } else if (actionId === 'favoriteToggle') {
     if (current) toggleFavorite(current.id);
+  } else if (actionId === 'clearCurrent') {
+    clearCurrent();
+  } else if (actionId === 'bookmarkAdd') {
+    addNote();
+  } else if (actionId === 'replayLine') {
+    replay();
+  } else if (actionId === 'frameBack') {
+    if (current && !current.youtube && media.paused) seek(media.currentTime - (1 / 30));
+  } else if (actionId === 'frameForward') {
+    if (current && !current.youtube && media.paused) seek(media.currentTime + (1 / 30));
+  } else if (actionId === 'nightModeToggle') {
+    state.sound = OnigiriSound.settings({...state.sound,nightMode:!state.sound?.nightMode});
+    soundPanel.replace(state.sound); updateAudio(); save();
+    status(state.sound.nightMode ? tr('ナイトモード: オン','Night mode: On') : tr('ナイトモード: オフ','Night mode: Off'),1800);
+  } else if (actionId === 'crossfeedToggle') {
+    const cur = Number(state.sound?.crossfeed) || 0;
+    const next = cur > 0 ? 0 : (state.lastCrossfeed || 35);
+    if (cur > 0) state.lastCrossfeed = cur;
+    state.sound = OnigiriSound.settings({...state.sound,crossfeed:next});
+    soundPanel.replace(state.sound); updateAudio(); save();
+    status(next > 0 ? tr('クロスフィード: {val}%','Crossfeed: {val}%',{val:next}) : tr('クロスフィード: オフ','Crossfeed: Off'),1800);
+  } else if (actionId === 'crossfadeToggle') {
+    const cur = Number(state.crossfadeSeconds) || 0;
+    const next = cur > 0 ? 0 : (state.lastCrossfadeSeconds || 4);
+    if (cur > 0) state.lastCrossfadeSeconds = cur;
+    state.crossfadeSeconds = next;
+    if ($('crossfadeSeconds')) $('crossfadeSeconds').value = String(next);
+    save();
+    status(next > 0 ? tr('クロスフェード: {sec}秒','Crossfade: {sec}s',{sec:next}) : tr('クロスフェード: オフ','Crossfade: Off'),1800);
+  } else if (actionId === 'gaplessToggle') {
+    $('gaplessToggle')?.click();
+  } else if (actionId === 'autoDetectA4') {
+    $('detectA4Btn')?.click();
+  } else if (actionId === 'visualizerStyleCycle') {
+    const sel = $('musicVizStyle');
+    if (sel?.options?.length) {
+      sel.selectedIndex = (sel.selectedIndex + 1) % sel.options.length;
+      sel.dispatchEvent(new Event('change'));
+    }
+  } else if (actionId === 'videoMirrorToggle') {
+    $('videoMirror')?.click();
+    status($('videoMirror')?.checked ? tr('映像左右反転: オン','Video mirror: On') : tr('映像左右反転: オフ','Video mirror: Off'),1600);
+  } else if (actionId === 'videoRotate90') {
+    $('videoRotate')?.click();
+  } else if (actionId === 'videoReset') {
+    $('videoReset')?.click();
+    status(tr('映像補正をリセットしました。','Video adjustments reset.'),1600);
+  } else if (actionId === 'mediaViewCycle') {
+    const next = queueViews[(queueViews.indexOf(state.queueView) + 1) % queueViews.length];
+    state.queueView = next;
+    state.tab = 'queue';
+    state.drawerOpen = true;
+    renderMode(); save();
+  } else if (actionId === 'tabMedia') {
+    state.tab = 'queue'; state.drawerOpen = true; renderMode(); save();
+  } else if (actionId === 'tabAi') {
+    state.tab = 'ai'; state.drawerOpen = true; renderMode(); save();
+  } else if (actionId === 'tabAudio') {
+    state.tab = 'audio'; state.drawerOpen = true; renderMode(); save();
   }
 }
 function renderPanicOverlay() {
@@ -5160,12 +5240,51 @@ function wire() {
     },
     resetAudioPlayback,
     presetSave:async () => {
-      const name = (await named(tr('再生設定プリセット','Playback preset'),tr('名前','Name')) || '').trim().slice(0,60);
+      const keys = Object.keys(state.presets || {});
+      const currentKey = value('presets');
+      const initialKey = currentKey && Object.hasOwn(state.presets, currentKey) ? currentKey : '';
+      const nameInput = textInput('text', initialKey);
+      const nodes = [];
+      let targetSelect = null;
+      if (keys.length) {
+        targetSelect = document.createElement('select');
+        targetSelect.append(option(tr('新規プリセットとして保存','Save as new preset'), ''));
+        for (const k of keys) targetSelect.append(option(tr('上書き: {name}','Overwrite: {name}',{name:k}), k));
+        targetSelect.value = initialKey;
+        targetSelect.onchange = () => { if (targetSelect.value) nameInput.value = targetSelect.value; };
+        nodes.push(labelled(tr('保存先','Target'), targetSelect));
+      }
+      nodes.push(labelled(tr('名前','Name'), nameInput));
+      if (!await modal(tr('再生設定プリセット','Playback preset'), ...nodes)) return;
+      const name = (nameInput.value || '').trim().slice(0,60);
       if (name && !['__proto__','constructor','prototype'].includes(name)) {
+        const replaceFrom = targetSelect?.value;
+        if (replaceFrom && replaceFrom !== name && Object.hasOwn(state.presets, replaceFrom)) {
+          delete state.presets[replaceFrom];
+        }
         state.presets[name] = {...Object.fromEntries(fields.map(id => [id,value(id)])),sound:state.sound};
         renderLists();
         $('presets').value = name;
         save();
+        status(tr('プリセットを保存しました: ','Saved preset: ') + name, 2200);
+      }
+    },
+    presetOverwrite:async () => {
+      const keys = Object.keys(state.presets || {});
+      if (!keys.length) return;
+      let target = value('presets');
+      if (!target || !Object.hasOwn(state.presets, target)) {
+        const sel = document.createElement('select');
+        for (const k of keys) sel.append(option(k, k));
+        if (!await modal(tr('プリセットを上書き','Overwrite preset'), labelled(tr('上書きするプリセット','Preset to overwrite'), sel))) return;
+        target = sel.value;
+      }
+      if (target && Object.hasOwn(state.presets, target)) {
+        state.presets[target] = {...Object.fromEntries(fields.map(id => [id,value(id)])),sound:state.sound};
+        renderLists();
+        $('presets').value = target;
+        save();
+        status(tr('プリセットを上書きしました: ','Overwrote preset: ') + target, 2200);
       }
     },
     presetDelete:async () => {
