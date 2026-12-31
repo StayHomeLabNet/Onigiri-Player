@@ -39,7 +39,7 @@
   </defs>
 
   
-  <rect width="1000" height="1000" fill="#F7F1E7" />
+  <rect width="1000" height="1000" rx="220" ry="220" fill="#F7F1E7" />
 
   
   <g fill="none" stroke="#15202B" stroke-linecap="round">
