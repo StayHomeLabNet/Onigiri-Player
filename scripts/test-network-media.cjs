@@ -216,3 +216,89 @@ test('LAN server proxies DLNA Range media and enforces control permission for DL
     upstream.close();
   }
 });
+
+test('LAN SSE /events and /state?mirror=1 stream host state and respect share scope', async () => {
+  const files = new Map([
+    ['track-1', { id: 'track-1', name: 'Track 1.mp3', path: __filename }],
+    ['track-2', { id: 'track-2', name: 'Track 2.mp3', path: __filename }]
+  ]);
+  const shared = new Set(['track-1', 'track-2']);
+  let hostPlayback = {
+    currentId: 'track-1',
+    title: 'Track 1',
+    time: 42.5,
+    duration: 180,
+    playing: true,
+    speed: 1.25,
+    purpose: 'music',
+    updatedAt: Date.now()
+  };
+
+  const server = await startServer({
+    address: '127.0.0.1',
+    files,
+    shared: () => shared,
+    state: () => hostPlayback,
+    control: () => true
+  });
+
+  try {
+    const token = new URL(server.browserUrl()).hash.split('connect=')[1];
+    const connRes = await fetch(`${server.url}/connect`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: server.url },
+      body: JSON.stringify({ token })
+    });
+    const cookie = connRes.headers.get('set-cookie').split(';')[0];
+    const devId = server.devices()[0].id;
+    server.permission(devId, false);
+
+    // Without mirror=1, non-control device sees only { control: false }
+    const plainState = await (await fetch(`${server.url}/state`, { headers: { Cookie: cookie } })).json();
+    assert.deepEqual(plainState, { control: false });
+
+    // With mirror=1, non-control device sees shared track sync info
+    const mirrorState = await (await fetch(`${server.url}/state?mirror=1`, { headers: { Cookie: cookie } })).json();
+    assert.equal(mirrorState.mirrorOnly, true);
+    assert.equal(mirrorState.currentId, 'track-1');
+    assert.equal(mirrorState.time, 42.5);
+    assert.equal(mirrorState.playing, true);
+    assert.equal(mirrorState.speed, 1.25);
+
+    // Restrict share scope so track-1 is excluded -> mirror state hides it
+    server.configureDevice(devId, { sharedIds: ['track-2'] });
+    const scopedMirror = await (await fetch(`${server.url}/state?mirror=1`, { headers: { Cookie: cookie } })).json();
+    assert.equal(scopedMirror.currentId, null);
+    assert.equal(scopedMirror.playing, false);
+
+    // SSE /events delivers initial event and live notifyState() updates
+    server.configureDevice(devId, { sharedIds: null });
+    const ac = new AbortController();
+    const sseRes = await fetch(`${server.url}/events`, { headers: { Cookie: cookie }, signal: ac.signal });
+    assert.equal(sseRes.status, 200);
+    assert.match(sseRes.headers.get('content-type'), /text\/event-stream/);
+    const reader = sseRes.body.getReader();
+    const dec = new TextDecoder();
+    let buffer = '';
+    while (!buffer.includes('\n\n')) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += dec.decode(value, { stream: true });
+    }
+    assert.match(buffer, /event: state/);
+    assert.match(buffer, /"currentId":"track-1"/);
+
+    hostPlayback = { ...hostPlayback, currentId: 'track-2', title: 'Track 2', time: 0, playing: false };
+    server.notifyState();
+    let nextChunk = '';
+    while (!nextChunk.includes('"currentId":"track-2"')) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      nextChunk += dec.decode(value, { stream: true });
+    }
+    assert.match(nextChunk, /"playing":false/);
+    ac.abort();
+  } finally {
+    server.close();
+  }
+});

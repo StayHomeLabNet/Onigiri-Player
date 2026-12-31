@@ -48,6 +48,12 @@
         </div>
         <div class="browser-transport">
           <div class="now"><strong id="localTitle">—</strong><a id="externalLink" target="_blank" rel="noopener noreferrer" hidden data-en="Open on YouTube">YouTubeで開く</a></div>
+          <div class="row browser-mirror-row">
+            <button id="mirrorToggle" type="button" aria-pressed="false" data-en="Mirror host">ホストと同期</button>
+            <button id="mirrorResync" type="button" hidden data-en="Resync">位置を合わせる</button>
+            <button id="mirrorMute" type="button" aria-pressed="false" hidden data-en="Mute audio">消音</button>
+            <output id="mirrorStatus" class="browser-muted"></output>
+          </div>
           <div class="row">
             <button id="previous" aria-label="前へ" data-en-aria="Previous">⏮</button><button id="togglePlay" class="primary" aria-label="再生／一時停止" data-en-aria="Play / Pause">▶</button><button id="stopLocal" aria-label="停止" data-en-aria="Stop">⏹</button><button id="next" aria-label="次へ" data-en-aria="Next">⏭</button>
             <button id="shuffleLocal" class="transport-icon-action" type="button" aria-pressed="false" aria-label="シャッフル" data-en-aria="Shuffle" title="シャッフル" data-en-title="Shuffle"><span class="transport-action-icon" aria-hidden="true"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4.5h2.5c1.1 0 1.9.6 2.8 2l2.4 3c.9 1.4 1.7 2 2.8 2H14"/><path d="M12 9.5l2 2-2 2"/><path d="M2 11.5h2.5c1.1 0 1.9-.6 2.8-2l.3-.4"/><path d="M9.4 6.9l.3-.4c.9-1.4 1.7-2 2.8-2H14"/><path d="M12 2.5l2 2-2 2"/></svg></span><span class="transport-action-label" data-en="Shuffle">シャッフル</span></button>

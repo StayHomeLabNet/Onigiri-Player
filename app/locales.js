@@ -700,6 +700,11 @@ const OnigiriLocale = (() => {
     "Username (optional)": ["用户名（可选）", "使用者名稱（選填）", "사용자 이름(선택)", "Usuario (opcional)", "Nom d’utilisateur (facultatif)", "Benutzername (optional)"],
     "Password (optional)": ["密码（可选）", "密碼（選填）", "비밀번호(선택)", "Contraseña (opcional)", "Mot de passe (facultatif)", "Passwort (optional)"],
     "Connect and Add": ["连接并添加", "連線並加入", "연결 및 추가", "Conectar y añadir", "Connecter et ajouter", "Verbinden & hinzufügen"],
+    "Mirror host": ["与主机同步", "與主機同步", "호스트와 동기화", "Sincronizar con el host", "Synchroniser avec l’hôte", "Mit Host synchronisieren"],
+    "Resync": ["重新对齐", "重新對齊", "위치 맞추기", "Resincronizar", "Resynchroniser", "Neu synchronisieren"],
+    "Mute audio": ["静音", "靜音", "음소거", "Silenciar audio", "Couper le son", "Ton stummschalten"],
+    "Seek back 10s": ["快退 10 秒", "倒轉 10 秒", "10초 뒤로", "Retroceder 10 s", "Reculer de 10 s", "10 s zurück"],
+    "Seek forward 10s": ["快进 10 秒", "快轉 10 秒", "10초 앞으로", "Avanzar 10 s", "Avancer de 10 s", "10 s vor"],
   });
 
   function supported(locale) { return typeof locale === 'string' && Object.hasOwn(names,locale); }

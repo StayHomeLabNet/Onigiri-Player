@@ -897,7 +897,14 @@ app.whenReady().then(async () => {
   });
   handle('permission',(id,allowed) => lan?.permission(id,allowed));
   handle('globalPanicKeys', list => syncGlobalPanicShortcuts(list));
-  handle('state', value => { if (value && typeof value === 'object' && !Array.isArray(value)) { playback = value; updateTrayMenu(); } });
+  handle('state', value => {
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      playback = { ...value, updatedAt: Date.now() };
+      updateTrayMenu();
+      loopback?.notifyState?.();
+      lan?.notifyState?.();
+    }
+  });
   handle('fullscreen', enabled => { if (typeof enabled === 'boolean') window.setFullScreen(enabled); });
   handle('mini', (flag,opts = {}) => {
     if (flag && !oldBounds) {

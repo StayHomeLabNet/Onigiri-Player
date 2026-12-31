@@ -3341,7 +3341,7 @@ function updateTime() {
   syncAttr($('sleepButton'),'aria-pressed',sleepPressed);
   const available = Boolean(current && !current.youtube);
   const youtube = Boolean(current?.youtube);
-  for (const id of ['seek','volume','speed','stop','play']) if ($(id).disabled !== youtube) $(id).disabled = youtube;
+  for (const id of ['seek','volume','speed','stop','play','seekBack10','seekForward10']) if ($(id) && $(id).disabled !== youtube) $(id).disabled = youtube;
   if ($('clearCurrent').disabled !== !current) $('clearCurrent').disabled = !current;
   updateStageTools();
   updateDesktopMediaSession();
@@ -4638,7 +4638,7 @@ function wire() {
       });
       if (!entries.length) return;
       addFilesToLibrary(entries);
-    },openDlna:() => { $('fileMenu').open = false; return openDlna(); },openSmb:() => { $('fileMenu').open = false; return openSmb(); },url:openUrl,stageUrl:openUrl,playClipboard:() => { $('fileMenu').open = false; playClipboardUrl(); },play:toggle,stop,clearCurrent,previous:() => jump(-1),next:() => jump(1),retry:() => select(state.index,{manual:false}),
+    },openDlna:() => { $('fileMenu').open = false; return openDlna(); },openSmb:() => { $('fileMenu').open = false; return openSmb(); },url:openUrl,stageUrl:openUrl,playClipboard:() => { $('fileMenu').open = false; playClipboardUrl(); },play:toggle,stop,clearCurrent,previous:() => jump(-1),next:() => jump(1),seekBack10:() => { if (current && !current.youtube) seek(playbackTime() - 10); },seekForward10:() => { if (current && !current.youtube) seek(playbackTime() + 10); },retry:() => select(state.index,{manual:false}),
     convertDesktop:() => select(state.index,{converted:true,position:playbackTime()}),
     external:() => api.youtube(current.youtube),browser:() => { $('lanPopover').hidePopover(); return api.browser(); },sharing,
     fullscreen,stageFullscreen:fullscreen,theaterExit:fullscreen,
@@ -5623,7 +5623,8 @@ function wire() {
     }
   });
   media.addEventListener('ended',() => { rememberPosition(); save(); jump(1,true); });
-  for (const type of ['timeupdate','play','pause','durationchange','ended']) media.addEventListener(type,() => { updateTime(); syncVisualizerHud(); });
+  for (const type of ['timeupdate','play','pause','durationchange','ended','seeked','ratechange']) media.addEventListener(type,() => { updateTime(); syncVisualizerHud(); });
+  for (const type of ['play','pause','seeked','ratechange']) media.addEventListener(type,() => publishHostState(true));
   for (const type of ['play','pause']) media.addEventListener(type,() => { if (value('musicBwFollowPlay')) updateTone(); });
   media.addEventListener('pause',() => { rememberPosition(); save(); });
   setInterval(() => { updateTime(); pollTimers(); },250);

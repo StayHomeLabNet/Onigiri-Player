@@ -256,6 +256,7 @@ function clearMedia() {
   videoControls?.update();
 }
 function disconnect(pairAgain = false) {
+  if (typeof stopMirroring === 'function') stopMirroring();
   accessRevision = undefined;
   if (pairAgain) {
     savePreferences(true);
@@ -372,7 +373,7 @@ function attachSubtitles(id,token) {
     });
   });
 }
-async function select(next, {manual = true,converted = false,position} = {}) {
+async function select(next, {manual = true,converted = false,position,autoplay = true} = {}) {
   const item = queue[next];
   if (!item || !paired) return;
   const token = ++revision;
@@ -449,6 +450,7 @@ async function select(next, {manual = true,converted = false,position} = {}) {
   media.preservesPitch = true;
   applyPlaybackSpeed();
   attachSubtitles(item.id,token);
+  if (!autoplay) return;
   if (effects) effects.context.resume();
   try { await media.play(); }
   catch (error) {
@@ -816,7 +818,7 @@ async function poll() {
   if (polling || $('content').hidden) return;
   polling = true;
   try {
-    const response = await request('/state');
+    const response = await request(mirrorMode ? '/state?mirror=1' : '/state');
     if (!response) { if (paired) disconnect(); return; }
     if (response.status === 401) return disconnect(true);
     if (!response.ok) return;
@@ -826,6 +828,9 @@ async function poll() {
     accessRevision = nextAccessRevision;
     hostState = await response.json();
     if (hostState.lanModes) { lanModes = hostState.lanModes; applyLanModes(); }
+    if (mirrorMode && (performance.now() - mirrorLastSseAt > 3500)) {
+      applyMirrorState(hostState);
+    }
     if (!remoteMode) return;
     renderHostState();
   } finally { polling = false; }
@@ -2218,6 +2223,215 @@ if ('mediaSession' in navigator) {
     try { navigator.mediaSession.setActionHandler(name,handler); } catch {}
   }
 }
+let mirrorMode = false;
+let mirrorSource = null;
+let mirrorSyncingTrack = false;
+let mirrorLastSeq = -1;
+let mirrorLastSseAt = 0;
+let mirrorLastSeekAt = 0;
+let mirrorLastRateAt = 0;
+let mirrorSmoothedDiff = 0;
+let mirrorHasDiff = false;
+let mirrorRateDir = 0;
+let mirrorInitialSyncNeeded = false;
+
+function resetMirrorTracking() {
+  mirrorLastSeq = -1;
+  mirrorLastSeekAt = 0;
+  mirrorLastRateAt = 0;
+  mirrorSmoothedDiff = 0;
+  mirrorHasDiff = false;
+  mirrorRateDir = 0;
+}
+
+function stopMirroring() {
+  mirrorMode = false;
+  mirrorSyncingTrack = false;
+  mirrorInitialSyncNeeded = false;
+  resetMirrorTracking();
+  if (mirrorSource) {
+    try { mirrorSource.close(); } catch {}
+    mirrorSource = null;
+  }
+  if ($('mirrorToggle')) $('mirrorToggle').setAttribute('aria-pressed', 'false');
+  if ($('mirrorResync')) $('mirrorResync').hidden = true;
+  if ($('mirrorMute')) $('mirrorMute').hidden = true;
+  if ($('mirrorStatus')) $('mirrorStatus').value = '';
+  applyPlaybackSpeed();
+}
+
+function setMediaRateIfChanged(targetRate, perfNow) {
+  if (!Number.isFinite(targetRate) || targetRate <= 0) return;
+  if (Math.abs((media.playbackRate || 1) - targetRate) < 0.004) return;
+  media.playbackRate = targetRate;
+  mirrorLastRateAt = perfNow;
+}
+
+async function applyMirrorState(host, { forceResync = false, transportRttMs = 0 } = {}) {
+  if (!mirrorMode || !host || !paired) return;
+  if (!forceResync && Number.isFinite(host.seq) && host.seq > 0 && host.seq < mirrorLastSeq) return;
+  if (Number.isFinite(host.seq) && host.seq > 0) mirrorLastSeq = host.seq;
+
+  const perfNow = performance.now();
+  const statusEl = $('mirrorStatus');
+  if (!host.currentId) {
+    if (!media.paused) media.pause();
+    if (statusEl) statusEl.value = tr('ホスト待機中…', 'Waiting for host playback…');
+    return;
+  }
+  let targetSlot = queue.findIndex(entry => entry.id === host.currentId);
+  if (targetSlot < 0) {
+    if (!mirrorSyncingTrack) {
+      mirrorSyncingTrack = true;
+      await refresh().catch(() => {});
+      mirrorSyncingTrack = false;
+    }
+    targetSlot = queue.findIndex(entry => entry.id === host.currentId);
+    if (targetSlot < 0) {
+      if (statusEl) statusEl.value = tr('この項目は端末に共有されていません', 'Current host item is not shared to this device');
+      return;
+    }
+  }
+
+  const hostSpeed = Number.isFinite(host.speed) && host.speed > 0 ? host.speed : 1;
+  // Use server-computed ageMs + one-way network latency so PC/phone clock skew never causes jumps
+  const ageSec = Math.min(2.5, Math.max(0, ((Number(host.ageMs) || 0) + Math.max(0, transportRttMs * 0.5)) / 1000));
+  const expectedTime = Math.max(0, (Number(host.time) || 0) + (host.playing ? ageSec * hostSpeed : 0));
+
+  if (targetSlot !== index && !mirrorSyncingTrack) {
+    mirrorSyncingTrack = true;
+    resetMirrorTracking();
+    mirrorInitialSyncNeeded = false;
+    try {
+      await select(targetSlot, { manual: false, position: expectedTime, autoplay: Boolean(host.playing) });
+      mirrorLastSeekAt = performance.now();
+    } finally {
+      mirrorSyncingTrack = false;
+    }
+    return;
+  }
+  if (queue[index]?.youtube) {
+    if (statusEl) statusEl.value = tr('YouTubeを同期表示中', 'Synced YouTube view');
+    return;
+  }
+  if (media.readyState < 1 || media.seeking) return;
+
+  if (host.playing && media.paused) {
+    if (effects) effects.context.resume();
+    // Align position cleanly right before starting playback
+    if (Math.abs(expectedTime - (Number(media.currentTime) || 0)) > 0.35) {
+      media.currentTime = Math.min(media.duration || expectedTime, expectedTime);
+      mirrorLastSeekAt = perfNow;
+      mirrorHasDiff = false;
+    }
+    setMediaRateIfChanged(hostSpeed, perfNow);
+    media.play().catch(() => {
+      if (statusEl) statusEl.value = tr('再生ボタンを押して音声を有効化してください', 'Tap Play to enable synced playback');
+    });
+    return;
+  } else if (!host.playing && !media.paused) {
+    media.pause();
+  }
+
+  // While actively playing, do not disturb buffering if future data isn't ready yet
+  if (host.playing && media.readyState < 3 && !forceResync) return;
+
+  const rawDiff = expectedTime - (Number(media.currentTime) || 0);
+  mirrorSmoothedDiff = mirrorHasDiff ? (mirrorSmoothedDiff * 0.65 + rawDiff * 0.35) : rawDiff;
+  mirrorHasDiff = true;
+
+  const wantImmediateSeek = forceResync || mirrorInitialSyncNeeded ||
+    (Boolean(host.seeked) && perfNow - mirrorLastSeekAt > 600);
+  const wantPausedAlign = !host.playing && Math.abs(rawDiff) > 0.4 && (perfNow - mirrorLastSeekAt > 2000);
+  const wantLargeDriftSeek = host.playing && Math.abs(mirrorSmoothedDiff) > 2.8 && (perfNow - mirrorLastSeekAt > 5000);
+
+  if (wantImmediateSeek || wantPausedAlign || wantLargeDriftSeek) {
+    mirrorInitialSyncNeeded = false;
+    media.currentTime = Math.min(media.duration || expectedTime, expectedTime);
+    mirrorLastSeekAt = perfNow;
+    mirrorSmoothedDiff = 0;
+    mirrorHasDiff = false;
+    mirrorRateDir = 0;
+    setMediaRateIfChanged(hostSpeed, perfNow);
+  } else if (host.playing) {
+    // Hysteresis soft-sync: ±2% gentle nudge only above 400ms drift; lock steady within 120ms
+    if (mirrorRateDir === 0) {
+      if (mirrorSmoothedDiff > 0.40) mirrorRateDir = 1;
+      else if (mirrorSmoothedDiff < -0.40) mirrorRateDir = -1;
+    } else if ((mirrorRateDir > 0 && mirrorSmoothedDiff < 0.12) || (mirrorRateDir < 0 && mirrorSmoothedDiff > -0.12)) {
+      mirrorRateDir = 0;
+    }
+    const desiredRate = hostSpeed * (mirrorRateDir > 0 ? 1.02 : mirrorRateDir < 0 ? 0.98 : 1);
+    if (mirrorRateDir === 0 || perfNow - mirrorLastRateAt > 1500) {
+      setMediaRateIfChanged(desiredRate, perfNow);
+    }
+  } else {
+    mirrorRateDir = 0;
+    setMediaRateIfChanged(hostSpeed, perfNow);
+  }
+
+  if (statusEl) {
+    statusEl.value = host.playing
+      ? tr('同期中 · 誤差 {ms}ms', 'Synced · {ms}ms offset', { ms: Math.round(Math.abs(mirrorSmoothedDiff) * 1000) })
+      : tr('ホスト一時停止中', 'Host paused');
+  }
+}
+
+async function fetchAndSyncMirror(forceResync = false) {
+  const t0 = performance.now();
+  const res = await request('/state?mirror=1');
+  const rtt = performance.now() - t0;
+  if (!res?.ok || !mirrorMode) return;
+  const data = await res.json();
+  hostState = data;
+  await applyMirrorState(data, { forceResync, transportRttMs: rtt });
+}
+
+function startMirroring() {
+  mirrorMode = true;
+  resetMirrorTracking();
+  mirrorInitialSyncNeeded = true;
+  if ($('mirrorToggle')) $('mirrorToggle').setAttribute('aria-pressed', 'true');
+  if ($('mirrorResync')) $('mirrorResync').hidden = false;
+  if ($('mirrorMute')) {
+    $('mirrorMute').hidden = false;
+    $('mirrorMute').setAttribute('aria-pressed', String(media.muted));
+  }
+  if ($('mirrorStatus')) $('mirrorStatus').value = tr('ホストに接続中…', 'Connecting to host…');
+  if (typeof EventSource !== 'undefined') {
+    try {
+      mirrorSource = new EventSource('/events');
+      mirrorSource.addEventListener('state', event => {
+        try {
+          mirrorLastSseAt = performance.now();
+          const data = JSON.parse(event.data);
+          hostState = data;
+          applyMirrorState(data);
+        } catch {}
+      });
+    } catch {}
+  }
+  fetchAndSyncMirror(true).catch(() => {});
+}
+
+if ($('mirrorToggle')) {
+  $('mirrorToggle').onclick = () => {
+    if (mirrorMode) stopMirroring();
+    else startMirroring();
+  };
+}
+if ($('mirrorResync')) {
+  $('mirrorResync').onclick = () => {
+    if (mirrorMode) fetchAndSyncMirror(true).catch(() => {});
+  };
+}
+if ($('mirrorMute')) {
+  $('mirrorMute').onclick = () => {
+    media.muted = !media.muted;
+    $('mirrorMute').setAttribute('aria-pressed', String(media.muted));
+  };
+}
+
 renderLanguage();
 if ($('brDlnaToggle') && $('brSmbToggle')) {
   let brDlnaServers = [];

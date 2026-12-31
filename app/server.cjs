@@ -138,13 +138,49 @@ async function startServer({address, files, shared, state, control:dispatchContr
   const browserLaunches = new Map();
   const sessions = new Map();
   const sockets = new Set();
-  const streamedBy = new Map();
+  const streamedBy = new Map(), sseClients = new Set();
+  let syncSeq = 0;
+  let lastHostSnap = { id: '', time: 0, at: 0, speed: 1, playing: false };
   let attempts = 0;
   let attemptWindow = now();
   const allowed = (token,id) => shared().has(id) && sessions.has(token) &&
     (sessions.get(token).sharedIds === null || sessions.get(token).sharedIds.includes(id));
   const expire = () => {
     for (const [token,device] of sessions) if (device.expiresAt !== null && device.expiresAt <= now()) revoke(token);
+  };
+  const buildSyncState = (targetSession, forMirror = false, seq = syncSeq) => {
+    const control = Boolean(sessions.get(targetSession)?.control);
+    if (!control && !forMirror) return { control };
+    const host = state() || {};
+    const ts = now();
+    const ageMs = host.updatedAt ? Math.max(0, ts - host.updatedAt) : 0;
+    const mirrorMeta = forMirror ? { seq, ageMs } : {};
+    const visible = allowed(targetSession, host.currentId);
+    if (!control) {
+      return {
+        control: false,
+        mirrorOnly: true,
+        ...mirrorMeta,
+        currentId: visible ? (host.currentId || null) : null,
+        title: visible ? (host.title || '') : '',
+        time: visible ? (host.time || 0) : 0,
+        duration: visible ? (host.duration || 0) : 0,
+        playing: visible ? Boolean(host.playing) : false,
+        speed: visible ? (host.speed ?? 1) : 1,
+        external: visible ? Boolean(host.external) : false,
+        purpose: host.purpose || 'video'
+      };
+    }
+    if (sessions.get(targetSession)?.sharedIds === null) return { ...host, control, ...mirrorMeta };
+    const queue = (host.queue || []).filter(item => allowed(targetSession, item.id));
+    const lists = (host.lists || []).filter(list => list.ids?.length && list.ids.every(id => allowed(targetSession, id)));
+    return {
+      ...(visible ? host : { title: '', time: 0, duration: 0, playing: false, external: true, index: host.index, repeat: host.repeat }),
+      queue,
+      lists,
+      control,
+      ...mirrorMeta
+    };
   };
   const server = (secure ? https : http).createServer({headersTimeout:10000,requestTimeout:30000,...(secure && {key:tls.key,cert:tls.cert,minVersion:'TLSv1.2'})},async (req, res) => {
     res.setHeader('Cache-Control','no-store');
@@ -462,16 +498,28 @@ async function startServer({address, files, shared, state, control:dispatchContr
       }
     }
     if (url.pathname === '/capabilities') return send(200,{conversion:conversion(),lanModes:lanModes(),control:Boolean(sessions.get(session)?.control)});
+    if (url.pathname === '/events') {
+      if (sseClients.size >= 32) {
+        const oldest = sseClients.values().next().value;
+        sseClients.delete(oldest);
+        oldest?.res?.destroy();
+      }
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        'Connection': 'keep-alive'
+      });
+      const client = { session, res, lastSentAt: 0, lastSig: '' };
+      sseClients.add(client);
+      const initial = buildSyncState(session, true);
+      res.write(`event: state\ndata: ${JSON.stringify(initial)}\n\n`);
+      res.once('close', () => sseClients.delete(client));
+      req.once('close', () => sseClients.delete(client));
+      return;
+    }
     if (url.pathname === '/state') {
       res.setHeader('X-Onigiri-Library-Revision',String(sessions.get(session).revision));
-      const control = Boolean(sessions.get(session)?.control);
-      if (!control) return send(200,{control});
-      const host = state();
-      if (sessions.get(session).sharedIds === null) return send(200,{...host,control});
-      const visible = allowed(session,host.currentId);
-      const queue = (host.queue || []).filter(item => allowed(session,item.id));
-      const lists = (host.lists || []).filter(list => list.ids?.length && list.ids.every(id => allowed(session,id)));
-      return send(200,{...(visible ? host : {title:'',time:0,duration:0,playing:false,external:true,index:host.index,repeat:host.repeat}),queue,lists,control});
+      return send(200, buildSyncState(session, url.searchParams.get('mirror') === '1'));
     }
     if (url.pathname.startsWith('/media/')) {
       const id = url.pathname.slice(7);
@@ -508,9 +556,20 @@ async function startServer({address, files, shared, state, control:dispatchContr
   function revoke(token) {
     sessions.delete(token);
     for (const [response,stream] of streamedBy) if (stream.session === token) response.destroy();
+    for (const client of sseClients) if (client.session === token) { sseClients.delete(client); client.res.destroy(); }
   }
   const expiryTimer = setInterval(expire,1000);
   expiryTimer.unref();
+  const heartbeatTimer = setInterval(() => {
+    for (const client of sseClients) {
+      if (client.res.destroyed || !sessions.has(client.session)) {
+        sseClients.delete(client);
+        continue;
+      }
+      client.res.write(': ping\n\n');
+    }
+  }, 25000);
+  heartbeatTimer.unref();
   return {
     url, desktopKey, get code() { return code; },
     info:() => ({code,codeExpiresAt,sessionMinutes,codeMinutes}),
@@ -566,8 +625,53 @@ async function startServer({address, files, shared, state, control:dispatchContr
       for (const device of sessions.values()) device.revision++;
       for (const [response,stream] of streamedBy) if (!allowed(stream.session,stream.id)) response.destroy();
     },
+    notifyState() {
+      expire();
+      const ts = now();
+      const host = state() || {};
+      const seq = ++syncSeq;
+      const expectedPrev = lastHostSnap.id === (host.currentId || '') && lastHostSnap.at > 0
+        ? lastHostSnap.time + (lastHostSnap.playing ? Math.max(0, (ts - lastHostSnap.at) / 1000) * lastHostSnap.speed : 0)
+        : (host.time || 0);
+      const timeJumped = Math.abs((host.time || 0) - expectedPrev) > 0.9;
+      lastHostSnap = {
+        id: host.currentId || '',
+        time: host.time || 0,
+        at: ts,
+        speed: host.speed ?? 1,
+        playing: Boolean(host.playing)
+      };
+      const sig = JSON.stringify([
+        host.currentId || '',
+        Boolean(host.playing),
+        host.speed ?? 1,
+        host.purpose || '',
+        host.meditation?.active,
+        host.meditation?.paused,
+        host.meditation?.phase,
+        host.workout?.active,
+        host.workout?.paused,
+        host.workout?.phase,
+        host.workout?.exercise
+      ]);
+      for (const client of sseClients) {
+        if (client.res.destroyed || !sessions.has(client.session)) {
+          sseClients.delete(client);
+          continue;
+        }
+        if (!timeJumped && client.lastSig === sig && ts - client.lastSentAt < 1500) continue;
+        client.lastSig = sig;
+        client.lastSentAt = ts;
+        const payload = buildSyncState(client.session, true, seq);
+        if (timeJumped) payload.seeked = true;
+        client.res.write(`event: state\ndata: ${JSON.stringify(payload)}\n\n`);
+      }
+    },
     close() {
       clearInterval(expiryTimer);
+      clearInterval(heartbeatTimer);
+      for (const client of sseClients) client.res.destroy();
+      sseClients.clear();
       sessions.clear();
       browserLaunches.clear();
       server.close();
