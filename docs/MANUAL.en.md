@@ -1,80 +1,207 @@
-# Onigiri Player User Manual (English)
+# Onigiri Player Complete User Manual (English)
 
 [日本語](MANUAL.ja.md) · [简体中文](MANUAL.zh-CN.md) · [繁體中文](MANUAL.zh-TW.md) · [한국어](MANUAL.ko.md) · [Español](MANUAL.es.md) · [Français](MANUAL.fr.md) · [Deutsch](MANUAL.de.md)
 
-## 1. Playback Modes
+---
 
-### Media tools, AI, and YouTube setup
+## Table of Contents
 
-Settings → Media tools shows each tool's purpose, check result, and file location. Discovery checks PATH, macOS Homebrew, and known locations in the home and Downloads folders. Choose files manually if needed, then select OK to save. Arbitrary installation folders may not be discovered.
+1. [Basics, Layout, and Playback Modes](#1-basics-layout-and-playback-modes)
+2. [Library, Queue, and DLNA / SMB Network Playback](#2-library-queue-and-dlna--smb-network-playback)
+3. [Video and Music Playback](#3-video-and-music-playback)
+4. [Sound and Tuning Tab (Complete Guide)](#4-sound-and-tuning-tab-complete-guide)
+5. [Subtitles, Transcripts, AI, and Notes (AI and Search Tab)](#5-subtitles-transcripts-ai-and-notes-ai-and-search-tab)
+6. [Relaxation, Brainwave Tones, Meditation, and Workout](#6-relaxation-brainwave-tones-meditation-and-workout)
+7. [LAN Sharing, Mobile Remote, and Mirroring](#7-lan-sharing-mobile-remote-and-mirroring)
+8. [Settings, Shortcuts, Panic Hide, Backup, and Updates](#8-settings-shortcuts-panic-hide-backup-and-updates)
 
-“Launch verified” means the executable's help or version command succeeded. “File found” means the model file exists; neither is a complete transcription test.
+---
 
-For AI, choose a connection method, provider, model, and authentication. “Connect and use” saves an entered API key and sends a short test. A successful test shows green “Connection verified”; failures show a reason and an HTTP status when available. HTTP 401/403 indicate authentication or permission issues, 402/429 billing or quota issues, and 400/404 model or request issues. Provider quotas and charges apply to tests.
+## 1. Basics, Layout, and Playback Modes
 
-For a standard Google Cloud project, install Google Cloud CLI and run `gcloud auth application-default login` in a terminal. Enable the Vertex AI API and billing and ensure the project has access to the model. In Settings → AI connection, select Google Cloud (ADC), choose Gemini or Claude, enter your project ID and a supported location, then test the connection. The app obtains short-lived access tokens through the CLI. Restart the app after installing the CLI if it is not found. Express mode uses a separate API key.
+### Four Main Areas
+1. **Top Header Bar**:
+   - **Mode Tabs**: Switch between `Video`, `Music`, `Relaxation`, `Meditation`, and `Workout`.
+   - **＋ Open files (`▾` menu)**: Open files, add to library, register folders, connect DLNA/UPnP or SMB shares, and play URLs or clipboard links.
+   - **Settings Presets**: Recall saved sound and playback presets in one click.
+   - **LAN**: Open the LAN sharing dialog or launch the browser view.
+   - **Search (`Cmd/Ctrl + K`)**: Open the **Command Palette** to search and run tracks, playlists, scenes, modes, tunings, and settings from the keyboard.
+   - **View**: Switch control level (`Simple`, `Standard`, `Advanced`), color theme, and UI language.
+   - **⚙ Settings / Side Panel Toggle**: Open the two-pane settings dialog, and cycle the side panel between **Open → Full width → Hidden**.
+2. **Main Stage (Left)**: Displays video playback, music cover art & visualizer, relaxation mixer, meditation guide, or workout demonstrations.
+3. **Side Panel (Right)**: Switch between **Media**, **AI and search**, and **Sound and tuning**. Drag the left edge to resize the panel, or double-click to reset its width.
+4. **Bottom Transport Bar**: Play/Pause, Previous/Next, Stop, Clear, seekbar (with video thumbnail previews, chapters, and A–B markers), playback speed, subtitles (`CC`), volume, and fullscreen toggle.
+   - In **Advanced** mode, **Seek back 10s (`↺ 10s`)** and **Seek forward 10s (`10s ↻`)** buttons appear beside Play/Pause, along with Shuffle, Repeat, Timestamped Note, and Sleep Timer controls.
 
-YouTube search uses a YouTube Data API key. “Saved” confirms storage only. Google connection and OAuth client settings are optional for creating private playlists.
+### Auto Mode (Dedicated Media Player View)
+- In **Settings → General & display → Mode visibility**, click **Auto mode** (or uncheck all five modes) to enable **Auto mode**.
+- **When idle**: The mode switcher bar hides, and the **Media** view fills the entire window with `Library`, `Up next`, `Playlists`, and `History` across the top. You can configure the default library view for Auto mode in Settings (defaults: `Tracks`, `Name`, `↑`, `All`, `Grid`, `Medium`, `Detailed info`).
+- **During playback**: Automatically switches to the **Video** screen for video files/YouTube or the **Music** screen for audio files.
+- **Top-bar Quick Buttons**: In Auto mode, **Media**, **AI and search**, and **Sound and tuning** buttons appear next to `Onigiri Player` in the header so you can switch panels at any time (clicking **Media** again while playing toggles between full-screen Media view and the active playback view).
 
-Playing a YouTube URL directly needs none of these settings. Searching YouTube inside the app needs only the API key. To create a private playlist in your YouTube account, import a Google Cloud Desktop app OAuth client JSON file and then connect your Google account. If you search inside the app and then create a playlist, both the search API key and the two connection steps are needed.
+---
 
-Switch playback modes from the top bar, and adjust Control level, Theme, and Language from the **Display** menu. Press `Cmd / Ctrl + K` (or click Quick search) to open the **Command Palette** and jump to any track, playlist, mode, tuning preset, or action. Drag the left border of the side panel to resize it (double-click to reset).
-- **Video**: Local/URL/YouTube playback, dual subtitles (with Shadowing mode and 1-click line A–B loop), Picture-in-Picture (`P`), PNG screenshot (`S`), video adjustments (mirror, 90° rotate, brightness, contrast, saturation, zoom, aspect ratio), seekbar thumbnail previews, auto-hiding stage controls, **10s seek back / forward buttons** in Advanced mode, and A–B clip export (MP3/WAV/FLAC/MP4).
-- **Music**: Quick browse (Up next / Albums / Playlists), cover art, synced lyrics, 8 real-time audio visualizer modes (click to expand fullscreen with auto-hiding HUD), 1× gapless playback, crossfade (0–12 s), ReplayGain/R128 loudness normalization, audio output device selection with auto-switching profiles, and brainwave tuning/play sync.
-- **Library & Desktop**: Video/audio thumbnails, view modes (List / square Grid / Compact), sizes (Small / Medium / Large), info density (Detailed / Simple), sort by name/added/plays/duration/favorites/format with ascending/descending toggle, filter by type/unlisted/missing, multi-select bulk actions, **Add all to queue** from the Library tab right-click menu, in-place playlist editing, built-in `ffprobe`-free tag/cover parsing, **DLNA / UPnP server browsing (with clickable breadcrumbs) & 1-click playback**, **SMB share browsing & playback (`smb://` / `\\host\share`)**, **Auto mode** in Settings → General & display (hide all modes for full-screen Media view and automatic Video/Music switching, with configurable default library view), **watch folders & missing-file relinking**, **tray residency**, and mini-player **always-on-top & opacity** controls.
-- **Relaxation**: Mix music with 10 synthesized ambient sounds and 12 tone frequencies. Includes FX-bypassed Brainwave & Binaural Beats (Pure, Binaural, Monaural, Pulse, `-1 Oct`, Sine/Warm tone, Soft/Sharp pulse), Session Ramping (built-in & custom presets, seekable timeline, live volume/mute/sleep sync), custom scene save/delete, audio visualizer, and a fade-out sleep timer.
-- **Meditation**: 8 breathing patterns plus Custom breathing (smooth circle animation and countdown synced to exact inhale / hold-in / exhale / hold-out durations), opening/stillness/closing phase controls, optional ramping sync, interval bells, audio visualizer, and completed session history.
-- **Panic Hide, Shortcuts & System Info**: In **Settings → Shortcuts & panic**, assign in-app panic keys and **Global panic keys** (modifier+key or F1–F24, active even when the app is not focused), as well as custom one-key shortcuts for 42 actions. View CPU, GPU, memory, and storage status in Settings → System info.
-- **Voice Guidance (TTS)**: In Settings → Voice guidance, choose built-in OS speech, local HTTP APIs (**VOICEVOX** `127.0.0.1:50021`, **AivisSpeech** `127.0.0.1:10101`, **COEIROINK v2** `127.0.0.1:50032`), local neural engines (**Kokoro**, **Piper**, **Qwen3-TTS**), or cloud engines (Google Cloud / OpenAI).
+## 2. Library, Queue, and DLNA / SMB Network Playback
 
-## 2. Keyboard Shortcuts (`?` to view)
-| Key | Action |
-| --- | --- |
-| `Space` | Play / Pause |
-| `Cmd / Ctrl + K` | Open command palette |
-| `←` / `→` | Seek -5s / +5s |
-| `↑` / `↓` | Volume up / down |
-| `M` | Toggle mute |
-| `F` | Toggle fullscreen |
-| `[` / `]` | Speed `-0.1×` / `+0.1×` |
-| `,` / `.` | Step frame back / forward (when paused) |
-| `R` | Replay previous subtitle line slowly |
-| `B` | Add quick bookmark |
-| `P` | Toggle Picture-in-Picture |
-| `S` | Save video screenshot (PNG) |
-| `?` | Show shortcuts dialog |
+### Loading Media & Built-in Metadata Parsing
+- Drag and drop files onto the window or use **＋ Open files**.
+- **Built-in Fast Parser**: Without needing `ffprobe`, the built-in Node.js parser extracts title, artist, album, duration, embedded cover art, and ReplayGain tags from MP3, FLAC, M4A, OGG, and WAV files.
+- **Automatic Video Thumbnails**: Representative frames are captured in the background and cached for Library, Queue, and History entries.
 
-You can also assign custom one-key shortcuts to 42 actions (including Repeat, Shuffle, `1× ⇄ last speed` toggle, 432 Hz / 528 Hz tuning, output profiles, audio effects, ambience, brainwaves, and mode switching) in **Settings → Shortcuts & panic**. Custom bindings take priority over built-in shortcuts.
+### View Modes, Sizes, Info Density, and Sorting
+Customize the Library and Queue views from their top toolbars:
+- **View Mode**:
+  - **List**: Clean vertical rows with thumbnails, titles, and metadata.
+  - **Grid**: Square (`1:1`) full-bleed thumbnail cards with overlaid gradient titles and metadata (hover to show action buttons).
+  - **Compact**: Text-only rows to fit more tracks on screen.
+- **Thumbnail Size**: `Small`, `Medium`, or `Large`.
+- **Info Density**:
+  - **Detailed info**: Shows title, duration, artist, album, file format, play count, and source badges (`DLNA` / `SMB`).
+  - **Simple info**: Shows only the title and duration.
+- **Group, Sort & Filter**:
+  - **Group**: `Tracks`, `Artists`, or `Albums`.
+  - **Sort & Direction (`↑` / `↓`)**: `Name`, `Recently added`, `Most played`, `Duration`, `Favorites first`, or `Format`.
+  - **Filter**: `All`, `Video`, `Audio`, `Favorites`, `Not in playlist`, `Missing files`, plus keyword search.
+- **Bulk Actions**: Use checkboxes to select multiple items for batch queuing, adding to playlists, or removal. Right-click the Library navigation button to **Add all to queue**.
 
-## 3. Sound, Tuning & Output Profiles
-- **Organized 3 Sub-Tabs & 3-State Side Panel**: Switch between **EQ & Curve**, **Spatial & FX** (organized into 4 collapsible groups with inline toggles), and **Meters, IR & Mastering** with live active-feature count badges and double-click per-slider reset. Cycle the side panel button through **Open → Full-Width 2-Column Studio Console → Hidden**.
-- **Signal Path, Precision Meters & Analyzers**: Live reorderable Signal Path chain (drag-and-drop or `◀▶`) with **Bit-Transparent / Pure Direct** badge, ITU-R BS.1770-4 **LUFS-M / LUFS-I**, **True Peak**, **DR/Crest**, **L/R Phase Correlation**, and **Goniometer**, plus **Hi-Res Spectrogram**, **Clipping & DR History**, **A4 Pitch Timeline** (with 1-click apply), and an **Audio Diagnostic Signal Generator**.
-- **10-band GEQ & 16-band Parametric EQ (PEQ)**: Interactive curve with Pre/Post FFT overlay, Stereo / Mid / Side / L / R independent bands, **Dynamic PEQ (Threshold/Range)**, **Linear Phase FIR** mode, **AutoEQ (`.txt`) import**, **98 built-in AutoEQ headphone presets**, **L/R Personal Hearing Calibration**, and **Room EQ Microphone Sweep Wizard**.
-- **Tuning, Upsampling & Digital Filters**: Historical & Solfeggio presets, **0.1 Hz free tuning & Semitone transpose**, **Varispeed pure resampling** (also in LAN sharing), **Auto A4 Pitch Detector**, **64-tap Kaiser Ultra Sinc**, **Formant Preservation**, **Integer Upsampling (2×/4×)**, **Digital Filter selection (Linear Sharp/Slow, Minimum Phase, Apodizing)**, and **Harmonic Resonator**.
-- **Spatial, IR, Dynamics & Mastering**: **Custom IR loader & 5 Built-in Studio IRs**, **Crossfeed models (Standard / BS2B / Jan Meier / Chu Moy)**, **Precision Binaural Room** (head circumference, speaker distance, absorption), **0.01 ms L/R Time Alignment**, **4-Band Stereo Imager**, **Bass Mono Maker**, **3-Band Multiband Dynamics**, **Transient Shaper**, **Dynamic Resonance Suppressor**, **Target LUFS Auto-Leveler (-14 to -23 LUFS)**, **Lookahead True-Peak Limiter**, **TPDF / Psychoacoustic Noise-Shaped Dither (16/20/24-bit)**, and **Parallel Dry/Wet Mix**.
-- **Comparison, Memory & Gear Profiles**: **Gain-Matched A/B Compare**, **Blind ABX Test**, **🎧 Gear / Environment Profiles** (sound-only named profiles synced with LAN sharing), **Preset Save / Delete**, and **Per-Device / Per-Track / Per-Album Memory**.
-- **Listening Assists & Launch**: **Skip silences (Smart Speed)**, per-track **A–B repeat & speed memory**, **Auto-resume playback on launch** (Settings → General & display), and full parity in LAN sharing (including a sleep timer on the local browser player).
+### Playlists, Watch Folders & Relinking
+- **In-place Playlist Editing**: Reorder or remove tracks directly inside playlists, and import/export `.m3u8` files (M3U import prioritizes exact full-path matching and skips ambiguous filenames).
+- **Watch Folders & Missing-file Relinking**: Register folders in **Settings → General & display** to scan automatically on launch, and relink moved files when needed.
 
-## 4. Subtitles, Transcription, AI & Notes
-- **Sidecar & Dual Subtitles**: Automatically loads matching `.srt` / `.vtt` / `.lrc` files in the same folder. Use the `CC` popover to select primary/secondary subtitles and subtitle size.
-- **Transcription & AI**: Local Whisper transcription, AI semantic scene search, **AI summary & chapters**, and **AI subtitle translation**. Before using transcription, open Settings → Media tools and set FFmpeg, ffprobe, whisper-cli, and a Whisper model. On Windows, Detect installed tools can fill executables found on PATH, and the official download buttons open setup pages.
-- **Bookmarks & Notes**: Add timestamped notes (`B` or Add), edit (`✎`), export as Markdown, or copy for Onigiri Notes.
+### DLNA / UPnP & SMB Network Shares
+- **DLNA / UPnP**: Open `＋ Open files → Open DLNA / UPnP server` to discover LAN media servers (NAS, UMS, etc.). Playback routes through the built-in Range proxy so **AutoEQ, tuning, and FFmpeg conversion** work seamlessly.
+- **SMB Shares**: Open `＋ Open files → Connect SMB share` (`smb://host/share` or `\\host\share`). Once connected, browse folders inside the dialog, play files immediately, or add selected items / entire folders (with optional watch-folder registration).
+- **Clickable Breadcrumbs**: In both DLNA/UPnP and SMB browsers, click any folder segment in the top path bar to jump directly back to that level.
 
-## 5. Browser & LAN Sharing
-1. Open `LAN` → `LAN sharing` in the top bar and pick a network interface.
-2. In Settings → **LAN sharing**, choose **HTTP (default)** or **HTTPS**. HTTP connects without certificates and does not encrypt traffic. HTTPS encrypts traffic. Saving a changed protocol while sharing restarts the connection; reconnect devices using the new URL and pairing code in the LAN screen.
-   For HTTPS on first connection, compare the server certificate's SHA-256 fingerprint with the desktop's LAN screen before trusting it. Alternatively, select **Save certificate**, transfer the private CA certificate to your device through a trusted channel, verify its displayed fingerprint, and install/trust it in the device's certificate settings. iOS also requires enabling full trust for the installed root certificate. Never accept a mismatching certificate.
-3. Scan the QR code or click the URL to copy it, then enter the 6-digit pairing code. An IP address change or certificate renewal can require trusting a new certificate.
-4. **Play on this device & Mirror host**: Stream shared media with search, shuffle, repeat, A–B repeat, sound controls, and Media Session lock-screen controls. Toggle **Mirror host** to synchronize track changes, play/pause, speed, and playback position with the host PC in real time (with **Mute audio** for silent video/subtitle/visualizer mirroring and **Resync** for manual alignment).
-   Open the speed/gear button at the video's bottom right and choose **Playback Speed** up to 3×. The in-video controls belong to the app, so they do not depend on Safari's fixed native speed choices. Devices without element fullscreen use in-page expansion to keep the speed menu available. OS-provided controls outside the page, such as picture-in-picture controls, are not modified.
-5. **Modes in Browser**: Switch tabs in the browser UI to use **Music**, **Relaxation** (10-channel ambient mixer, tones, Brainwave & Binaural beats, L/R Check, custom scene save/delete, seekable ramping, sleep timer), **Meditation** (phase-accurate animated breathing guide, patterns, preset stages & fade, ambient sound, bell timer), and **Workout** (5 exercise programs, 3D/2D movement guide, timer, voice guidance levels). Enable or disable Video, Music, Relaxation, Meditation, and Workout individually in Settings → LAN sharing → **Modes available in LAN & browser**.
-6. **Control host & DLNA / SMB network media**: Enable **Host control** for the paired device on the desktop to remotely control playback, host mode switching, queue/playlist selection, sound controls, meditation, workout, and sleep timer, as well as open the **📡 DLNA / UPnP** and **🖧 SMB share** panels in the browser library to discover servers, mount SMB shares, add items, and play immediately (with `DLNA`/`SMB` badges and filtering).
+---
 
-In Settings → LAN sharing, set the default **New device connection lifetime** (2 hours) and **Pairing code lifetime** (10 minutes). The LAN screen shows both expiry times. Use **Reissue code** to invalidate the old code immediately without disconnecting paired devices. For each paired device, use **Reset expiry** to set a new lifetime from now, **Revoke** to disconnect it, or **This device’s share scope** → **Apply share scope** to allow all globally shared items or selected files. Selecting no files denies media access. A scoped device cannot use host controls to select excluded media. Scope reductions and expiry close affected streams and refresh the browser library; downloaded or buffered content cannot be recalled.
+## 3. Video and Music Playback
 
-## 6. Playlists, Backup & Updates
-- **Playlists**: Favorites (`★`), Most Played smart lists, and `.m3u8` export/import.
-- M3U exports include full media paths. Imports prefer exact paths and skip ambiguous same-name files rather than playing a different file.
-- **Settings & Backup**: Open Settings (`⚙`) for the two-pane configuration dialog, including full **JSON backup export/restore**.
-- **Updates & Reinstall**: Open `Help` → `Check for updates` (or Settings → `App updates`) to view release notes, save the installer, apply in-app updates, or **reinstall the same version**.
-- Windows in-app updates retain the previous installation, including additional files, in `.onigiri-update-…/previous` next to the application folder. Keep it until you have checked the new version and recovered any files you added. Setup installations receive an updated manifest-based uninstall command and version registration. User-added files are not removed by this uninstall command.
+### Video Playback Features
+- **Video Adjustments (`☀` on stage)**: Adjust **Mirror (flip)**, **Rotate 90°**, **Brightness**, **Contrast**, **Saturation**, **Zoom**, and **Aspect ratio** (`Auto`, `16:9`, `4:3`, `21:9`, `Fill`) in real time.
+- **Seekbar Thumbnail Previews**: Hover over the seekbar to preview video frames and timestamps.
+- **Frame Stepping, Screenshots & PiP**: Step frame-by-frame while paused using `,` / `.`, save PNG screenshots with `S`, and open Picture-in-Picture with `P`.
+- **YouTube & HTTPS URLs**: Open via the `🔗` button or the URL bar on the empty stage (including one-click **Play from clipboard**).
+
+### Music Playback Features
+- **Quick Browse (Left Card)**: Switch between **Up next**, **Albums**, and **Playlists** directly inside the Music view.
+- **8 Real-Time Audio Visualizers**: Choose from 8 visualizer styles; click the visualizer to expand it full-screen with an auto-hiding translucent HUD.
+- **Gapless Playback at 1× & Crossfade**: Enable `Gapless audio at 1×` for seamless transitions between live or classical tracks, or set `Crossfade (s)` (`0–12 s`) in Playback settings.
+- **Synced Lyrics & Tag Editing**: Display `.lrc` lyrics in sync, swap cover art, and edit artist/album metadata.
+- **Brainwave Sync**: Link the brainwave tone bar to track tuning (`Follow tuning`) and playback state (`Follow play`).
+
+---
+
+## 4. Sound and Tuning Tab (Complete Guide)
+
+The **Sound and tuning** tab (opened from the side panel, header slider icon, or Auto mode top bar) brings together everyday listening presets and full mastering-grade DSP tools.
+
+> [!TIP]
+> **Recommended Layout**: Click the **Side panel toggle** in the header to switch to **Full width**. The Sound and tuning tab expands into a **2-column studio console** with tuning, meters, analyzers, and mastering on the left, and EQ/spatial effects on the right.
+> **Double-click any slider** to reset that parameter back to its default value.
+
+### 4-1. Top Toolbar, Comparison & Gear Profiles
+1. **EQ Preset Selector**: Choose from `Flat`, `Classical`, `Pop`, `Jazz`, `Rock`, `Vocal`, `Acoustic`, `Bass boost`, `Late night`, `Podcast / Speech`, `Live`, `Lo-Fi`, or `Custom`.
+2. **Sound Effects (Master ON/OFF)**: Enable or disable all sound processing at once.
+3. **Pure Direct**: Bypasses all DSP stages (EQ, spatial, dynamics, IR) for an unmodified signal path (`Bit-Transparent / Pure Direct` badge lights up in the Master tab).
+4. **A/B Compare & Gain-Matched A/B**:
+   - Click **A/B Compare** to toggle instantaneously between your processed sound (A) and bypassed original (B).
+   - Enable **Gain-matched A/B** to automatically level-match loudness differences so louder presets don't bias your comparison.
+5. **ABX Test**: Launch a blind ABX listening test to verify whether you can reliably distinguish A from B.
+6. **Reset Effects**: Resets spatial/dynamics/mastering effects while keeping your 10-band EQ curve intact.
+7. **🎧 Gear / Environment Profiles (Sound only)**:
+   - Save and switch **sound-only** profiles named after your headphones, IEMs, or speakers (playback speed and per-track settings are unaffected; synced with LAN sharing).
+
+### 4-2. Tuning, Output Profiles & Memory
+- **Tuning Presets**: `Original (A4 = 440 Hz)`, `Baroque (A4 = 415 Hz)`, `Classical (A4 = 430 Hz)`, `Verdi (A4 = 432 Hz)`, `French (A4 = 435 Hz)`, `Orchestra (442 Hz / 443 Hz)`, `Solfeggio (C5 = 528 Hz)`, or `Custom (Hz / cents)`.
+- **Tuning Mode**:
+  - **Pure resampling (Best quality / Varispeed)**: Adjusts playback rate slightly without pitch-shifting artifacts or phase smearing (ideal for music listening, e.g., 440→432 Hz is only `-1.82%`).
+  - **Preserve tempo (High precision)**: Changes pitch while keeping tempo unchanged using the Signalsmith Stretch engine (supports 16-tap Standard / 64-tap Kaiser Ultra resampling and Formant Preservation).
+- **Advanced Tuning & Auto-Detect A4**: Set **Target A4 (Hz)** (`400–466 Hz`), **Source A4 (Hz)**, and **Semitones** (`-12` to `+12`), or click **Auto-detect A4** to measure the playing track's reference pitch in real time.
+- **Level Normalization**: Automatically normalizes track volume using ReplayGain / EBU R128 metadata.
+- **Output Profiles & Device Auto-Switch**: Quick-switch between `Speaker`, `Headphones`, and `Night` profiles, select your **Output device**, enable **Auto-switch profile per device**, and save profiles per output device, track, or album.
+
+### 4-3. Sub-tab ①: EQ & Response (`EQ & Response`)
+1. **10-Band Graphic EQ (GEQ)**: Adjust `31 Hz` to `16 kHz` (`-12 dB` to `+12 dB`).
+2. **16-Band Parametric EQ (PEQ) & AutoEQ**:
+   - Enable PEQ and optionally toggle **Linear Phase FIR** for zero phase shift.
+   - Drag points directly on the **Interactive Response Graph** or fine-tune with the quick gain slider below it.
+   - Per-band controls: `ON`, `Type` (`Peaking`, `LowShelf`, `HighShelf`, `Notch`, `HighPass`, `LowPass`, `AllPass`), `Hz`, `dB`, `Q`, `Ch` (`Stereo`, `Mid`, `Side`, `Left`, `Right`), and `Dyn` (**Dynamic PEQ** threshold/range).
+   - **Built-in Headphone / IEM Database (98 models)**: Search by brand/model (e.g., `AirPods`, `WH-1000XM5`, `HD 650`) and click **Apply** to load the corresponding AutoEQ PEQ curve and preamp.
+   - **AutoEQ Import**: Import Equalizer APO `.txt` files directly.
+3. **Personal Hearing Calibration (Audiogram EQ)**: Independently adjust Left and Right (`-12 dB` to `+12 dB`) across `250 Hz`, `500 Hz`, `1 kHz`, `2 kHz`, `4 kHz`, and `8 kHz` with built-in test tones.
+
+### 4-4. Sub-tab ②: Spatial & FX (`Spatial & FX`)
+Each collapsible group shows an active-feature count badge.
+- **Effect Presets (6 presets)**: Apply curated effect chains in one click.
+- **1. Basic, Spatial, Crossfeed & Binaural**:
+  - `Low cut` / `High cut`, `Bass boost`, `Clear voice`, `Reverb` (`Room` / `Hall` / `Ambient`) & `Early reflections`, `Stereo width` (`0–150%`), `High-freq exciter`.
+  - **Crossfeed (`0–100%`)**: Blends delayed, frequency-shaped L/R crosstalk (`Standard`, `BS2B`, `Jan Meier`, `Chu Moy`; `Close` / `Studio` / `Wide` distance; `30–60°` speaker angle; `400–1500 Hz` cutoff) to reduce headphone listening fatigue.
+  - **Virtual Listening Room & Precision ITD**: Select `Nearfield`, `Studio`, or `Large floorstanding`, and tune **Head circumference**, **Speaker distance**, and **Room absorption**.
+- **2. Dynamics, Multiband & Transients**:
+  - `Bass Mono Maker` (`50–250 Hz` mono bass), `3-Band Multiband Dynamics` (compress/expand Low, Mid, High), `Night mode`, `Compressor` & `Parallel Comp Mix (Dry/Wet)`, `Peak guard`, `Transient Attack / Sustain` (`-100%` to `+100%`), and `Resonance Suppressor` (dynamic Soothe-style resonance taming).
+- **3. Soundstage, Imager & Time Alignment**:
+  - `4-Band Stereo Imager` (`<150 Hz`, `150–2.5 kHz`, `2.5–10 kHz`, `>10 kHz`, `0–200%`), `Harmonic Resonator` (amount & fundamental `100–1000 Hz`), `L/R Time Alignment` (`-5.00` to `+5.00 ms` in `0.01 ms` steps + `Right Ch Phase Invert`), `Center focus`, `L/R balance`, `Mono`, `Swap L/R`, and `Phase invert`.
+- **4. Tone & Creative Effects**:
+  - `Warmth`, `De-esser`, `High-freq smooth`, `Loudness`, `Lo-Fi / Tape`, `Soft chorus`, `Auto-pan`, and `Radio`.
+
+### 4-5. Sub-tab ③: Metering, IR & Mastering (`Metering, IR & Mastering`)
+1. **Signal Path & Precision Meters**:
+   - **Live Signal Path & DSP Chain Reordering**: Drag or click `◀▶` on `PEQ`, `Harmonics`, `Dynamics`, `Spatial`, and `IR` chips to customize the DSP processing order.
+   - **Meters**: ITU-R BS.1770-4 **LUFS-M / LUFS-I**, **True Peak (dBTP)**, **DR / Crest**, **Phase Correlation**, and **Goniometer**.
+2. **Room EQ Microphone Sweep Wizard & Diagnostic Bench**:
+   - **Room EQ Wizard**: Plays a 30 Hz–16 kHz sweep through your speakers and records via microphone to generate an 8-band inverse room-correction PEQ.
+   - **Diagnostic Bench**: Generate `Sine Sweep (20Hz–20kHz)`, `Pink / White Noise`, `Left / Right Channel ID`, `In-Phase / Out-of-Phase Polarity Check`, and `-60 / -80 dBFS` low-level resolution tones.
+3. **Audio Analyzers**:
+   - **Hi-Res Spectrogram**: Verify whether high-resolution audio extends cleanly above 22 kHz.
+   - **Clipping & DR Timeline**: Track dynamic range and peak clipping over time.
+   - **A4 Pitch Timeline**: Monitor pitch drift and apply the detected A4 frequency in one click.
+4. **Mastering, IR & Upsampling Engine**:
+   - `Integer Upsampling` (`Off`, `2×`, `4×`), `Digital Filter` (`Linear Phase Sharp/Slow`, `Minimum Phase`, `Apodizing`), `Dither & Noise Shaping` (`TPDF` / `Psychoacoustic Shaping`, `16/20/24-bit`), `Target LUFS Auto-Leveler` (`-14`, `-16`, `-18`, `-23 LUFS`), `Lookahead True-Peak Limiter` & ceiling, `Tube (Even)` / `Tape (Odd)` harmonics with `1×/2×/4×` oversampling & parallel mix, `De-clipper`, `Built-in Studio IR (5 presets)` & `Custom IR (.wav/.flac/.sofa)` with mix/pre-delay, `ISO 226 Dynamic Loudness`, `64-tap Kaiser Ultra Resampler`, `Formant Preservation`, and `Native Sample Rate Auto-Follow`.
+
+### 4-6. Playback Settings (Collapsible Card)
+- Fine speed (`0.25×–3.00×`), `Skip silences (Smart Speed)`, `Preserve pitch`, `Subtitle offset (s)`, `Audio delay (s)`, `Switch fade (ms)`, `Crossfade (0–12 s)`, `A–B repeat`, and **Export A–B clip** (`MP3`, `WAV`, `FLAC`, `MP4` via FFmpeg).
+
+### 4-7. Recommended Recipes
+- **Fatigue-free Headphone Listening**: Load your model from the **98-model Headphone DB** in `EQ & Response`, then set **Crossfeed** to `25–35%` (`BS2B` or `Jan Meier`) in `Spatial & FX`.
+- **Audiophile 432 Hz / 528 Hz Playback**: Select `A4 = 432 Hz` or `C5 = 528 Hz` and set Tuning mode to **Pure resampling (Best quality)**.
+- **Clear Dialogue & Language Learning**: Select the `Podcast / Speech` EQ preset, raise `Clear voice` (`30–50%`), enable `Night mode`, and turn on `Skip silences`.
+
+---
+
+## 5. Subtitles, Transcripts, AI, and Notes (AI and Search Tab)
+
+Switch between **Browse**, **Subtitles & transcripts**, and **Scene search & notes** in the **AI and search** tab.
+- **Auto-loading & Dual Subtitles**: Matching `.srt`, `.vtt`, or `.lrc` files in the same folder load automatically. Choose primary/secondary subtitle tracks and size (`Small`, `Medium`, `Large`) in the `CC` menu.
+- **Language Learning**: Enable **Shadowing** in the `CC` menu to auto-pause after each line, use `R` to replay the previous line slowly, or loop any subtitle line as A–B.
+- **Local Transcription (Whisper)**: Configure `FFmpeg`, `ffprobe`, `whisper-cli`, and a Whisper model in **Settings → Media tools** (Windows includes **Detect installed**).
+- **AI Search, Summary & Translation**: Configure OpenAI/Anthropic/Gemini API keys, Ollama, Google Cloud ADC, or CLI integration in **Settings → AI connections** to run semantic scene search, chaptered summaries, and subtitle translation.
+- **Timestamped Notes & Bookmarks**: Press `B` to add a quick bookmark, edit notes (`✎`), export Markdown, or copy formatted notes for Onigiri Notes.
+
+---
+
+## 6. Relaxation, Brainwave Tones, Meditation, and Workout
+
+- **Relaxation**: Mix 10 real-time ambient channels and 12 tones with your music, enable FX-bypassed **Brainwave & Binaural Beats** (`Pure`, `Binaural`, `Monaural`, `Isochronic`, `-1 Oct`, tone/pulse shaping), run **Session Ramping** (seekable SVG timeline, custom presets, sleep sync), and save custom scenes.
+- **Meditation**: Follow 8 breathing presets or custom timings with a phase-synchronized breathing circle, stage prompts, ramping sync, interval bells, and session history.
+- **Workout & Voice Guidance (TTS)**: Use 5 exercise programs with WebGL 3D / 2D movement guides and voice cues powered by OS speech, **VOICEVOX**, **AivisSpeech**, **COEIROINK v2**, **Kokoro / Piper / Qwen3-TTS**, or cloud TTS.
+
+---
+
+## 7. LAN Sharing, Mobile Remote, and Mirroring
+
+1. Open `LAN → LAN sharing` in the header, choose a network interface, and scan the QR code or enter the 6-digit pairing code.
+2. **HTTP / HTTPS**: Configure in **Settings → LAN sharing**. Verify the SHA-256 certificate fingerprint on HTTPS first connection (or export/install the CA certificate).
+3. **Play on this device & Mirror host**: Stream shared media on your phone with search, shuffle, repeat, A–B repeat, Media Session lock-screen controls, and sound controls. Enable **Mirror host** to synchronize track, play/pause, speed, and position with the PC in real time (use **Mute audio** on mobile when listening on PC speakers, or **Resync** to snap positions).
+4. **Browser Modes**: Use **Music**, **Relaxation**, **Meditation**, and **Workout** directly in the browser; toggle availability per mode in **Settings → LAN sharing → Modes available in LAN & browser**.
+5. **Control Host & DLNA / SMB**: Grant **Host control** per device to remotely control playback, modes, sound, and browse/add DLNA/UPnP and SMB shares.
+6. **Lifetimes & Share Scopes**: Configure default connection/code lifetimes in **Settings → LAN sharing**, and reissue codes, extend/revoke devices, or restrict per-device shared files in the LAN dialog.
+
+---
+
+## 8. Settings, Shortcuts, Panic Hide, Backup, and Updates
+
+- **Two-Pane Searchable Settings (`⚙`)**: Use **Search settings…** to jump to any setting card across General & display, LAN sharing, Shortcuts & panic, Media tools, AI connections, YouTube, Voice guidance, Data & backup (JSON export/import), System info, and App updates.
+- **Panic Hide & 42 Custom Shortcuts**: Assign **Panic keys** and **Global panic keys** (active even when unfocused) to pause and cover the screen (black, white, clock, live system monitor, custom text/image), and map custom keys to 42 actions.
+- **Built-in Keyboard Shortcuts (`?`)**: `Space` (Play/Pause), `Cmd/Ctrl + K` (Command Palette), `←`/`→` (`±5s`), `↑`/`↓` (Volume), `M` (Mute), `F` (Fullscreen), `[`/`]` (Speed `±0.1×`), `,`/`.` (Frame step), `R` (Replay line), `B` (Bookmark), `P` (PiP), `S` (Screenshot), `?` (Help).
+- **In-App Updates & Reinstall**: Check `Help → Check for updates` (or Settings → App updates) to view release notes, update in-place, or reinstall the current version.

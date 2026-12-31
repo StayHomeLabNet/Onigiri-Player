@@ -1493,7 +1493,7 @@ function renderMusicBrowser() {
     state.queue.forEach((id,idx) => {
       const meta = state.metadata[id] || {};
       const sub = [meta.artist,meta.duration ? clock(meta.duration) : ''].filter(Boolean).join(' · ') || tr('キュー #{n}','Queue #{n}',{n:idx+1});
-      makeEntry(itemName(id),sub,makeThumb(id,idx === state.index ? '▶' : '♫'),idx === state.index,() => playIndex(idx));
+      makeEntry(itemName(id),sub,makeThumb(id,idx === state.index ? '▶' : '♫'),idx === state.index,() => select(idx));
     });
     if (!state.queue.length) {
       const li = element('li',null,'music-quick-empty');
