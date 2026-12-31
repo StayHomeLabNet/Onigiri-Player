@@ -18,6 +18,7 @@
   - Aligned the `Open files` dropdown chevron with `Settings presets`.
 
 ### Downloads and verification
+- Official landing page: https://player.stayhomelab.net/
 - macOS: arm64 / x64, DMG and ZIP. Windows: x64 / arm64, Setup EXE and ZIP. Linux: x64 / arm64, tar.gz.
 - Verify packages using `Onigiri-Player-1.3.5-SHA256SUMS.txt` attached to this release.
 - Automated tests passed (119 passed, 6 environment-dependent FFmpeg/Windows tests skipped, 0 failed). Windows and Linux native execution has not been verified on those operating systems.
@@ -43,6 +44,7 @@
   - 「開く」ボタン右側の矢印を「設定プリセット」と同等の SVG シェブロンに揃えました。
 
 ### 配布物と検証
+- 公式サイト（ランディングページ）: https://player.stayhomelab.net/
 - macOS（arm64 / x64：DMG・ZIP）、Windows（x64 / arm64：Setup EXE・ZIP）、Linux（x64 / arm64：tar.gz）を添付しています。
 - 添付の `Onigiri-Player-1.3.5-SHA256SUMS.txt` で配布物を検証できます。
 - 自動テスト（119件成功、FFmpeg・Windows環境依存テスト6件スキップ、失敗なし）を通過しています。Windows / Linux 実機での動作確認は未実施です。
