@@ -17,7 +17,7 @@ const outputProfiles = {
   headphones:{crossfeed:35,width:100,compressor:0,reverb:8,lowCut:0},
   night:{crossfeed:40,width:95,compressor:45,reverb:0,lowCut:60}
 };
-const defaults = {purpose:'video',complexity:'standard',drawerOpen:true,drawerFull:false,drawerWidth:0,musicBrowseTab:'queue',tab:'queue',queueView:'queue',librarySort:'name',librarySortDir:'asc',libraryFilterType:'all',libraryView:'list',libraryThumbSize:'medium',libraryInfoMode:'detailed',queueViewMode:'list',queueThumbSize:'medium',queueInfoMode:'detailed',language:OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language),theme:'dark',queue:[],index:-1,shuffle:false,history:[],positions:{},trackSettings:{},trackSoundMemory:{},albumSoundMemory:{},favorites:[],playCounts:{},visualizer:true,visualizerStyle:'spectrum',meditationStats:{sessions:0,minutes:0},meditationPresets:[],meditationHistory:[],workoutHistory:[],modeVisibility:{video:true,music:true,relax:true,meditation:true,workout:true},autoModeLibrary:{group:'name',sort:'name',sortDir:'asc',filterType:'all',viewMode:'grid',thumbSize:'medium',infoMode:'detailed'},lanModes:{video:true,music:true,relax:true,meditation:true,workout:true},rampingPresets:[],panicKey:'',panicKeys:[],globalPanicKeys:[],customShortcuts:{},lastNonOneSpeed:1.5,panicDisplay:'black',panicText:'',panicImage:'',skippedVersion:'',lists:[],notes:[],metadata:{},presets:{},gearSoundProfiles:{},relaxScenes:[],mixerMutes:{},aiPromptHistory:[],audioDeviceId:'',deviceProfiles:{},deviceSoundProfiles:{},crossfadeSeconds:0,shadowingMode:false,watchFolders:[],folderIncludeSubfolders:false,folderMaxFiles:2000,trayOnClose:false,miniAlwaysOnTop:false,miniOpacity:1};
+const defaults = {purpose:'video',complexity:'standard',drawerOpen:true,drawerFull:false,drawerWidth:0,musicBrowseTab:'queue',tab:'queue',queueView:'queue',librarySort:'name',librarySortDir:'asc',libraryFilterType:'all',libraryView:'list',libraryThumbSize:'medium',libraryInfoMode:'detailed',queueViewMode:'list',queueThumbSize:'medium',queueInfoMode:'detailed',language:OnigiriLocale.detect(navigator.languages?.length ? navigator.languages : navigator.language),theme:'dark',queue:[],index:-1,shuffle:false,history:[],positions:{},trackSettings:{},trackSoundMemory:{},albumSoundMemory:{},favorites:[],playCounts:{},visualizer:true,visualizerStyle:'spectrum',meditationStats:{sessions:0,minutes:0},meditationPresets:[],meditationHistory:[],workoutHistory:[],modeVisibility:{video:true,music:true,relax:true,meditation:true,workout:true},autoModeLibrary:{group:'name',sort:'name',sortDir:'asc',filterType:'all',viewMode:'grid',thumbSize:'medium',infoMode:'detailed'},lanModes:{video:true,music:true,relax:true,meditation:true,workout:true},smbHistory:[],rampingPresets:[],panicKey:'',panicKeys:[],globalPanicKeys:[],customShortcuts:{},lastNonOneSpeed:1.5,panicDisplay:'black',panicText:'',panicImage:'',skippedVersion:'',lists:[],notes:[],metadata:{},presets:{},activePreset:'',gearSoundProfiles:{},relaxScenes:[],mixerMutes:{},aiPromptHistory:[],audioDeviceId:'',deviceProfiles:{},deviceSoundProfiles:{},crossfadeSeconds:0,shadowingMode:false,watchFolders:[],folderIncludeSubfolders:false,folderMaxFiles:2000,trayOnClose:false,miniAlwaysOnTop:false,miniOpacity:1};
 const workoutPlans = {
   core:{name:'体幹を作る',nameEn:'Core stability',entries:[
     ['デッドバグ',30,'仰向けで腰を床に近づけ、呼吸を止めずに手足をゆっくり動かします。','Dead Bug','Lie on your back, keep your lower back pressed down, and move opposite arm and leg slowly while breathing.'],
@@ -1455,9 +1455,14 @@ function renderLists() {
     listItems:tr('保存済みのプレイリストはありません。','No saved playlists.'),
     historyItems:tr('再生履歴はまだありません。','No playback history yet.'),library:tr('ライブラリに曲がありません。','Your library is empty.')};
   for (const [id,label] of Object.entries(empty)) if (!$(id).children.length) $(id).append(element('li',label,'empty-list'));
-  const prevPreset = $('presets').value;
+  const prevPreset = $('presets').value || state.activePreset || '';
   $('presets').replaceChildren(option(tr('設定プリセット','Presets'),''),...Object.keys(state.presets).map(key => option(key,key)));
-  if (prevPreset && Object.hasOwn(state.presets, prevPreset)) $('presets').value = prevPreset;
+  if (prevPreset && Object.hasOwn(state.presets, prevPreset)) {
+    $('presets').value = prevPreset;
+    state.activePreset = prevPreset;
+  } else {
+    state.activePreset = '';
+  }
   if ($('presetOverwrite')) $('presetOverwrite').disabled = !Object.keys(state.presets).length;
   if ($('presetDelete')) $('presetDelete').disabled = !Object.keys(state.presets).length;
   renderMusicBrowser();
@@ -2435,6 +2440,7 @@ async function resetAudioPlayback() {
     else el.value = el.defaultValue;
   }
   state.mixerMutes = {};
+  state.activePreset = '';
   $('relaxScene').value = '';
   $('presets').value = '';
   $('videoReset').click();
@@ -4392,9 +4398,77 @@ async function openSmb() {
   userInput.placeholder = tr('ゲスト接続時は空欄', 'Leave blank for guest');
   const passInput = textInput('password');
   passInput.placeholder = tr('パスワード（任意）', 'Password (optional)');
+  if (Array.isArray(state.smbHistory) && state.smbHistory[0]) {
+    targetInput.value = state.smbHistory[0].target || '';
+    userInput.value = state.smbHistory[0].username || '';
+  }
   const connectMsg = element('p', '', 'hint');
   const connectBtn = button(tr('接続してブラウズ', 'Connect & Browse'), () => connectAndBrowse(), 'primary');
   connectBtn.type = 'button';
+
+  const historyBox = element('div', null, 'settings-pane');
+  const recordSmbHistory = ({ target, username, label }) => {
+    const cleanTarget = String(target || '').trim();
+    if (!cleanTarget) return;
+    const cleanUser = String(username || '').trim();
+    const cleanLabel = String(label || cleanTarget).trim();
+    const list = Array.isArray(state.smbHistory) ? state.smbHistory : [];
+    state.smbHistory = [
+      { target: cleanTarget, username: cleanUser, label: cleanLabel, updatedAt: Date.now() },
+      ...list.filter(item => !(item?.target === cleanTarget && (item?.username || '') === cleanUser))
+    ].slice(0, 15);
+    save();
+    renderSmbHistory();
+  };
+  const renderSmbHistory = () => {
+    historyBox.replaceChildren();
+    const list = Array.isArray(state.smbHistory) ? state.smbHistory : [];
+    if (!list.length) return;
+    const head = element('div', null, 'row');
+    head.style.justifyContent = 'space-between';
+    head.append(element('p', tr('接続履歴:', 'Recent SMB shares:'), 'hint'));
+    const clearAllBtn = button(tr('履歴をすべて削除', 'Clear history'), () => {
+      state.smbHistory = [];
+      save();
+      renderSmbHistory();
+    });
+    clearAllBtn.type = 'button';
+    head.append(clearAllBtn);
+    historyBox.append(head);
+    const listElHist = document.createElement('ul');
+    listElHist.className = 'items';
+    listElHist.style.maxHeight = '140px';
+    listElHist.style.overflow = 'auto';
+    list.forEach((entry, idx) => {
+      const li = document.createElement('li');
+      const row = element('div', null, 'row');
+      row.style.width = '100%';
+      row.style.justifyContent = 'space-between';
+      const labelText = entry.username ? `${entry.target} (${entry.username})` : entry.target;
+      const pickBtn = button(labelText, () => {
+        targetInput.value = entry.target || '';
+        userInput.value = entry.username || '';
+        passInput.value = '';
+        connectAndBrowse();
+      });
+      pickBtn.type = 'button';
+      pickBtn.style.flex = '1';
+      pickBtn.style.textAlign = 'left';
+      const delBtn = button('×', () => {
+        state.smbHistory.splice(idx, 1);
+        save();
+        renderSmbHistory();
+      });
+      delBtn.type = 'button';
+      delBtn.setAttribute('aria-label', tr('この接続履歴を削除', 'Delete this SMB history entry'));
+      delBtn.title = tr('削除', 'Delete');
+      row.append(pickBtn, delBtn);
+      li.append(row);
+      listElHist.append(li);
+    });
+    historyBox.append(listElHist);
+  };
+  renderSmbHistory();
 
   const mountsBox = element('div', null, 'settings-pane');
   api.smbMounts?.().then(list => {
@@ -4418,6 +4492,7 @@ async function openSmb() {
     labelled(tr('パスワード（任意）', 'Password (optional)'), passInput),
     connectBtn,
     connectMsg,
+    historyBox,
     mountsBox
   );
 
@@ -4575,6 +4650,7 @@ async function openSmb() {
       });
       rootPath = res.mountPath;
       rootLabel = res.label || `${res.host}/${res.share}`;
+      recordSmbHistory({ target, username: userInput.value.trim(), label: rootLabel });
       stack = [{ path: rootPath, title: rootLabel }];
       connectMsg.textContent = '';
       connectPane.hidden = true;
@@ -4600,6 +4676,7 @@ async function openSmb() {
         password: passInput.value,
         watch: watchCb.checked
       });
+      recordSmbHistory({ target: targetInput.value.trim(), username: userInput.value.trim(), label: res?.label });
       if (res?.files) await syncLibraryFiles(res.files);
       if (res?.added?.length) {
         addFilesToLibrary(res.added);
@@ -5263,6 +5340,7 @@ function wire() {
           delete state.presets[replaceFrom];
         }
         state.presets[name] = {...Object.fromEntries(fields.map(id => [id,value(id)])),sound:state.sound};
+        state.activePreset = name;
         renderLists();
         $('presets').value = name;
         save();
@@ -5281,6 +5359,7 @@ function wire() {
       }
       if (target && Object.hasOwn(state.presets, target)) {
         state.presets[target] = {...Object.fromEntries(fields.map(id => [id,value(id)])),sound:state.sound};
+        state.activePreset = target;
         renderLists();
         $('presets').value = target;
         save();
@@ -5301,6 +5380,7 @@ function wire() {
       }
       if (target && Object.hasOwn(state.presets, target)) {
         delete state.presets[target];
+        if (state.activePreset === target) state.activePreset = '';
         $('presets').value = '';
         renderLists(); save();
         status(tr('プリセットを削除しました: ','Deleted preset: ') + target, 2200);
@@ -6082,7 +6162,8 @@ function wire() {
   $('presets').onchange = async () => {
     const key = value('presets');
     const preset = Object.hasOwn(state.presets || {}, key) ? state.presets[key] : null;
-    if (!preset) return;
+    if (!preset) { state.activePreset = ''; save(); return; }
+    state.activePreset = key;
     useControls(preset);
     state.sound = OnigiriSound.migrate(preset.sound,preset.bass,preset.mid,preset.treble);
     soundPanel.replace(state.sound);

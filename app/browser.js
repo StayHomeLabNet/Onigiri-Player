@@ -2672,6 +2672,54 @@ if ($('brDlnaToggle') && $('brSmbToggle')) {
   let brSmbDir = '';
   let brSmbStack = [];
   let brSmbFiles = [];
+  const SMB_HISTORY_KEY = 'onigiri_smb_history';
+  const loadBrSmbHistory = () => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(SMB_HISTORY_KEY) || '[]');
+      return Array.isArray(raw) ? raw.filter(item => item && typeof item.target === 'string' && item.target.trim()) : [];
+    } catch { return []; }
+  };
+  const saveBrSmbHistory = list => {
+    try { localStorage.setItem(SMB_HISTORY_KEY, JSON.stringify(list.slice(0, 15))); } catch {}
+  };
+  const renderBrSmbHistory = () => {
+    const box = $('brSmbHistory');
+    if (!box) return;
+    box.replaceChildren();
+    const list = loadBrSmbHistory();
+    list.forEach((entry, idx) => {
+      const chip = document.createElement('span');
+      chip.className = 'row';
+      chip.style.gap = '.2rem';
+      const pickBtn = document.createElement('button');
+      pickBtn.type = 'button';
+      pickBtn.textContent = entry.username ? `${entry.target} (${entry.username})` : entry.target;
+      pickBtn.onclick = () => {
+        if ($('brSmbTarget')) $('brSmbTarget').value = entry.target || '';
+        if ($('brSmbUser')) $('brSmbUser').value = entry.username || '';
+        if ($('brSmbPass')) $('brSmbPass').value = '';
+        connectBrSmb();
+      };
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.textContent = '×';
+      delBtn.setAttribute('aria-label', tr('削除', 'Delete'));
+      delBtn.onclick = () => {
+        const next = loadBrSmbHistory();
+        next.splice(idx, 1);
+        saveBrSmbHistory(next);
+        renderBrSmbHistory();
+      };
+      chip.append(pickBtn, delBtn);
+      box.append(chip);
+    });
+  };
+  const initialBrSmbHistory = loadBrSmbHistory();
+  if (initialBrSmbHistory[0]) {
+    if ($('brSmbTarget') && !$('brSmbTarget').value) $('brSmbTarget').value = initialBrSmbHistory[0].target || '';
+    if ($('brSmbUser') && !$('brSmbUser').value) $('brSmbUser').value = initialBrSmbHistory[0].username || '';
+  }
+  renderBrSmbHistory();
 
   const loadBrSmbDir = async dirPath => {
     $('brSmbUp').disabled = brSmbStack.length <= 1;
@@ -2755,6 +2803,13 @@ if ($('brDlnaToggle') && $('brSmbToggle')) {
         $('brSmbStatus').textContent = data.error || tr('接続に失敗しました。', 'Connection failed.');
         return;
       }
+      const cleanUser = $('brSmbUser').value.trim();
+      const prevHist = loadBrSmbHistory();
+      saveBrSmbHistory([
+        { target, username: cleanUser, label: data.label || target },
+        ...prevHist.filter(item => !(item.target === target && (item.username || '') === cleanUser))
+      ]);
+      renderBrSmbHistory();
       brSmbRoot = data.mountPath;
       brSmbStack = [{ path: brSmbRoot, title: data.label || target }];
       if ($('brSmbConnectPane')) $('brSmbConnectPane').hidden = true;

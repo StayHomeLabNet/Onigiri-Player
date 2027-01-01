@@ -228,6 +228,7 @@ function mountSoundControls(root, initial, {translate, onChange, onLoadIR, onCle
       hpSelect.append(opt);
     }
     if (prev && list.some(h => h.id === prev)) hpSelect.value = prev;
+    else if (current?.headphonePreset && list.some(h => h.id === current.headphonePreset)) hpSelect.value = current.headphonePreset;
   };
   renderHpOptions();
   hpSearch.oninput = renderHpOptions;
@@ -236,6 +237,7 @@ function mountSoundControls(root, initial, {translate, onChange, onLoadIR, onCle
     if (!preset) return;
     selectedPeqIdx = 0;
     update({
+      headphonePreset:preset.id,
       peqEnabled:true,
       peqPreamp:preset.preamp,
       peqBands:preset.bands.map(b => sound.normalizePeqBand({enabled:true, type:b.type || 'peaking', freq:b.freq, gain:b.gain, q:b.q, channel:'stereo'}))
@@ -657,10 +659,10 @@ function mountSoundControls(root, initial, {translate, onChange, onLoadIR, onCle
     const parsed = sound.parseAutoEQ(text);
     if (parsed.bands.length) {
       selectedPeqIdx = 0;
-      update({peqEnabled:true, peqPreamp:parsed.preampDb, peqBands:parsed.bands});
+      update({headphonePreset:'', peqEnabled:true, peqPreamp:parsed.preampDb, peqBands:parsed.bands});
     }
   };
-  peqClearBtn.onclick = () => { selectedPeqIdx = 0; update({peqEnabled:false, peqPreamp:0, peqBands:[]}); };
+  peqClearBtn.onclick = () => { selectedPeqIdx = 0; update({headphonePreset:'', peqEnabled:false, peqPreamp:0, peqBands:[]}); };
 
   // Effect presets
   const fxPresetBar = create('div', 'sound-fx-preset-row');
@@ -1274,6 +1276,9 @@ function mountSoundControls(root, initial, {translate, onChange, onLoadIR, onCle
     fxPresetSelect.value = matchingEffectPreset();
     peqEnableCheck.checked = Boolean(current.peqEnabled);
     peqLinCheck.checked = Boolean(current.peqLinearPhase);
+    if (current.headphonePreset && Array.from(hpSelect.options).some(o => o.value === current.headphonePreset)) {
+      hpSelect.value = current.headphonePreset;
+    }
     irNameSpan.textContent = current.irName ? current.irName : translate('IR未設定', 'No IR loaded');
     const activeBands = sound.bandValues(current);
     bandInputs.forEach(({input, amount}, index) => {

@@ -273,6 +273,7 @@ const OnigiriSound = (() => {
     const ditherMode = ['off','tpdf','shaped'].includes(value.ditherMode) ? value.ditherMode : 'off';
     const ditherBits = [16,20,24].includes(Number(value.ditherBits)) ? Number(value.ditherBits) : 24;
     const irPreset = builtinIRs.some(p => p.id === value.irPreset) ? value.irPreset : 'off';
+    const headphonePreset = headphonePresets.some(h => h.id === value.headphonePreset) ? value.headphonePreset : '';
     const rawPeqBands = Array.isArray(value.peqBands) ? value.peqBands.slice(0,16).map(normalizePeqBand) : [];
     return {
       mode:value.mode === 'custom' || Object.hasOwn(presets,value.mode) ? value.mode : 'flat',
@@ -283,6 +284,7 @@ const OnigiriSound = (() => {
       peqLinearPhase:Boolean(value.peqLinearPhase),
       peqPreamp:clamp(value.peqPreamp,-15,15,0),
       peqBands:rawPeqBands,
+      headphonePreset,
       lowCut:Number(value.lowCut) > 0 ? clamp(value.lowCut,25,400) : 0,
       highCut:Number(value.highCut) > 0 ? clamp(value.highCut,3000,18000) : 0,
       compressor:clamp(value.compressor,0,100),
